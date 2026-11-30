@@ -216,6 +216,12 @@ export default function App() {
   const handleSignOut = () => {
     audioPlayer.stopPlayer();
     void logoutServerSession();
+    try {
+      window.localStorage.removeItem('openpages_dashboard_theme_v1');
+      window.localStorage.removeItem('openpages_dashboard_theme_v2');
+    } catch {
+      // Ignore storage error
+    }
     setSignedInUser(null);
     setSyncedPrefs(null);
     setSavedIds(['first-90-days', 'atomic-habits']);

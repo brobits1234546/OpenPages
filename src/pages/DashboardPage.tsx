@@ -223,7 +223,8 @@ const TRENDING_TABS: { id: TrendingShelfTab; label: string }[] = [
 const ALPHABET_LETTERS = ['All', ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('')] as const;
 
 const PREFS_STORAGE_KEY = 'openpages_reader_prefs_v1';
-const THEME_STORAGE_KEY = 'openpages_dashboard_theme_v1';
+const THEME_STORAGE_KEY = 'openpages_dashboard_theme_v2';
+const LEGACY_THEME_STORAGE_KEY = 'openpages_dashboard_theme_v1';
 const SLIDER_AUTOPLAY_MS = 6000;
 const GPU_EASE: [number, number, number, number] = [0.22, 1, 0.36, 1];
 const FAST_SPRING = { type: 'spring' as const, stiffness: 380, damping: 32, mass: 0.7 };
@@ -253,8 +254,9 @@ function formatRelativeDay(timestamp: number): string {
 
 function loadDashboardTheme(): DashboardTheme {
   try {
+    window.localStorage.removeItem(LEGACY_THEME_STORAGE_KEY);
     const raw = window.localStorage.getItem(THEME_STORAGE_KEY);
-    if (raw === 'light' || raw === 'dark') return raw;
+    if (raw === 'dark' || raw === 'light') return raw;
   } catch {
     // Ignore storage error
   }
@@ -311,18 +313,22 @@ export function DashboardPage({
   onAddToQueue,
   onSignOut,
 }: DashboardPageProps) {
-  const [dashTheme, setDashTheme] = useState<DashboardTheme>(() => loadDashboardTheme());
+  const [dashTheme, setDashTheme] = useState<DashboardTheme>(
+    () => initialPreferences?.dashTheme ?? loadDashboardTheme()
+  );
   const [activeSection, setActiveSection] = useState<SidebarSection>('home');
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
-  // Sync theme choice to localStorage
-  useEffect(() => {
+  const selectDashboardTheme = (nextTheme: DashboardTheme) => {
+    setDashTheme(nextTheme);
+    setSettingsSaved(false);
     try {
-      window.localStorage.setItem(THEME_STORAGE_KEY, dashTheme);
+      window.localStorage.setItem(THEME_STORAGE_KEY, nextTheme);
     } catch {
       // Ignore storage error
     }
-  }, [dashTheme]);
+    persistPrefs(fontScale, readerFont, audioSpeed, dailyPageGoal, nextTheme);
+  };
 
   // Home Featured Slider
   const [sliderBooks, setSliderBooks] = useState<CatalogBook[]>(() =>
@@ -835,6 +841,11 @@ export function DashboardPage({
   };
 
   const handleSavePrefs = () => {
+    try {
+      window.localStorage.setItem(THEME_STORAGE_KEY, dashTheme);
+    } catch {
+      // Ignore storage error
+    }
     persistPrefs(fontScale, readerFont, audioSpeed, dailyPageGoal, dashTheme);
     setSettingsSaved(true);
   };
@@ -2278,7 +2289,7 @@ export function DashboardPage({
                         </div>
                       </div>
 
-                      {/* Dashboard Theme Toggle (Dark Mode Default) */}
+                      {/* Dashboard Theme Toggle (Light Mode Default) */}
                       <div className="space-y-2.5">
                         <div className="text-[13.5px] font-semibold text-[#141414] dark:text-[#F3F4F6]">
                           Dashboard Appearance
@@ -2286,20 +2297,7 @@ export function DashboardPage({
                         <div className="flex flex-wrap gap-2.5">
                           <button
                             type="button"
-                            onClick={() => setDashTheme('dark')}
-                            className={`h-10 px-4 rounded-xl border text-[13px] font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer ${
-                              dashTheme === 'dark'
-                                ? 'bg-[#141414] text-[#F5F2EE] border-[#141414] dark:bg-[#F3F4F6] dark:text-[#111318] dark:border-[#F3F4F6]'
-                                : 'bg-[#ECE7E2] dark:bg-[#15171D] text-[#141414] dark:text-[#D1D5DB] border-[#141414]/15 dark:border-white/12'
-                            }`}
-                          >
-                            <Moon className="w-4 h-4" />
-                            <span>Dark Mode</span>
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => setDashTheme('light')}
+                            onClick={() => selectDashboardTheme('light')}
                             className={`h-10 px-4 rounded-xl border text-[13px] font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer ${
                               dashTheme === 'light'
                                 ? 'bg-[#141414] text-[#F5F2EE] border-[#141414] dark:bg-[#F3F4F6] dark:text-[#111318] dark:border-[#F3F4F6]'
@@ -2308,6 +2306,19 @@ export function DashboardPage({
                           >
                             <Sun className="w-4 h-4" />
                             <span>Light Mode</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => selectDashboardTheme('dark')}
+                            className={`h-10 px-4 rounded-xl border text-[13px] font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer ${
+                              dashTheme === 'dark'
+                                ? 'bg-[#141414] text-[#F5F2EE] border-[#141414] dark:bg-[#F3F4F6] dark:text-[#111318] dark:border-[#F3F4F6]'
+                                : 'bg-[#ECE7E2] dark:bg-[#15171D] text-[#141414] dark:text-[#D1D5DB] border-[#141414]/15 dark:border-white/12'
+                            }`}
+                          >
+                            <Moon className="w-4 h-4" />
+                            <span>Dark Mode</span>
                           </button>
                         </div>
                       </div>
