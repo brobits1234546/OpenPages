@@ -1,0 +1,85 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-display: "Montserrat", system-ui, -apple-system, sans-serif;
+  --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-serif: "Playfair Display", Georgia, serif;
+
+  --color-canvas: #DFD9D3;
+  --color-canvas-deep: #D5CEC7;
+  --color-ink: #141414;
+  --color-ink-muted: #474440;
+  --color-rule: #B9B2AA;
+  --color-accent-teal: #00A9B5;
+  --color-accent-yellow: #F7E300;
+  --color-accent-coral: #F2643D;
+  --color-accent-emerald: #2E8B63;
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    font-family: var(--font-sans);
+    background-color: var(--color-canvas);
+    color: var(--color-ink);
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    overflow-x: hidden;
+    background-color: var(--color-canvas);
+  }
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Tactile matte stone-paper grain overlay matching the editorial print reference */
+.paper-grain {
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 240 240' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)' opacity='0.34'/%3E%3C/svg%3E");
+  background-repeat: repeat;
+  background-size: 200px 200px;
+}
+
+/* Realistic book spine crease highlight */
+.book-spine-sheen {
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0.28) 0%,
+    rgba(0, 0, 0, 0.14) 2.2%,
+    rgba(255, 255, 255, 0.18) 4.4%,
+    rgba(0, 0, 0, 0.04) 6.5%,
+    transparent 10%
+  );
+}
+
+/* Continuous horizontal 100% FREE marquee strip */
+@keyframes horizontal-marquee {
+  0% {
+    transform: translateX(0%);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+
+.animate-horizontal-marquee {
+  animation: horizontal-marquee 22s linear infinite;
+}
+
+.group\/sale:hover .animate-horizontal-marquee {
+  animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-horizontal-marquee {
+    animation: none;
+  }
+}

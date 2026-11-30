@@ -1,0 +1,2509 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion, type PanInfo } from 'motion/react';
+import {
+  Activity,
+  ArrowLeft,
+  ArrowRight,
+  ArrowUpDown,
+  BookCopy,
+  BookOpen,
+  Bookmark,
+  Check,
+  Clock,
+  Compass,
+  Flame,
+  Home,
+  LayoutGrid,
+  LogOut,
+  Menu,
+  Moon,
+  Search,
+  Settings,
+  Star,
+  Sun,
+  Trash2,
+  X,
+} from 'lucide-react';
+import {
+  CATALOG_BOOKS,
+  type BookCategory,
+  type BookCoverId,
+  type CatalogBook,
+} from '../data/books';
+import {
+  fetchDashboardShelfBooks,
+  fetchFeaturedSliderBooks,
+  fetchRecommendedBooks,
+  fetchRecommendedFeedPage,
+  searchBooksApi,
+  searchBooksPaginated,
+} from '../services/booksApi';
+import {
+  clearAllReadingStates,
+  getAllSavedReadingStates,
+  prefetchBookForReader,
+  removeReadingState,
+  type SavedReadingState,
+} from '../services/archiveReaderApi';
+import {
+  syncUserPreferencesToDb,
+  type UserPreferencesPayload,
+} from '../services/userApi';
+import type { SignedInUser } from '../components/Header';
+import { BookCoverArt } from '../components/BookCoverArt';
+import { TiltBookCard } from '../components/TiltBookCard';
+import { SidebarAudioPlayer } from '../components/SidebarAudioPlayer';
+import { ReaderStatusView } from '../components/ReaderStatusView';
+import { SupportContactPanel } from '../components/SupportContactPanel';
+import type { AudiobookPlayerController } from '../hooks/useAudiobookPlayer';
+import { BookDetailPage } from './BookDetailPage';
+
+type SidebarSection =
+  | 'home'
+  | 'discover'
+  | 'all-books'
+  | 'categories'
+  | 'trending'
+  | 'my-library'
+  | 'history'
+  | 'status'
+  | 'settings';
+
+type DashboardTheme = 'dark' | 'light';
+type ReaderFontPref = 'literata' | 'merriweather' | 'lora' | 'georgia';
+type AlphabetOrder = 'asc' | 'desc';
+type TrendingShelfTab = 'Popular' | 'Top Read' | 'New';
+
+interface FeedEntry {
+  feedKey: string;
+  book: CatalogBook;
+}
+
+interface ReadingHistoryEntry {
+  bookId: string;
+  book: CatalogBook;
+  state: SavedReadingState;
+  progressPct: number;
+}
+
+interface DashboardPageProps {
+  user: SignedInUser;
+  savedIds: BookCoverId[];
+  bookMap: Record<string, CatalogBook>;
+  selectedBookId: BookCoverId | null;
+  audioPlayer: AudiobookPlayerController;
+  initialPreferences?: UserPreferencesPayload | null;
+  syncVersion?: number;
+  onSelectBook: (id: BookCoverId) => void;
+  onCloseBook: () => void;
+  onRegisterBooks: (books: CatalogBook[]) => void;
+  onToggleSave: (id: BookCoverId) => void;
+  onReadBook: (id: BookCoverId) => void;
+  onListenNow: (id: BookCoverId) => void;
+  onAddToQueue: (book: CatalogBook) => void;
+  onSignOut: () => void;
+}
+
+const SIDEBAR_ITEMS: {
+  id: SidebarSection;
+  label: string;
+  shortLabel: string;
+  icon: typeof Home;
+}[] = [
+  { id: 'home', label: 'Home', shortLabel: 'Home', icon: Home },
+  { id: 'discover', label: 'Discover', shortLabel: 'Discover', icon: Compass },
+  { id: 'all-books', label: 'All Books', shortLabel: 'Books', icon: BookCopy },
+  { id: 'categories', label: 'Categories', shortLabel: 'Browse', icon: LayoutGrid },
+  { id: 'trending', label: 'Trending', shortLabel: 'Trending', icon: Flame },
+  { id: 'my-library', label: 'My Library', shortLabel: 'Library', icon: Bookmark },
+  { id: 'history', label: 'Reading History', shortLabel: 'History', icon: Clock },
+  { id: 'status', label: 'Status', shortLabel: 'Status', icon: Activity },
+  { id: 'settings', label: 'Settings', shortLabel: 'Settings', icon: Settings },
+];
+
+const MOBILE_BOTTOM_ITEMS: SidebarSection[] = [
+  'home',
+  'discover',
+  'all-books',
+  'trending',
+  'my-library',
+];
+
+const GENRE_OPTIONS: readonly ('All' | BookCategory)[] = [
+  'All',
+  'Business',
+  'Psychology',
+  'Productivity',
+  'Classics',
+];
+
+const DISCOVER_PROMPTS = [
+  'Behavioral Economics',
+  'Stoic Philosophy',
+  'Deep Work',
+  'Design & Architecture',
+  'World History',
+  'Cognitive Psychology',
+];
+
+const READER_FONT_OPTIONS: { id: ReaderFontPref; label: string }[] = [
+  { id: 'literata', label: 'Literata (Default)' },
+  { id: 'merriweather', label: 'Merriweather' },
+  { id: 'lora', label: 'Lora' },
+  { id: 'georgia', label: 'Georgia' },
+];
+
+const CATEGORY_SHOWCASE: {
+  id: string;
+  label: string;
+  subtitle: string;
+  query: string;
+  bookCategory?: BookCategory;
+}[] = [
+  {
+    id: 'Business',
+    label: 'Business & Strategy',
+    subtitle: 'Leadership, decision-making, and enduring companies',
+    query: 'Business',
+    bookCategory: 'Business',
+  },
+  {
+    id: 'Psychology',
+    label: 'Psychology & Mind',
+    subtitle: 'Behavioral economics, cognition, and human behavior',
+    query: 'Psychology',
+    bookCategory: 'Psychology',
+  },
+  {
+    id: 'Productivity',
+    label: 'Productivity & Habits',
+    subtitle: 'Deep work, focus systems, and creative craft',
+    query: 'Productivity',
+    bookCategory: 'Productivity',
+  },
+  {
+    id: 'Classics',
+    label: 'Classics & Philosophy',
+    subtitle: 'Timeless essays, Stoic thought, and world literature',
+    query: 'Classics',
+    bookCategory: 'Classics',
+  },
+  {
+    id: 'Design',
+    label: 'Design & Architecture',
+    subtitle: 'Visual thinking, typography, and industrial craft',
+    query: 'subject:(design OR architecture OR typography) language:eng',
+  },
+  {
+    id: 'Science',
+    label: 'Science & Discovery',
+    subtitle: 'Physics, biology, systems, and the natural world',
+    query: 'subject:(science OR physics OR astronomy) language:eng',
+  },
+  {
+    id: 'History',
+    label: 'History & Civilization',
+    subtitle: 'Turning points, empires, and cultural movements',
+    query: 'subject:(world history OR biography) language:eng',
+  },
+  {
+    id: 'Literature',
+    label: 'Fiction & Essays',
+    subtitle: 'Novels, short stories, and collected letters',
+    query: 'subject:(classic fiction OR essays) language:eng',
+  },
+];
+
+const TRENDING_TABS: { id: TrendingShelfTab; label: string }[] = [
+  { id: 'Popular', label: 'Most Popular' },
+  { id: 'Top Read', label: 'Highest Rated' },
+  { id: 'New', label: 'New Arrivals' },
+];
+
+const ALPHABET_LETTERS = ['All', ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('')] as const;
+
+const PREFS_STORAGE_KEY = 'openpages_reader_prefs_v1';
+const THEME_STORAGE_KEY = 'openpages_dashboard_theme_v1';
+const SLIDER_AUTOPLAY_MS = 6000;
+const GPU_EASE: [number, number, number, number] = [0.22, 1, 0.36, 1];
+const FAST_SPRING = { type: 'spring' as const, stiffness: 380, damping: 32, mass: 0.7 };
+
+function getGreetingPrefix(): string {
+  const hour = new Date().getHours();
+  if (hour < 12) return 'Good morning';
+  if (hour < 18) return 'Good afternoon';
+  return 'Good evening';
+}
+
+function formatRelativeDay(timestamp: number): string {
+  const diffMs = Date.now() - timestamp;
+  const diffMins = Math.floor(diffMs / 60000);
+  if (diffMins < 2) return 'Just now';
+  if (diffMins < 60) return `${diffMins}m ago`;
+  const diffHours = Math.floor(diffMins / 60);
+  if (diffHours < 24) return `${diffHours}h ago`;
+  const diffDays = Math.floor(diffHours / 24);
+  if (diffDays === 1) return 'Yesterday';
+  if (diffDays < 7) return `${diffDays}d ago`;
+  return new Date(timestamp).toLocaleDateString(undefined, {
+    month: 'short',
+    day: 'numeric',
+  });
+}
+
+function loadDashboardTheme(): DashboardTheme {
+  try {
+    const raw = window.localStorage.getItem(THEME_STORAGE_KEY);
+    if (raw === 'light' || raw === 'dark') return raw;
+  } catch {
+    // Ignore storage error
+  }
+  return 'light';
+}
+
+function loadPrefs(): {
+  fontScale: 'Standard' | 'Editorial' | 'Large';
+  audioSpeed: '1.0x' | '1.25x' | '1.5x';
+  dailyPageGoal: number;
+  readerFont: ReaderFontPref;
+} {
+  try {
+    const raw = window.localStorage.getItem(PREFS_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      const rf = parsed.readerFont;
+      const validRf: ReaderFontPref =
+        rf === 'literata' || rf === 'merriweather' || rf === 'lora' || rf === 'georgia'
+          ? rf
+          : 'literata';
+      return {
+        fontScale: parsed.fontScale || 'Editorial',
+        audioSpeed: parsed.audioSpeed || '1.0x',
+        dailyPageGoal: Number(parsed.dailyPageGoal) || 25,
+        readerFont: validRf,
+      };
+    }
+  } catch {
+    // Ignore storage error
+  }
+  return {
+    fontScale: 'Editorial',
+    audioSpeed: '1.0x',
+    dailyPageGoal: 25,
+    readerFont: 'literata',
+  };
+}
+
+export function DashboardPage({
+  user,
+  savedIds,
+  bookMap,
+  selectedBookId,
+  audioPlayer,
+  initialPreferences,
+  syncVersion = 0,
+  onSelectBook,
+  onCloseBook,
+  onRegisterBooks,
+  onToggleSave,
+  onReadBook,
+  onListenNow,
+  onAddToQueue,
+  onSignOut,
+}: DashboardPageProps) {
+  const [dashTheme, setDashTheme] = useState<DashboardTheme>(() => loadDashboardTheme());
+  const [activeSection, setActiveSection] = useState<SidebarSection>('home');
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+
+  // Sync theme choice to localStorage
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(THEME_STORAGE_KEY, dashTheme);
+    } catch {
+      // Ignore storage error
+    }
+  }, [dashTheme]);
+
+  // Home Featured Slider
+  const [sliderBooks, setSliderBooks] = useState<CatalogBook[]>(() =>
+    CATALOG_BOOKS.slice(0, 6)
+  );
+  const [activeSlide, setActiveSlide] = useState(0);
+  const [slideDirection, setSlideDirection] = useState(1);
+  const [sliderPaused, setSliderPaused] = useState(false);
+
+  // Home Recommended Feed
+  const [homeCategory, setHomeCategory] = useState<'All' | BookCategory>('All');
+  const [feedEntries, setFeedEntries] = useState<FeedEntry[]>(() =>
+    CATALOG_BOOKS.map((book, idx) => ({
+      feedKey: `init-${book.id}-${idx}`,
+      book,
+    }))
+  );
+  const [feedLoading, setFeedLoading] = useState(false);
+  const feedPageRef = useRef(1);
+  const feedLoadingRef = useRef(false);
+  const feedInitializedRef = useRef(false);
+  const feedSentinelRef = useRef<HTMLDivElement | null>(null);
+
+  // Discover Page (Dedicated Search & Explore Page)
+  const [discoverInput, setDiscoverInput] = useState('');
+  const [debouncedDiscoverQuery, setDebouncedDiscoverQuery] = useState('');
+  const [discoverResults, setDiscoverResults] = useState<CatalogBook[]>(CATALOG_BOOKS);
+  const [discoverPage, setDiscoverPage] = useState(1);
+  const [discoverHasMore, setDiscoverHasMore] = useState(true);
+  const [discoverLoading, setDiscoverLoading] = useState(false);
+  const discoverInputRef = useRef<HTMLInputElement | null>(null);
+
+  // All Books Section state (A-Z mode)
+  const [allBooksLetter, setAllBooksLetter] = useState<string>('All');
+  const [allBooksOrder, setAllBooksOrder] = useState<AlphabetOrder>('asc');
+  const [allBooksList, setAllBooksList] = useState<CatalogBook[]>(CATALOG_BOOKS);
+  const [allBooksPage, setAllBooksPage] = useState(1);
+  const [allBooksHasMore, setAllBooksHasMore] = useState(true);
+  const [allBooksLoading, setAllBooksLoading] = useState(false);
+
+  // Categories Section state
+  const [selectedCategoryId, setSelectedCategoryId] = useState<string>('Business');
+  const [categoryBooks, setCategoryBooks] = useState<CatalogBook[]>(() =>
+    CATALOG_BOOKS.filter((b) => b.category === 'Business')
+  );
+  const [categoryLoading, setCategoryLoading] = useState(false);
+
+  // Trending Section state
+  const [trendingTab, setTrendingTab] = useState<TrendingShelfTab>('Popular');
+  const [trendingBooks, setTrendingBooks] = useState<CatalogBook[]>(CATALOG_BOOKS);
+  const [trendingLoading, setTrendingLoading] = useState(false);
+
+  // Reading History refresh tick
+  const [historyVersion, setHistoryVersion] = useState(0);
+
+  // Reader Preferences (Settings)
+  const initialPrefs = useMemo(() => loadPrefs(), []);
+  const [fontScale, setFontScale] = useState<'Standard' | 'Editorial' | 'Large'>(
+    initialPrefs.fontScale
+  );
+  const [readerFont, setReaderFont] = useState<ReaderFontPref>(initialPrefs.readerFont);
+  const [audioSpeed, setAudioSpeed] = useState<'1.0x' | '1.25x' | '1.5x'>(
+    initialPrefs.audioSpeed
+  );
+  const [dailyPageGoal, setDailyPageGoal] = useState(initialPrefs.dailyPageGoal);
+  const [settingsSaved, setSettingsSaved] = useState(false);
+
+  // Sync preferences hydrated from database when available
+  useEffect(() => {
+    if (!initialPreferences) return;
+    setDashTheme(initialPreferences.dashTheme);
+    setFontScale(initialPreferences.fontScale);
+    setReaderFont(initialPreferences.readerFont);
+    setAudioSpeed(initialPreferences.audioSpeed);
+    setDailyPageGoal(initialPreferences.dailyPageGoal);
+    try {
+      window.localStorage.setItem(
+        PREFS_STORAGE_KEY,
+        JSON.stringify({
+          fontScale: initialPreferences.fontScale,
+          readerFont: initialPreferences.readerFont,
+          audioSpeed: initialPreferences.audioSpeed,
+          dailyPageGoal: initialPreferences.dailyPageGoal,
+        })
+      );
+    } catch {
+      // Ignore storage errors
+    }
+  }, [initialPreferences]);
+
+  // Hover prefetch deduplication cache so books open fast on click
+  const prefetchedBookIdsRef = useRef<Set<string>>(new Set());
+  const warmBookForReader = useCallback((book: CatalogBook) => {
+    if (prefetchedBookIdsRef.current.has(book.id)) return;
+    prefetchedBookIdsRef.current.add(book.id);
+    prefetchBookForReader(book.title, book.author, book.id, book.iaIds);
+  }, []);
+
+  const firstName = useMemo(() => {
+    const trimmed = user.name.trim();
+    return trimmed.split(/\s+/)[0] || 'Reader';
+  }, [user.name]);
+
+  // Real Reading History / Continue Reading list built from persisted reader state
+  const readingHistoryItems = useMemo<ReadingHistoryEntry[]>(() => {
+    void historyVersion;
+    void syncVersion;
+    const rawMap = getAllSavedReadingStates();
+    const entries: ReadingHistoryEntry[] = [];
+    for (const [bookId, state] of Object.entries(rawMap)) {
+      if (!state || state.totalPages <= 1) continue;
+      const mappedBook: CatalogBook | undefined =
+        bookMap[bookId] ||
+        (state.title && state.author
+          ? {
+              id: bookId,
+              title: state.title,
+              author: state.author,
+              coverUrl: state.coverUrl,
+              accentHex: state.accentHex || '#141414',
+              category: 'Classics',
+              year: 2020,
+              pages: state.totalPages,
+              audioDuration: '5h 00m',
+              accessLabel: 'Open',
+              formats: ['eBook'],
+              synopsis: '',
+              excerpt: '',
+            }
+          : undefined);
+      if (!mappedBook) continue;
+      const pct = Math.min(
+        100,
+        Math.max(1, Math.round(((state.pageIndex + 1) / state.totalPages) * 100))
+      );
+      entries.push({
+        bookId,
+        book: mappedBook,
+        state,
+        progressPct: pct,
+      });
+    }
+    return entries.sort((a, b) => b.state.updatedAt - a.state.updatedAt);
+  }, [bookMap, activeSection, historyVersion, syncVersion]);
+
+  const continueReadingItems = useMemo(
+    () => readingHistoryItems.slice(0, 3),
+    [readingHistoryItems]
+  );
+
+  // Clicking any book opens the full Book Detail page
+  const handleOpenBookDetail = useCallback(
+    (book: CatalogBook) => {
+      onRegisterBooks([book]);
+      onSelectBook(book.id);
+    },
+    [onRegisterBooks, onSelectBook]
+  );
+
+  const selectedBook = selectedBookId ? bookMap[selectedBookId] ?? null : null;
+
+  // Load featured books for the Home slider
+  useEffect(() => {
+    const controller = new AbortController();
+    fetchFeaturedSliderBooks(controller.signal).then((books) => {
+      if (controller.signal.aborted || books.length === 0) return;
+      setSliderBooks(books);
+      setActiveSlide(0);
+      onRegisterBooks(books);
+    });
+    return () => controller.abort();
+  }, [onRegisterBooks]);
+
+  // Auto-advance Home slider
+  useEffect(() => {
+    if (activeSection !== 'home' || sliderPaused || sliderBooks.length <= 1) {
+      return;
+    }
+    const interval = window.setInterval(() => {
+      setSlideDirection(1);
+      setActiveSlide((prev) => (prev + 1) % sliderBooks.length);
+    }, SLIDER_AUTOPLAY_MS);
+    return () => window.clearInterval(interval);
+  }, [activeSection, sliderPaused, sliderBooks.length]);
+
+  const goToSlide = useCallback(
+    (nextIdx: number, direction: number) => {
+      if (sliderBooks.length === 0) return;
+      setSlideDirection(direction);
+      setActiveSlide((nextIdx + sliderBooks.length) % sliderBooks.length);
+    },
+    [sliderBooks.length]
+  );
+
+  const handleSliderDragEnd = (
+    _event: MouseEvent | TouchEvent | PointerEvent,
+    info: PanInfo
+  ) => {
+    if (info.offset.x < -45 || info.velocity.x < -300) {
+      goToSlide(activeSlide + 1, 1);
+    } else if (info.offset.x > 45 || info.velocity.x > 300) {
+      goToSlide(activeSlide - 1, -1);
+    }
+  };
+
+  // Load next page for Home feed
+  const loadNextFeedBatch = useCallback(
+    async (replaceInitial = false, categoryOverride?: 'All' | BookCategory) => {
+      const targetCat = categoryOverride ?? homeCategory;
+      if (feedLoadingRef.current && !replaceInitial) return;
+      feedLoadingRef.current = true;
+      setFeedLoading(true);
+
+      const pageToFetch = replaceInitial ? 1 : feedPageRef.current;
+
+      try {
+        const books =
+          targetCat === 'All'
+            ? await fetchRecommendedFeedPage(pageToFetch, 12)
+            : pageToFetch === 1
+            ? await fetchRecommendedBooks(targetCat, 12)
+            : await fetchRecommendedFeedPage(pageToFetch, 12);
+
+        if (books.length > 0) {
+          onRegisterBooks(books);
+          setFeedEntries((prev) => {
+            const batchEntries: FeedEntry[] = books.map((book, idx) => ({
+              feedKey: `${targetCat}-p${pageToFetch}-${book.id}-${idx}`,
+              book,
+            }));
+            if (replaceInitial) {
+              return batchEntries;
+            }
+            const seenInRecent = new Set(prev.slice(-24).map((e) => e.book.id));
+            const fresh = batchEntries.filter((e) => !seenInRecent.has(e.book.id));
+            return [...prev, ...(fresh.length > 0 ? fresh : batchEntries)];
+          });
+          feedPageRef.current = pageToFetch + 1;
+        }
+      } finally {
+        feedLoadingRef.current = false;
+        setFeedLoading(false);
+      }
+    },
+    [homeCategory, onRegisterBooks]
+  );
+
+  useEffect(() => {
+    if (feedInitializedRef.current) return;
+    feedInitializedRef.current = true;
+    void loadNextFeedBatch(true, 'All');
+  }, [loadNextFeedBatch]);
+
+  const handleSelectHomeCategory = (category: 'All' | BookCategory) => {
+    setHomeCategory(category);
+    feedPageRef.current = 1;
+    void loadNextFeedBatch(true, category);
+  };
+
+  // Infinite scroll sentinel for Home feed
+  useEffect(() => {
+    if (activeSection !== 'home') return;
+    const sentinel = feedSentinelRef.current;
+    if (!sentinel) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting) {
+          void loadNextFeedBatch(false);
+        }
+      },
+      { rootMargin: '420px 0px' }
+    );
+
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [activeSection, loadNextFeedBatch]);
+
+  // Debounce Discover search input
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedDiscoverQuery(discoverInput.trim());
+    }, 240);
+    return () => window.clearTimeout(timer);
+  }, [discoverInput]);
+
+  // Execute search on Discover page
+  useEffect(() => {
+    if (activeSection !== 'discover') return;
+    const controller = new AbortController();
+    setDiscoverLoading(true);
+    setDiscoverPage(1);
+
+    searchBooksPaginated(
+      debouncedDiscoverQuery,
+      { category: 'All', sort: 'relevance', page: 1, limit: 16 },
+      controller.signal
+    ).then((res) => {
+      if (controller.signal.aborted) return;
+      setDiscoverResults(res.books);
+      setDiscoverHasMore(res.hasMore);
+      setDiscoverLoading(false);
+      if (res.books.length > 0) {
+        onRegisterBooks(res.books);
+      }
+    });
+
+    return () => controller.abort();
+  }, [activeSection, debouncedDiscoverQuery, onRegisterBooks]);
+
+  const loadMoreDiscoverResults = async () => {
+    if (discoverLoading || !discoverHasMore) return;
+    setDiscoverLoading(true);
+    const nextPage = discoverPage + 1;
+    const res = await searchBooksPaginated(debouncedDiscoverQuery, {
+      category: 'All',
+      sort: 'relevance',
+      page: nextPage,
+      limit: 16,
+    });
+    if (res.books.length > 0) {
+      onRegisterBooks(res.books);
+      setDiscoverResults((prev) => {
+        const existing = new Set(prev.map((b) => b.id));
+        const unique = res.books.filter((b) => !existing.has(b.id));
+        return [...prev, ...unique];
+      });
+      setDiscoverPage(nextPage);
+    }
+    setDiscoverHasMore(res.hasMore);
+    setDiscoverLoading(false);
+  };
+
+  // Load All Books when activeSection === 'all-books' (A-Z mode)
+  useEffect(() => {
+    if (activeSection !== 'all-books') return;
+    const controller = new AbortController();
+    setAllBooksLoading(true);
+    setAllBooksPage(1);
+
+    searchBooksPaginated(
+      '',
+      {
+        category: 'All',
+        letter: allBooksLetter === 'All' ? undefined : allBooksLetter,
+        page: 1,
+        limit: 24,
+      },
+      controller.signal
+    ).then((res) => {
+      if (controller.signal.aborted) return;
+      setAllBooksList(res.books.length > 0 ? res.books : CATALOG_BOOKS);
+      setAllBooksHasMore(res.hasMore);
+      setAllBooksLoading(false);
+      if (res.books.length > 0) onRegisterBooks(res.books);
+    });
+
+    return () => controller.abort();
+  }, [activeSection, allBooksLetter, onRegisterBooks]);
+
+  const sortedAllBooks = useMemo(() => {
+    const base =
+      allBooksLetter !== 'All'
+        ? (() => {
+            const startsWithMatches = allBooksList.filter((b) =>
+              b.title.trim().toUpperCase().startsWith(allBooksLetter)
+            );
+            return startsWithMatches.length >= 4 ? startsWithMatches : allBooksList;
+          })()
+        : allBooksList;
+
+    return [...base].sort((a, b) => {
+      const cmp = a.title.localeCompare(b.title, undefined, {
+        sensitivity: 'base',
+      });
+      return allBooksOrder === 'asc' ? cmp : -cmp;
+    });
+  }, [allBooksList, allBooksLetter, allBooksOrder]);
+
+  const loadMoreAllBooks = async () => {
+    if (allBooksLoading || !allBooksHasMore) return;
+    setAllBooksLoading(true);
+    const nextPage = allBooksPage + 1;
+    const res = await searchBooksPaginated('', {
+      category: 'All',
+      letter: allBooksLetter === 'All' ? undefined : allBooksLetter,
+      page: nextPage,
+      limit: 24,
+    });
+    if (res.books.length > 0) {
+      onRegisterBooks(res.books);
+      setAllBooksList((prev) => {
+        const seen = new Set(prev.map((b) => b.id));
+        return [...prev, ...res.books.filter((b) => !seen.has(b.id))];
+      });
+      setAllBooksPage(nextPage);
+    }
+    setAllBooksHasMore(res.hasMore);
+    setAllBooksLoading(false);
+  };
+
+  // Load Categories view when activeSection === 'categories'
+  useEffect(() => {
+    if (activeSection !== 'categories') return;
+    const catInfo =
+      CATEGORY_SHOWCASE.find((c) => c.id === selectedCategoryId) ??
+      CATEGORY_SHOWCASE[0];
+    const controller = new AbortController();
+    setCategoryLoading(true);
+
+    const fetchPromise = catInfo.bookCategory
+      ? fetchRecommendedBooks(catInfo.bookCategory, 16, controller.signal)
+      : searchBooksApi(catInfo.query, 16, controller.signal);
+
+    fetchPromise.then((books) => {
+      if (controller.signal.aborted) return;
+      if (books.length > 0) {
+        setCategoryBooks(books);
+        onRegisterBooks(books);
+      } else {
+        setCategoryBooks(CATALOG_BOOKS);
+      }
+      setCategoryLoading(false);
+    });
+
+    return () => controller.abort();
+  }, [activeSection, selectedCategoryId, onRegisterBooks]);
+
+  // Load Trending view when activeSection === 'trending'
+  useEffect(() => {
+    if (activeSection !== 'trending') return;
+    const controller = new AbortController();
+    setTrendingLoading(true);
+
+    fetchDashboardShelfBooks(trendingTab, 16, controller.signal).then((books) => {
+      if (controller.signal.aborted) return;
+      setTrendingBooks(books.length > 0 ? books : CATALOG_BOOKS);
+      setTrendingLoading(false);
+      if (books.length > 0) onRegisterBooks(books);
+    });
+
+    return () => controller.abort();
+  }, [activeSection, trendingTab, onRegisterBooks]);
+
+  // Global "/" shortcut routes to Discover page & focuses its input
+  useEffect(() => {
+    const handleGlobalKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const isInput =
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable);
+      if (e.key === '/' && !isInput) {
+        e.preventDefault();
+        setActiveSection('discover');
+        window.setTimeout(() => {
+          discoverInputRef.current?.focus();
+        }, 60);
+      }
+    };
+    window.addEventListener('keydown', handleGlobalKey);
+    return () => window.removeEventListener('keydown', handleGlobalKey);
+  }, []);
+
+  const savedBooks = useMemo(
+    () =>
+      savedIds
+        .map((id) => bookMap[id])
+        .filter((b): b is CatalogBook => Boolean(b)),
+    [savedIds, bookMap]
+  );
+
+  const selectSection = (section: SidebarSection) => {
+    onCloseBook();
+    setActiveSection(section);
+    if (section === 'discover') {
+      window.setTimeout(() => discoverInputRef.current?.focus(), 80);
+    }
+  };
+
+  const persistPrefs = (
+    nextScale: 'Standard' | 'Editorial' | 'Large',
+    nextFont: ReaderFontPref,
+    nextSpeed: '1.0x' | '1.25x' | '1.5x',
+    nextGoal: number,
+    nextTheme: DashboardTheme = dashTheme
+  ) => {
+    try {
+      window.localStorage.setItem(
+        PREFS_STORAGE_KEY,
+        JSON.stringify({
+          fontScale: nextScale,
+          readerFont: nextFont,
+          audioSpeed: nextSpeed,
+          dailyPageGoal: nextGoal,
+        })
+      );
+    } catch {
+      // Ignore storage error
+    }
+    void syncUserPreferencesToDb({
+      dashTheme: nextTheme,
+      readerFont: nextFont,
+      fontScale: nextScale,
+      audioSpeed: nextSpeed,
+      dailyPageGoal: nextGoal,
+    });
+  };
+
+  const handleSavePrefs = () => {
+    persistPrefs(fontScale, readerFont, audioSpeed, dailyPageGoal, dashTheme);
+    setSettingsSaved(true);
+  };
+
+  const totalSlides = sliderBooks.length;
+  const currentSliderBook = sliderBooks[activeSlide] ?? sliderBooks[0];
+  const prevSliderBook =
+    totalSlides > 1
+      ? sliderBooks[(activeSlide - 1 + totalSlides) % totalSlides]
+      : null;
+  const nextSliderBook =
+    totalSlides > 1 ? sliderBooks[(activeSlide + 1) % totalSlides] : null;
+
+  // Reusable Big-Cover Portrait Card (Clicking opens Book Detail Page)
+  const renderBookGridCard = (
+    book: CatalogBook,
+    key: string,
+    index: number,
+    rankBadge?: number
+  ) => {
+    const isSaved = savedIds.includes(book.id);
+    return (
+      <motion.article
+        key={key}
+        initial={{ opacity: 0, y: 12 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{
+          duration: 0.22,
+          delay: Math.min((index % 8) * 0.018, 0.12),
+          ease: GPU_EASE,
+        }}
+        onMouseEnter={() => warmBookForReader(book)}
+        className="group flex flex-col transform-gpu will-change-[transform,opacity]"
+      >
+        <div className="relative">
+          <TiltBookCard
+            ariaLabel={`Inspect ${book.title} by ${book.author}`}
+            onClick={() => handleOpenBookDetail(book)}
+            tiltIntensity={6}
+            className="w-full aspect-[0.68]"
+          >
+            <BookCoverArt
+              id={book.id}
+              coverUrl={book.coverUrl}
+              title={book.title}
+              author={book.author}
+              accentHex={book.accentHex}
+            />
+          </TiltBookCard>
+
+          {typeof rankBadge === 'number' && (
+            <div className="pointer-events-none absolute top-2.5 left-2.5 z-20 px-2 py-0.5 rounded bg-[#141414]/90 dark:bg-black/85 text-[#F5F2EE] text-[11px] font-mono font-bold tabular-nums tracking-tight border border-white/10">
+              #{String(rankBadge).padStart(2, '0')}
+            </div>
+          )}
+
+          {/* Hover Quick Actions Overlay (Desktop) */}
+          <div className="hidden sm:flex opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity duration-150 absolute bottom-2.5 inset-x-2.5 z-20 items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                handleOpenBookDetail(book);
+              }}
+              aria-label={`View details for ${book.title}`}
+              className="h-8 px-3 rounded-lg bg-[#141414]/95 dark:bg-[#F3F4F6] text-[#F5F2EE] dark:text-[#111318] hover:bg-[#00A9B5] dark:hover:bg-[#00A9B5] dark:hover:text-white text-[11.5px] font-semibold inline-flex items-center gap-1.5 shadow-md transition-colors cursor-pointer"
+            >
+              <BookOpen className="w-3.5 h-3.5" />
+              <span>Details</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onToggleSave(book.id);
+              }}
+              aria-label={
+                isSaved
+                  ? `Remove ${book.title} from My Library`
+                  : `Add ${book.title} to My Library`
+              }
+              className={`w-8 h-8 rounded-lg inline-flex items-center justify-center shadow-md transition-colors cursor-pointer ${
+                isSaved
+                  ? 'bg-[#F7E300] text-[#141414]'
+                  : 'bg-white/95 dark:bg-[#1E2129]/95 text-[#141414] dark:text-[#F3F4F6] hover:bg-[#141414] hover:text-[#F5F2EE] dark:hover:bg-[#00A9B5]'
+              }`}
+            >
+              <Bookmark className={`w-3.5 h-3.5 ${isSaved ? 'fill-current' : ''}`} />
+            </button>
+          </div>
+        </div>
+
+        {/* Clean Unboxed Book Metadata Below Cover */}
+        <div className="mt-3 space-y-1">
+          <div className="flex items-center gap-1.5 text-[11.5px] text-[#5A5651] dark:text-[#9CA3AF] tabular-nums truncate">
+            <span>{book.category}</span>
+            <span aria-hidden="true">·</span>
+            <span>{book.year}</span>
+            {book.rating && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="inline-flex items-center gap-0.5 font-semibold text-[#141414] dark:text-[#F3F4F6]">
+                  <Star className="w-3 h-3 fill-current" />
+                  {book.rating}
+                </span>
+              </>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => handleOpenBookDetail(book)}
+            className="block text-left font-display font-bold text-[14.5px] sm:text-[15.5px] leading-[1.28] text-[#141414] dark:text-[#F5F5F4] group-hover:underline underline-offset-3 line-clamp-2 cursor-pointer"
+            title={book.title}
+          >
+            {book.title}
+          </button>
+
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[12.5px] sm:text-[13px] text-[#55514C] dark:text-[#9CA3AF] truncate">
+              {book.author}
+            </span>
+            <div className="flex sm:hidden items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => handleOpenBookDetail(book)}
+                className="text-[11.5px] font-bold text-[#141414] dark:text-[#F3F4F6]"
+              >
+                Open
+              </button>
+              <button
+                type="button"
+                onClick={() => onToggleSave(book.id)}
+                aria-label="Save to My Library"
+                className="text-[#141414] dark:text-[#F3F4F6]"
+              >
+                <Bookmark className={`w-3.5 h-3.5 ${isSaved ? 'fill-current' : ''}`} />
+              </button>
+            </div>
+          </div>
+        </div>
+      </motion.article>
+    );
+  };
+
+  // Compact Mini Boxed Card for All Books A-Z Index
+  const renderMiniBoxCard = (book: CatalogBook, key: string, index: number) => {
+    const isSaved = savedIds.includes(book.id);
+    return (
+      <motion.article
+        key={key}
+        initial={{ opacity: 0, y: 8 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{
+          duration: 0.18,
+          delay: Math.min((index % 12) * 0.012, 0.1),
+          ease: GPU_EASE,
+        }}
+        onMouseEnter={() => warmBookForReader(book)}
+        onClick={() => handleOpenBookDetail(book)}
+        className="group relative rounded-xl border border-[#141414]/12 dark:border-white/10 bg-[#ECE7E2]/80 dark:bg-[#15171D] hover:border-[#141414]/45 dark:hover:border-[#00A9B5]/65 p-2.5 flex flex-col cursor-pointer transition-colors transform-gpu"
+      >
+        <div className="relative w-full aspect-[0.68] rounded-md overflow-hidden shadow-sm">
+          <BookCoverArt
+            id={book.id}
+            coverUrl={book.coverUrl}
+            title={book.title}
+            author={book.author}
+            accentHex={book.accentHex}
+          />
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onToggleSave(book.id);
+            }}
+            aria-label={
+              isSaved
+                ? `Remove ${book.title} from My Library`
+                : `Add ${book.title} to My Library`
+            }
+            className={`absolute top-1.5 right-1.5 z-10 w-6 h-6 rounded-md inline-flex items-center justify-center transition-opacity cursor-pointer shadow-sm ${
+              isSaved
+                ? 'bg-[#F7E300] text-[#141414] opacity-100'
+                : 'bg-[#141414]/80 text-white opacity-0 group-hover:opacity-100 hover:bg-[#00A9B5]'
+            }`}
+          >
+            <Bookmark className={`w-3 h-3 ${isSaved ? 'fill-current' : ''}`} />
+          </button>
+        </div>
+
+        <div className="mt-2.5 flex-1 flex flex-col justify-between gap-1 min-w-0">
+          <div className="space-y-0.5 min-w-0">
+            <h3
+              className="font-display font-bold text-[12.5px] leading-[1.24] text-[#141414] dark:text-[#F5F5F4] group-hover:text-[#008C96] dark:group-hover:text-[#00A9B5] line-clamp-2 transition-colors"
+              title={book.title}
+            >
+              {book.title}
+            </h3>
+            <p className="text-[11px] text-[#55514C] dark:text-[#9CA3AF] truncate">
+              {book.author}
+            </p>
+          </div>
+          <div className="pt-1 flex items-center justify-between text-[10.5px] text-[#6A655F] dark:text-[#6B7280] tabular-nums">
+            <span className="truncate">{book.category}</span>
+            <span>{book.year}</span>
+          </div>
+        </div>
+      </motion.article>
+    );
+  };
+
+  return (
+    <div
+      className={`${
+        dashTheme === 'dark' ? 'dark' : ''
+      } min-h-screen transition-colors duration-200`}
+    >
+      <div className="min-h-screen bg-[#DFD9D3] dark:bg-[#0D0E11] text-[#141414] dark:text-[#F3F4F6] transition-colors duration-200">
+        {/* Clean Minimalist Navbar (No Search Bar in Navbar) */}
+        <motion.header
+          initial={{ opacity: 0, y: -6 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.28, ease: GPU_EASE }}
+          className="sticky top-0 z-30 bg-[#DFD9D3]/92 dark:bg-[#0D0E11]/92 backdrop-blur-md border-b border-[#141414]/10 dark:border-white/8 pt-[env(safe-area-inset-top)] transform-gpu"
+        >
+          <div className="w-full px-4 sm:px-7 lg:px-10 h-[56px] lg:h-[62px] flex items-center justify-between gap-4">
+            <div className="flex items-center gap-3 shrink-0">
+              <button
+                type="button"
+                onClick={() => setMobileNavOpen((prev) => !prev)}
+                aria-label="Toggle navigation menu"
+                className="lg:hidden w-9 h-9 rounded-lg border border-[#141414]/18 dark:border-white/15 bg-[#ECE7E2]/70 dark:bg-[#17191F] text-[#141414] dark:text-[#F3F4F6] inline-flex items-center justify-center cursor-pointer"
+              >
+                {mobileNavOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => selectSection('home')}
+                className="inline-flex items-baseline font-display font-black text-[22px] sm:text-[25px] tracking-[-0.045em] text-[#141414] dark:text-[#F5F5F4] whitespace-nowrap cursor-pointer"
+              >
+                <span>OpenPages</span>
+                <span>.</span>
+              </button>
+            </div>
+          </div>
+        </motion.header>
+
+        {/* Mobile Collapsible Drawer containing ALL 8 Sidebar Sections */}
+        <AnimatePresence>
+          {mobileNavOpen && (
+            <motion.div
+              initial={{ opacity: 0, y: -6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -6 }}
+              transition={{ duration: 0.2, ease: GPU_EASE }}
+              className="lg:hidden border-b border-[#141414]/12 dark:border-white/10 bg-[#ECE7E2] dark:bg-[#14161B] transform-gpu"
+            >
+              <div className="px-4 py-3.5 space-y-1.5">
+                {SIDEBAR_ITEMS.map((item) => {
+                  const Icon = item.icon;
+                  const active = activeSection === item.id;
+                  const badgeCount =
+                    item.id === 'my-library'
+                      ? savedIds.length
+                      : item.id === 'history'
+                      ? readingHistoryItems.length
+                      : 0;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => {
+                        selectSection(item.id);
+                        setMobileNavOpen(false);
+                      }}
+                      className={`w-full h-11 px-3.5 rounded-xl text-[14px] font-semibold flex items-center gap-3 transition-colors cursor-pointer ${
+                        active
+                          ? 'bg-[#141414] text-[#F5F2EE] dark:bg-[#F3F4F6] dark:text-[#111318]'
+                          : 'text-[#2D2B28] dark:text-[#D1D5DB] hover:bg-[#141414]/6 dark:hover:bg-white/6'
+                      }`}
+                    >
+                      <Icon className="w-4 h-4 shrink-0" />
+                      <span>{item.label}</span>
+                      {badgeCount > 0 && (
+                        <span
+                          className={`ml-auto text-[12px] tabular-nums ${
+                            active
+                              ? 'text-[#F7E300] dark:text-[#00A9B5]'
+                              : 'text-[#5A5651] dark:text-[#9CA3AF]'
+                          }`}
+                        >
+                          {badgeCount}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+
+                <div className="pt-2 mt-2 border-t border-[#141414]/10 dark:border-white/10">
+                  <button
+                    type="button"
+                    onClick={onSignOut}
+                    className="w-full h-10 px-3.5 rounded-xl text-[13.5px] font-semibold text-[#4E4A45] dark:text-[#9CA3AF] hover:text-[#141414] dark:hover:text-white flex items-center gap-3 cursor-pointer"
+                  >
+                    <LogOut className="w-4 h-4 shrink-0" />
+                    <span>Sign Out</span>
+                  </button>
+                </div>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* Workspace Shell */}
+        <div
+          className={`w-full px-4 sm:px-7 lg:px-10 pt-3 lg:pt-5 lg:pb-12 ${
+            audioPlayer.isLoading ||
+            audioPlayer.queue.length > 0 ||
+            audioPlayer.errorMessage
+              ? 'pb-36'
+              : 'pb-24'
+          }`}
+        >
+          <div className="flex flex-col lg:flex-row gap-8 xl:gap-11 items-start">
+            {/* RECONSTRUCTED 8-ITEM DESKTOP SIDEBAR + AUDIO PLAYER & QUEUE */}
+            <aside
+              aria-label="Library Navigation"
+              className="hidden lg:flex w-[268px] shrink-0 flex-col justify-between pr-5 border-r border-[#141414]/10 dark:border-white/8 sticky top-[82px] min-h-[calc(100vh-110px)]"
+            >
+              <div>
+                <nav className="space-y-1">
+                  {SIDEBAR_ITEMS.map((item) => {
+                    const Icon = item.icon;
+                    const active = activeSection === item.id;
+                    const badgeCount =
+                      item.id === 'my-library'
+                        ? savedIds.length
+                        : item.id === 'history'
+                        ? readingHistoryItems.length
+                        : 0;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => selectSection(item.id)}
+                        className={`relative w-full h-[43px] px-3.5 rounded-xl flex items-center gap-3 text-[14px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                          active
+                            ? 'text-[#F5F2EE] dark:text-[#111318]'
+                            : 'text-[#3D3A36] dark:text-[#A1A7B3] hover:text-[#141414] dark:hover:text-[#F3F4F6] hover:bg-[#141414]/6 dark:hover:bg-white/6'
+                        }`}
+                      >
+                        {active && (
+                          <motion.span
+                            layoutId="dashboardSidebarActive"
+                            transition={FAST_SPRING}
+                            className="absolute inset-0 rounded-xl bg-[#141414] dark:bg-[#F3F4F6] transform-gpu"
+                          />
+                        )}
+                        <Icon
+                          className="relative z-10 w-[17px] h-[17px] shrink-0"
+                          strokeWidth={active ? 2.1 : 1.9}
+                        />
+                        <span className="relative z-10">{item.label}</span>
+                        {badgeCount > 0 && (
+                          <span
+                            className={`relative z-10 ml-auto text-[12px] font-medium tabular-nums ${
+                              active
+                                ? 'text-[#F7E300] dark:text-[#008C96]'
+                                : 'text-[#6A655F] dark:text-[#6B7280]'
+                            }`}
+                          >
+                            {badgeCount}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </nav>
+
+                <SidebarAudioPlayer
+                  player={audioPlayer}
+                  variant="sidebar"
+                  onOpenBook={onSelectBook}
+                />
+              </div>
+
+              <div className="pt-4 mt-6 border-t border-[#141414]/10 dark:border-white/8">
+                <button
+                  type="button"
+                  onClick={onSignOut}
+                  className="w-full h-10 px-3.5 rounded-xl flex items-center gap-3 text-[13.5px] font-semibold text-[#4A4641] dark:text-[#9CA3AF] hover:text-[#141414] dark:hover:text-white hover:bg-[#141414]/6 dark:hover:bg-white/6 transition-colors cursor-pointer"
+                >
+                  <LogOut className="w-4 h-4 shrink-0" strokeWidth={2} />
+                  <span>Sign Out</span>
+                </button>
+              </div>
+            </aside>
+
+            {/* MAIN WORKSPACE STAGE */}
+            <div className="flex-1 min-w-0 w-full">
+              <AnimatePresence mode="wait">
+                {selectedBook ? (
+                  <motion.div
+                    key={`dash-book-detail-${selectedBook.id}`}
+                    initial={{ opacity: 0, y: 6 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -6 }}
+                    transition={{ duration: 0.22, ease: GPU_EASE }}
+                    className="transform-gpu"
+                  >
+                    <BookDetailPage
+                      book={selectedBook}
+                      isSaved={savedIds.includes(selectedBook.id)}
+                      isAuthenticated={true}
+                      isListeningBook={
+                        audioPlayer.currentTrack?.bookId === selectedBook.id &&
+                        audioPlayer.isPlaying
+                      }
+                      isAudioLoading={
+                        audioPlayer.isLoading &&
+                        audioPlayer.currentTrack?.bookId !== selectedBook.id
+                      }
+                      onBack={onCloseBook}
+                      onReadNow={onReadBook}
+                      onListenNow={onListenNow}
+                      onAddToQueue={onAddToQueue}
+                      onToggleSave={onToggleSave}
+                      onSelectBook={onSelectBook}
+                      onRegisterBooks={onRegisterBooks}
+                    />
+                  </motion.div>
+                ) : activeSection === 'home' ? (
+                  /* HOME VIEW */
+                  <motion.div
+                    key="dash-home"
+                    initial={{ opacity: 0, y: 6 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -6 }}
+                    transition={{ duration: 0.22, ease: GPU_EASE }}
+                    className="space-y-9 sm:space-y-11 transform-gpu"
+                  >
+                    {/* Persistent, Higher Welcome Header */}
+                    <div className="pb-4 border-b border-[#141414]/10 dark:border-white/8">
+                      <h1 className="font-display font-bold text-[25px] sm:text-[32px] leading-[1.12] tracking-[-0.02em] text-[#141414] dark:text-[#F9FAFB] [text-wrap:balance]">
+                        {getGreetingPrefix()}, {firstName}
+                      </h1>
+                      <p className="text-[14px] text-[#55514C] dark:text-[#9CA3AF] mt-1">
+                        {readingHistoryItems.length > 0
+                          ? `You have ${readingHistoryItems.length} ${
+                              readingHistoryItems.length === 1 ? 'book' : 'books'
+                            } in progress and ${savedBooks.length} saved in My Library.`
+                          : 'Click any book cover to explore full edition details and open the reader.'}
+                      </p>
+                    </div>
+
+                    {/* Polished Featured Book Spotlight Slider */}
+                    {currentSliderBook && (
+                      <section
+                        aria-label="Featured book spotlight"
+                        onMouseEnter={() => setSliderPaused(true)}
+                        onMouseLeave={() => setSliderPaused(false)}
+                        className="relative rounded-2xl bg-[#ECE7E2]/80 dark:bg-[#15171D] border border-[#141414]/10 dark:border-white/10 overflow-hidden shadow-[0_18px_44px_-22px_rgba(0,0,0,0.28)]"
+                      >
+                        <div className="relative w-full min-h-[290px] sm:min-h-[360px] lg:min-h-[400px] flex items-center justify-center py-7 sm:py-9 px-11 sm:px-20">
+                          {/* Subtle Ambient Cover Aura */}
+                          <AnimatePresence mode="sync">
+                            <motion.div
+                              key={`wash-${currentSliderBook.id}`}
+                              aria-hidden="true"
+                              initial={{ opacity: 0 }}
+                              animate={{ opacity: 1 }}
+                              exit={{ opacity: 0 }}
+                              transition={{ duration: 0.5, ease: GPU_EASE }}
+                              className="pointer-events-none absolute inset-0 overflow-hidden transform-gpu"
+                            >
+                              {currentSliderBook.coverUrl ? (
+                                <img
+                                  src={currentSliderBook.coverUrl}
+                                  alt=""
+                                  aria-hidden="true"
+                                  className="w-full h-full object-cover scale-125 blur-3xl opacity-20 dark:opacity-25 saturate-125"
+                                />
+                              ) : (
+                                <div
+                                  style={{
+                                    background: `radial-gradient(ellipse 65% 85% at 50% 50%, ${currentSliderBook.accentHex} 0%, transparent 72%)`,
+                                  }}
+                                  className="w-full h-full opacity-20"
+                                />
+                              )}
+                              <div className="absolute inset-0 bg-gradient-to-t from-black/5 via-transparent to-transparent dark:from-[#15171D]/85 dark:via-[#15171D]/35 dark:to-transparent" />
+                            </motion.div>
+                          </AnimatePresence>
+
+                          {/* Previous Slide Button */}
+                          <motion.button
+                            type="button"
+                            whileTap={{ scale: 0.92 }}
+                            transition={FAST_SPRING}
+                            onClick={() => goToSlide(activeSlide - 1, -1)}
+                            aria-label="Previous featured book"
+                            className="absolute left-2.5 sm:left-5 z-30 w-10 h-10 rounded-full border border-[#141414]/15 dark:border-white/15 bg-white/90 dark:bg-[#1E2129]/90 text-[#141414] dark:text-[#F3F4F6] hover:bg-[#141414] hover:text-[#F5F2EE] dark:hover:bg-[#F3F4F6] dark:hover:text-[#111318] inline-flex items-center justify-center shadow-sm transition-colors cursor-pointer"
+                          >
+                            <ArrowLeft className="w-4 h-4" strokeWidth={2} />
+                          </motion.button>
+
+                          {/* Swipeable Slide Stage */}
+                          <motion.div
+                            drag="x"
+                            dragConstraints={{ left: 0, right: 0 }}
+                            dragElastic={0.14}
+                            onDragEnd={handleSliderDragEnd}
+                            className="relative z-10 w-full flex items-center justify-center select-none cursor-grab active:cursor-grabbing"
+                          >
+                            {prevSliderBook && (
+                              <motion.button
+                                key={`prev-${prevSliderBook.id}`}
+                                type="button"
+                                aria-label={`Preview ${prevSliderBook.title}`}
+                                onClick={() => goToSlide(activeSlide - 1, -1)}
+                                initial={{ opacity: 0, x: -24 }}
+                                animate={{ opacity: 0.24, x: 0 }}
+                                whileHover={{ opacity: 0.55, scale: 1.03 }}
+                                transition={FAST_SPRING}
+                                className="hidden 2xl:block absolute left-8 w-[128px] aspect-[0.68] cursor-pointer transform-gpu"
+                              >
+                                <BookCoverArt
+                                  id={prevSliderBook.id}
+                                  coverUrl={prevSliderBook.coverUrl}
+                                  title={prevSliderBook.title}
+                                  author={prevSliderBook.author}
+                                  accentHex={prevSliderBook.accentHex}
+                                />
+                              </motion.button>
+                            )}
+
+                            <AnimatePresence mode="wait" custom={slideDirection}>
+                              <motion.div
+                                key={`spotlight-${currentSliderBook.id}`}
+                                custom={slideDirection}
+                                initial={{ opacity: 0, x: slideDirection * 48 }}
+                                animate={{ opacity: 1, x: 0 }}
+                                exit={{ opacity: 0, x: slideDirection * -48 }}
+                                transition={{ duration: 0.3, ease: GPU_EASE }}
+                                onMouseEnter={() => warmBookForReader(currentSliderBook)}
+                                className="relative z-20 flex flex-col sm:flex-row items-center gap-6 sm:gap-11 max-w-[860px] w-full transform-gpu"
+                              >
+                                <TiltBookCard
+                                  ariaLabel={`View details for ${currentSliderBook.title} by ${currentSliderBook.author}`}
+                                  onClick={() => handleOpenBookDetail(currentSliderBook)}
+                                  tiltIntensity={6}
+                                  className="w-[154px] sm:w-[206px] lg:w-[238px] aspect-[0.68] shrink-0"
+                                >
+                                  <BookCoverArt
+                                    id={currentSliderBook.id}
+                                    coverUrl={currentSliderBook.coverUrl}
+                                    title={currentSliderBook.title}
+                                    author={currentSliderBook.author}
+                                    accentHex={currentSliderBook.accentHex}
+                                  />
+                                </TiltBookCard>
+
+                                <div className="min-w-0 flex-1 text-center sm:text-left space-y-3">
+                                  <div className="flex items-center justify-center sm:justify-start gap-2 text-[12px] font-medium text-[#5A5651] dark:text-[#9CA3AF] tabular-nums">
+                                    <span>{currentSliderBook.category}</span>
+                                    <span aria-hidden="true">·</span>
+                                    <span>{currentSliderBook.year}</span>
+                                    {currentSliderBook.rating && (
+                                      <>
+                                        <span aria-hidden="true">·</span>
+                                        <span className="inline-flex items-center gap-1 text-[#141414] dark:text-[#F3F4F6] font-semibold">
+                                          <Star className="w-3.5 h-3.5 fill-current" />
+                                          {currentSliderBook.rating}
+                                        </span>
+                                      </>
+                                    )}
+                                  </div>
+
+                                  <button
+                                    type="button"
+                                    onClick={() => handleOpenBookDetail(currentSliderBook)}
+                                    className="block w-full text-center sm:text-left font-display font-bold text-[22px] sm:text-[30px] lg:text-[34px] leading-[1.12] tracking-[-0.02em] text-[#141414] dark:text-[#F9FAFB] hover:underline underline-offset-4 line-clamp-2 cursor-pointer [text-wrap:balance]"
+                                  >
+                                    {currentSliderBook.title}
+                                  </button>
+
+                                  <div className="text-[14.5px] sm:text-[16px] font-medium text-[#4E4A45] dark:text-[#D1D5DB] truncate">
+                                    {currentSliderBook.author}
+                                  </div>
+
+                                  {currentSliderBook.synopsis && (
+                                    <p className="hidden sm:line-clamp-2 text-[13.5px] leading-[1.6] text-[#55514C] dark:text-[#9CA3AF] max-w-[490px]">
+                                      {currentSliderBook.synopsis}
+                                    </p>
+                                  )}
+
+                                  <div className="pt-2 flex flex-wrap items-center justify-center sm:justify-start gap-2.5">
+                                    <button
+                                      type="button"
+                                      onClick={() => handleOpenBookDetail(currentSliderBook)}
+                                      className="h-10 px-5 rounded-xl bg-[#141414] dark:bg-[#F3F4F6] text-[#F5F2EE] dark:text-[#111318] text-[13.5px] font-semibold inline-flex items-center gap-2 hover:bg-[#00A9B5] dark:hover:bg-[#00A9B5] dark:hover:text-white transition-colors whitespace-nowrap cursor-pointer"
+                                    >
+                                      <BookOpen className="w-4 h-4" />
+                                      <span>Open Book</span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => onToggleSave(currentSliderBook.id)}
+                                      aria-label="Save to My Library"
+                                      className={`h-10 px-4 rounded-xl border text-[13px] font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer ${
+                                        savedIds.includes(currentSliderBook.id)
+                                          ? 'border-[#F7E300] bg-[#F7E300] text-[#141414]'
+                                          : 'border-[#141414]/20 dark:border-white/15 bg-white/80 dark:bg-white/6 text-[#141414] dark:text-[#F3F4F6] hover:border-[#141414] dark:hover:border-white/40'
+                                      }`}
+                                    >
+                                      <Bookmark
+                                        className={`w-3.5 h-3.5 ${
+                                          savedIds.includes(currentSliderBook.id) ? 'fill-current' : ''
+                                        }`}
+                                      />
+                                      <span>
+                                        {savedIds.includes(currentSliderBook.id)
+                                          ? 'In Library'
+                                          : 'Save'}
+                                      </span>
+                                    </button>
+                                  </div>
+                                </div>
+                              </motion.div>
+                            </AnimatePresence>
+
+                            {nextSliderBook && (
+                              <motion.button
+                                key={`next-${nextSliderBook.id}`}
+                                type="button"
+                                aria-label={`Preview ${nextSliderBook.title}`}
+                                onClick={() => goToSlide(activeSlide + 1, 1)}
+                                initial={{ opacity: 0, x: 24 }}
+                                animate={{ opacity: 0.24, x: 0 }}
+                                whileHover={{ opacity: 0.55, scale: 1.03 }}
+                                transition={FAST_SPRING}
+                                className="hidden 2xl:block absolute right-8 w-[128px] aspect-[0.68] cursor-pointer transform-gpu"
+                              >
+                                <BookCoverArt
+                                  id={nextSliderBook.id}
+                                  coverUrl={nextSliderBook.coverUrl}
+                                  title={nextSliderBook.title}
+                                  author={nextSliderBook.author}
+                                  accentHex={nextSliderBook.accentHex}
+                                />
+                              </motion.button>
+                            )}
+                          </motion.div>
+
+                          {/* Next Slide Button */}
+                          <motion.button
+                            type="button"
+                            whileTap={{ scale: 0.92 }}
+                            transition={FAST_SPRING}
+                            onClick={() => goToSlide(activeSlide + 1, 1)}
+                            aria-label="Next featured book"
+                            className="absolute right-2.5 sm:right-5 z-30 w-10 h-10 rounded-full border border-[#141414]/15 dark:border-white/15 bg-white/90 dark:bg-[#1E2129]/90 text-[#141414] dark:text-[#F3F4F6] hover:bg-[#141414] hover:text-[#F5F2EE] dark:hover:bg-[#F3F4F6] dark:hover:text-[#111318] inline-flex items-center justify-center shadow-sm transition-colors cursor-pointer"
+                          >
+                            <ArrowRight className="w-4 h-4" strokeWidth={2} />
+                          </motion.button>
+                        </div>
+
+                        {/* Sleek Slide Progress Strip */}
+                        <div className="px-6 pb-4 max-w-[300px] mx-auto flex items-center gap-1.5">
+                          {sliderBooks.map((book, idx) => {
+                            const isCurrent = idx === activeSlide;
+                            const isPassed = idx < activeSlide;
+                            return (
+                              <button
+                                key={`seg-${book.id}`}
+                                type="button"
+                                onClick={() =>
+                                  goToSlide(idx, idx >= activeSlide ? 1 : -1)
+                                }
+                                aria-label={`Go to slide ${idx + 1}: ${book.title}`}
+                                className="flex-1 py-1.5 cursor-pointer"
+                              >
+                                <span className="block h-[2.5px] w-full bg-[#141414]/15 dark:bg-white/15 overflow-hidden relative rounded-full">
+                                  {isPassed && (
+                                    <span className="absolute inset-0 bg-[#141414]/55 dark:bg-white/55" />
+                                  )}
+                                  {isCurrent && (
+                                    <motion.span
+                                      key={`prog-${activeSlide}-${sliderPaused ? 'p' : 'r'}`}
+                                      initial={{ scaleX: 0 }}
+                                      animate={{ scaleX: sliderPaused ? 0.5 : 1 }}
+                                      transition={{
+                                        duration: sliderPaused
+                                          ? 0.2
+                                          : SLIDER_AUTOPLAY_MS / 1000,
+                                        ease: 'linear',
+                                      }}
+                                      style={{ transformOrigin: '0% 50%' }}
+                                      className="absolute inset-0 bg-[#141414] dark:bg-[#00A9B5] transform-gpu"
+                                    />
+                                  )}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </section>
+                    )}
+
+                    {/* Continue Reading Shelf */}
+                    {continueReadingItems.length > 0 && (
+                      <section aria-label="Continue Reading" className="space-y-4">
+                        <div className="flex items-center justify-between">
+                          <h2 className="font-display font-bold text-[19px] sm:text-[22px] tracking-[-0.015em] text-[#141414] dark:text-[#F9FAFB]">
+                            Continue Reading
+                          </h2>
+                          <button
+                            type="button"
+                            onClick={() => selectSection('history')}
+                            className="text-[13px] font-semibold text-[#55514C] dark:text-[#9CA3AF] hover:text-[#141414] dark:hover:text-white inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <span>View history</span>
+                            <ArrowRight className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+
+                        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                          {continueReadingItems.map(({ bookId, book, state, progressPct }) => (
+                            <div
+                              key={`cr-${bookId}`}
+                              onMouseEnter={() => warmBookForReader(book)}
+                              className="rounded-2xl border border-[#141414]/10 dark:border-white/10 bg-[#ECE7E2]/80 dark:bg-[#15171D] hover:border-[#141414]/35 dark:hover:border-white/25 transition-colors p-4 flex items-center gap-4"
+                            >
+                              <TiltBookCard
+                                ariaLabel={`View details for ${book.title}`}
+                                onClick={() => handleOpenBookDetail(book)}
+                                tiltIntensity={5}
+                                className="w-[86px] sm:w-[96px] aspect-[0.68] shrink-0"
+                              >
+                                <BookCoverArt
+                                  id={book.id}
+                                  coverUrl={book.coverUrl}
+                                  title={book.title}
+                                  author={book.author}
+                                  accentHex={book.accentHex}
+                                />
+                              </TiltBookCard>
+
+                              <div className="min-w-0 flex-1 space-y-2">
+                                <div>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleOpenBookDetail(book)}
+                                    className="block text-left font-display font-bold text-[14.5px] leading-snug text-[#141414] dark:text-[#F3F4F6] hover:underline line-clamp-2 cursor-pointer w-full"
+                                  >
+                                    {book.title}
+                                  </button>
+                                  <div className="text-[12px] text-[#55514C] dark:text-[#9CA3AF] truncate mt-0.5">
+                                    {book.author}
+                                  </div>
+                                </div>
+
+                                <div className="space-y-1">
+                                  <div className="flex items-center justify-between text-[11.5px] text-[#5A5651] dark:text-[#9CA3AF] tabular-nums">
+                                    <span>
+                                      Page {state.pageIndex + 1} of {state.totalPages}
+                                    </span>
+                                    <span className="font-semibold text-[#141414] dark:text-[#F3F4F6]">
+                                      {progressPct}%
+                                    </span>
+                                  </div>
+                                  <div className="h-1.5 w-full rounded-full bg-[#141414]/12 dark:bg-white/10 overflow-hidden">
+                                    <div
+                                      className="h-full rounded-full bg-[#141414] dark:bg-[#00A9B5]"
+                                      style={{ width: `${progressPct}%` }}
+                                    />
+                                  </div>
+                                </div>
+
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenBookDetail(book)}
+                                  className="pt-0.5 text-[12.5px] font-semibold text-[#141414] dark:text-[#F3F4F6] hover:text-[#00A9B5] dark:hover:text-[#00A9B5] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                                >
+                                  <BookOpen className="w-3.5 h-3.5" />
+                                  <span>Open Book</span>
+                                </button>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </section>
+                    )}
+
+                    {/* Recommended Books Grid with Big Covers */}
+                    <section aria-label="Recommended Books" className="space-y-6">
+                      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-4 border-b border-[#141414]/10 dark:border-white/8">
+                        <h2 className="font-display font-bold text-[20px] sm:text-[24px] tracking-[-0.015em] text-[#141414] dark:text-[#F9FAFB]">
+                          Recommended for You
+                        </h2>
+
+                        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5 md:pb-0">
+                          {GENRE_OPTIONS.map((cat) => (
+                            <button
+                              key={`home-cat-${cat}`}
+                              type="button"
+                              onClick={() => handleSelectHomeCategory(cat)}
+                              className={`h-8 px-3.5 rounded-lg text-[12.5px] font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                                homeCategory === cat
+                                  ? 'bg-[#141414] text-[#F5F2EE] dark:bg-[#F3F4F6] dark:text-[#111318]'
+                                  : 'bg-[#ECE7E2]/90 dark:bg-[#17191F] text-[#3D3A36] dark:text-[#A1A7B3] hover:text-[#141414] dark:hover:text-white'
+                              }`}
+                            >
+                              {cat}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-5 gap-y-8 lg:gap-x-7 lg:gap-y-10">
+                        {feedEntries.map(({ feedKey, book }, idx) =>
+                          renderBookGridCard(book, feedKey, idx)
+                        )}
+                      </div>
+
+                      {/* Infinite Scroll Sentinel */}
+                      <div
+                        ref={feedSentinelRef}
+                        className="pt-6 flex flex-col items-center justify-center gap-3"
+                      >
+                        {feedLoading ? (
+                          <div className="flex items-center gap-2.5 text-[13px] font-semibold text-[#55514C] dark:text-[#9CA3AF]">
+                            <div className="w-4 h-4 border-2 border-current border-t-transparent rounded-full animate-spin" />
+                            <span>Loading more books...</span>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => void loadNextFeedBatch(false)}
+                            className="h-10 px-6 rounded-xl border border-[#141414]/20 dark:border-white/15 bg-[#ECE7E2] dark:bg-[#17191F] text-[13px] font-semibold text-[#141414] dark:text-[#F3F4F6] hover:bg-[#141414] hover:text-[#F5F2EE] dark:hover:bg-[#F3F4F6] dark:hover:text-[#111318] transition-colors cursor-pointer"
+                          >
+                            Load More Books
+                          </button>
+                        )}
+                      </div>
+                    </section>
+                  </motion.div>
+                ) : activeSection === 'discover' ? (
+                  /* DEDICATED DISCOVER PAGE (Contains Search Bar + Clean Results Grid) */
+                  <motion.div
+                    key="dash-discover"
+                    initial={{ opacity: 0, y: 6 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -6 }}
+                    transition={{ duration: 0.22, ease: GPU_EASE }}
+                    className="space-y-8 transform-gpu"
+                  >
+                    <div className="space-y-5 pb-5 border-b border-[#141414]/10 dark:border-white/8">
+                      <div>
+                        <h1 className="font-display font-bold text-[25px] sm:text-[32px] tracking-[-0.02em] text-[#141414] dark:text-[#F9FAFB]">
+                          Discover
+                        </h1>
+                        <p className="text-[14px] text-[#55514C] dark:text-[#9CA3AF] mt-1">
+                          Search across titles, authors, and open subjects to start reading.
+                        </p>
+                      </div>
+
+                      {/* Sleek Search Input Inside Discover Page */}
+                      <form
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          setDebouncedDiscoverQuery(discoverInput.trim());
+                        }}
+                        className="flex items-center rounded-2xl bg-[#ECE7E2]/90 dark:bg-[#15171D] border border-[#141414]/15 dark:border-white/12 focus-within:border-[#141414]/50 dark:focus-within:border-[#00A9B5] h-[50px] px-4 transition-colors max-w-[680px]"
+                      >
+                        <Search className="w-4 h-4 text-[#5A5651] dark:text-[#9CA3AF] mr-3 shrink-0" />
+                        <input
+                          ref={discoverInputRef}
+                          type="text"
+                          value={discoverInput}
+                          onChange={(e) => setDiscoverInput(e.target.value)}
+                          placeholder="Search books, authors, or topics..."
+                          aria-label="Search books in Discover"
+                          className="w-full min-w-0 bg-transparent text-[15px] text-[#141414] dark:text-[#F3F4F6] placeholder:text-[#76716B] dark:placeholder:text-[#6B7280] focus:outline-none"
+                        />
+                        {discoverInput && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setDiscoverInput('');
+                              setDebouncedDiscoverQuery('');
+                              discoverInputRef.current?.focus();
+                            }}
+                            aria-label="Clear search"
+                            className="p-1.5 rounded-lg text-[#5A5651] dark:text-[#9CA3AF] hover:text-[#141414] dark:hover:text-white cursor-pointer"
+                          >
+                            <X className="w-4 h-4" />
+                          </button>
+                        )}
+                      </form>
+
+                      {/* Quick Inspiration Prompts */}
+                      <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5 sm:flex-wrap">
+                        {DISCOVER_PROMPTS.map((topic) => (
+                          <button
+                            key={topic}
+                            type="button"
+                            onClick={() => {
+                              setDiscoverInput(topic);
+                              setDebouncedDiscoverQuery(topic);
+                            }}
+                            className={`h-8 px-3 rounded-lg text-[12px] font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                              debouncedDiscoverQuery.toLowerCase() === topic.toLowerCase()
+                                ? 'bg-[#141414] text-[#F5F2EE] dark:bg-[#F3F4F6] dark:text-[#111318]'
+                                : 'bg-[#ECE7E2]/90 dark:bg-[#17191F] text-[#3D3A36] dark:text-[#9CA3AF] hover:text-[#141414] dark:hover:text-white'
+                            }`}
+                          >
+                            {topic}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {discoverLoading && discoverResults.length === 0 ? (
+                      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-5 gap-y-8 lg:gap-x-7 lg:gap-y-10">
+                        {Array.from({ length: 8 }).map((_, idx) => (
+                          <div key={`disc-skel-${idx}`} className="space-y-3 animate-pulse">
+                            <div className="w-full aspect-[0.68] bg-[#CFC8BF] dark:bg-[#1E2129]" />
+                            <div className="h-3 w-24 bg-[#CFC8BF] dark:bg-[#1E2129]" />
+                            <div className="h-4 w-4/5 bg-[#CFC8BF] dark:bg-[#1E2129]" />
+                          </div>
+                        ))}
+                      </div>
+                    ) : discoverResults.length === 0 ? (
+                      <div className="py-16 text-center space-y-3.5">
+                        <h2 className="font-display font-bold text-[20px] text-[#141414] dark:text-[#F9FAFB]">
+                          No matching books found
+                        </h2>
+                        <p className="text-[14.5px] text-[#55514C] dark:text-[#9CA3AF] max-w-[380px] mx-auto">
+                          Try a different title, author name, or choose one of the topics above.
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDiscoverInput('');
+                            setDebouncedDiscoverQuery('');
+                          }}
+                          className="h-10 px-5 rounded-xl bg-[#141414] dark:bg-[#F3F4F6] text-[#F5F2EE] dark:text-[#111318] text-[13px] font-semibold cursor-pointer"
+                        >
+                          Reset Search
+                        </button>
+                      </div>
+                    ) : (
+                      <>
+                        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-5 gap-y-8 lg:gap-x-7 lg:gap-y-10">
+                          {discoverResults.map((book, idx) =>
+                            renderBookGridCard(book, `disc-${book.id}`, idx)
+                          )}
+                        </div>
+
+                        {discoverHasMore && (
+                          <div className="pt-4 flex justify-center">
+                            <button
+                              type="button"
+                              disabled={discoverLoading}
+                              onClick={() => void loadMoreDiscoverResults()}
+                              className="h-10 px-6 rounded-xl bg-[#141414] dark:bg-[#F3F4F6] text-[#F5F2EE] dark:text-[#111318] text-[13px] font-semibold hover:opacity-90 disabled:opacity-50 transition-opacity cursor-pointer"
+                            >
+                              {discoverLoading ? 'Loading more...' : 'Load More Books'}
+                            </button>
+                          </div>
+                        )}
+                      </>
+                    )}
+                  </motion.div>
+                ) : activeSection === 'all-books' ? (
+                  /* ALL BOOKS VIEW — MINI BOXED GRID + A-Z DIRECTORY */
+                  <motion.div
+                    key="dash-all-books"
+                    initial={{ opacity: 0, y: 6 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -6 }}
+                    transition={{ duration: 0.22, ease: GPU_EASE }}
+                    className="space-y-6 transform-gpu"
+                  >
+                    <div className="space-y-4 pb-5 border-b border-[#141414]/10 dark:border-white/8">
+                      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+                        <div>
+                          <h1 className="font-display font-bold text-[25px] sm:text-[32px] tracking-[-0.02em] text-[#141414] dark:text-[#F9FAFB]">
+                            All Books · A–Z Index
+                          </h1>
+                          <p className="text-[14px] text-[#55514C] dark:text-[#9CA3AF] mt-1">
+                            Browse the full library alphabetically in compact edition boxes.
+                          </p>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setAllBooksOrder((prev) => (prev === 'asc' ? 'desc' : 'asc'))
+                          }
+                          aria-label="Toggle alphabetical sort direction"
+                          className="h-9 px-3.5 rounded-xl bg-[#ECE7E2]/90 dark:bg-[#15171D] border border-[#141414]/15 dark:border-white/12 text-[12.5px] font-semibold text-[#141414] dark:text-[#F3F4F6] hover:border-[#141414]/45 dark:hover:border-[#00A9B5] inline-flex items-center gap-2 self-start sm:self-auto transition-colors cursor-pointer whitespace-nowrap"
+                        >
+                          <ArrowUpDown className="w-3.5 h-3.5 text-[#00A9B5]" />
+                          <span>{allBooksOrder === 'asc' ? 'Order: A → Z' : 'Order: Z → A'}</span>
+                        </button>
+                      </div>
+
+                      {/* Interactive A–Z Filter Bar */}
+                      <div
+                        role="tablist"
+                        aria-label="Filter All Books by Starting Letter"
+                        className="flex flex-wrap items-center gap-1"
+                      >
+                        {ALPHABET_LETTERS.map((letter) => {
+                          const active = allBooksLetter === letter;
+                          return (
+                            <button
+                              key={`az-${letter}`}
+                              type="button"
+                              onClick={() => setAllBooksLetter(letter)}
+                              className={`h-8 ${
+                                letter === 'All' ? 'px-3' : 'w-8'
+                              } rounded-lg text-[12px] font-semibold tabular-nums transition-colors cursor-pointer ${
+                                active
+                                  ? 'bg-[#141414] text-[#F5F2EE] dark:bg-[#00A9B5] dark:text-white'
+                                  : 'bg-[#ECE7E2]/75 dark:bg-[#15171D] text-[#4E4A45] dark:text-[#9CA3AF] border border-[#141414]/10 dark:border-white/8 hover:text-[#141414] dark:hover:text-white'
+                              }`}
+                            >
+                              {letter}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {allBooksLoading && allBooksList.length === 0 ? (
+                      <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7 gap-3 sm:gap-3.5">
+                        {Array.from({ length: 14 }).map((_, idx) => (
+                          <div
+                            key={`ab-skel-${idx}`}
+                            className="rounded-xl border border-[#141414]/10 dark:border-white/8 bg-[#ECE7E2]/60 dark:bg-[#15171D] p-2.5 space-y-2 animate-pulse"
+                          >
+                            <div className="w-full aspect-[0.68] rounded-md bg-[#CFC8BF] dark:bg-[#1E2129]" />
+                            <div className="h-3 w-4/5 bg-[#CFC8BF] dark:bg-[#1E2129] rounded" />
+                            <div className="h-2.5 w-3/5 bg-[#CFC8BF] dark:bg-[#1E2129] rounded" />
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <>
+                        <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7 gap-3 sm:gap-3.5">
+                          {sortedAllBooks.map((book, idx) =>
+                            renderMiniBoxCard(book, `ab-${allBooksLetter}-${book.id}-${idx}`, idx)
+                          )}
+                        </div>
+
+                        {allBooksHasMore && (
+                          <div className="pt-4 flex justify-center">
+                            <button
+                              type="button"
+                              disabled={allBooksLoading}
+                              onClick={() => void loadMoreAllBooks()}
+                              className="h-10 px-6 rounded-xl bg-[#141414] dark:bg-[#F3F4F6] text-[#F5F2EE] dark:text-[#111318] text-[13px] font-semibold hover:opacity-90 disabled:opacity-50 transition-opacity cursor-pointer"
+                            >
+                              {allBooksLoading ? 'Loading...' : 'Load More Books'}
+                            </button>
+                          </div>
+                        )}
+                      </>
+                    )}
+                  </motion.div>
+                ) : activeSection === 'categories' ? (
+                  /* CATEGORIES VIEW */
+                  <motion.div
+                    key="dash-categories"
+                    initial={{ opacity: 0, y: 6 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -6 }}
+                    transition={{ duration: 0.22, ease: GPU_EASE }}
+                    className="space-y-7 transform-gpu"
+                  >
+                    <div className="pb-5 border-b border-[#141414]/10 dark:border-white/8">
+                      <h1 className="font-display font-bold text-[25px] sm:text-[32px] tracking-[-0.02em] text-[#141414] dark:text-[#F9FAFB]">
+                        Categories
+                      </h1>
+                      <p className="text-[14px] text-[#55514C] dark:text-[#9CA3AF] mt-1">
+                        Explore curated subjects across business, science, philosophy, and craft.
+                      </p>
+                    </div>
+
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3">
+                      {CATEGORY_SHOWCASE.map((cat) => {
+                        const active = selectedCategoryId === cat.id;
+                        return (
+                          <button
+                            key={cat.id}
+                            type="button"
+                            onClick={() => setSelectedCategoryId(cat.id)}
+                            className={`text-left p-3.5 rounded-xl border transition-all cursor-pointer ${
+                              active
+                                ? 'bg-[#141414] text-[#F5F2EE] border-[#141414] dark:bg-[#F3F4F6] dark:text-[#111318] dark:border-[#F3F4F6]'
+                                : 'bg-[#ECE7E2]/75 dark:bg-[#15171D] text-[#141414] dark:text-[#F3F4F6] border-[#141414]/10 dark:border-white/10 hover:border-[#141414]/35 dark:hover:border-white/25'
+                            }`}
+                          >
+                            <div className="font-display font-bold text-[13.5px] leading-snug truncate">
+                              {cat.label}
+                            </div>
+                            <div
+                              className={`text-[11.5px] leading-snug line-clamp-1 mt-0.5 ${
+                                active
+                                  ? 'text-[#D6D0C9] dark:text-[#4B5563]'
+                                  : 'text-[#5E5A54] dark:text-[#9CA3AF]'
+                              }`}
+                            >
+                              {cat.subtitle}
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {categoryLoading ? (
+                      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-5 gap-y-8 lg:gap-x-7 lg:gap-y-10">
+                        {Array.from({ length: 8 }).map((_, idx) => (
+                          <div key={`cat-skel-${idx}`} className="space-y-3 animate-pulse">
+                            <div className="w-full aspect-[0.68] bg-[#CFC8BF] dark:bg-[#1E2129]" />
+                            <div className="h-3 w-24 bg-[#CFC8BF] dark:bg-[#1E2129]" />
+                            <div className="h-4 w-4/5 bg-[#CFC8BF] dark:bg-[#1E2129]" />
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-5 gap-y-8 lg:gap-x-7 lg:gap-y-10">
+                        {categoryBooks.map((book, idx) =>
+                          renderBookGridCard(book, `cat-${selectedCategoryId}-${book.id}`, idx)
+                        )}
+                      </div>
+                    )}
+                  </motion.div>
+                ) : activeSection === 'trending' ? (
+                  /* TRENDING VIEW */
+                  <motion.div
+                    key="dash-trending"
+                    initial={{ opacity: 0, y: 6 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -6 }}
+                    transition={{ duration: 0.22, ease: GPU_EASE }}
+                    className="space-y-7 transform-gpu"
+                  >
+                    <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-5 border-b border-[#141414]/10 dark:border-white/8">
+                      <div>
+                        <h1 className="font-display font-bold text-[25px] sm:text-[32px] tracking-[-0.02em] text-[#141414] dark:text-[#F9FAFB]">
+                          Trending Now
+                        </h1>
+                        <p className="text-[14px] text-[#55514C] dark:text-[#9CA3AF] mt-1">
+                          Most-read editions and top-rated picks across OpenPages.
+                        </p>
+                      </div>
+
+                      <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-[#ECE7E2]/90 dark:bg-[#15171D] border border-[#141414]/10 dark:border-white/10 self-start sm:self-auto">
+                        {TRENDING_TABS.map((tab) => (
+                          <button
+                            key={tab.id}
+                            type="button"
+                            onClick={() => setTrendingTab(tab.id)}
+                            className={`h-8 px-3.5 rounded-lg text-[12.5px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                              trendingTab === tab.id
+                                ? 'bg-[#141414] text-[#F5F2EE] dark:bg-[#F3F4F6] dark:text-[#111318]'
+                                : 'text-[#4E4A45] dark:text-[#9CA3AF] hover:text-[#141414] dark:hover:text-white'
+                            }`}
+                          >
+                            {tab.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {trendingLoading ? (
+                      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-5 gap-y-8 lg:gap-x-7 lg:gap-y-10">
+                        {Array.from({ length: 8 }).map((_, idx) => (
+                          <div key={`tr-skel-${idx}`} className="space-y-3 animate-pulse">
+                            <div className="w-full aspect-[0.68] bg-[#CFC8BF] dark:bg-[#1E2129]" />
+                            <div className="h-3 w-24 bg-[#CFC8BF] dark:bg-[#1E2129]" />
+                            <div className="h-4 w-4/5 bg-[#CFC8BF] dark:bg-[#1E2129]" />
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-5 gap-y-8 lg:gap-x-7 lg:gap-y-10">
+                        {trendingBooks.map((book, idx) =>
+                          renderBookGridCard(book, `tr-${trendingTab}-${book.id}`, idx, idx + 1)
+                        )}
+                      </div>
+                    )}
+                  </motion.div>
+                ) : activeSection === 'my-library' ? (
+                  /* MY LIBRARY VIEW */
+                  <motion.div
+                    key="dash-my-library"
+                    initial={{ opacity: 0, y: 6 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -6 }}
+                    transition={{ duration: 0.22, ease: GPU_EASE }}
+                    className="space-y-7 transform-gpu"
+                  >
+                    <div className="pb-5 border-b border-[#141414]/10 dark:border-white/8">
+                      <h1 className="font-display font-bold text-[25px] sm:text-[32px] tracking-[-0.02em] text-[#141414] dark:text-[#F9FAFB]">
+                        My Library
+                      </h1>
+                      <p className="text-[14px] text-[#55514C] dark:text-[#9CA3AF] mt-1 tabular-nums">
+                        {savedBooks.length}{' '}
+                        {savedBooks.length === 1 ? 'saved book' : 'saved books'} ready to read anytime.
+                      </p>
+                    </div>
+
+                    {savedBooks.length === 0 ? (
+                      <div className="py-16 text-center space-y-4 rounded-2xl bg-[#ECE7E2]/65 dark:bg-[#15171D] border border-[#141414]/10 dark:border-white/10 px-6">
+                        <h2 className="font-display font-bold text-[19px] text-[#141414] dark:text-[#F9FAFB]">
+                          Your library is empty
+                        </h2>
+                        <p className="text-[14.5px] text-[#55514C] dark:text-[#9CA3AF] max-w-[400px] mx-auto">
+                          Save any book while browsing to keep it right here for quick access.
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => selectSection('all-books')}
+                          className="h-10 px-6 rounded-xl bg-[#141414] dark:bg-[#F3F4F6] text-[#F5F2EE] dark:text-[#111318] text-[13.5px] font-semibold cursor-pointer hover:opacity-90 transition-opacity"
+                        >
+                          Browse All Books
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-5 gap-y-8 lg:gap-x-7 lg:gap-y-10">
+                        {savedBooks.map((book, idx) =>
+                          renderBookGridCard(book, `lib-${book.id}`, idx)
+                        )}
+                      </div>
+                    )}
+                  </motion.div>
+                ) : activeSection === 'history' ? (
+                  /* READING HISTORY VIEW */
+                  <motion.div
+                    key="dash-history"
+                    initial={{ opacity: 0, y: 6 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -6 }}
+                    transition={{ duration: 0.22, ease: GPU_EASE }}
+                    className="space-y-7 transform-gpu"
+                  >
+                    <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 pb-5 border-b border-[#141414]/10 dark:border-white/8">
+                      <div>
+                        <h1 className="font-display font-bold text-[25px] sm:text-[32px] tracking-[-0.02em] text-[#141414] dark:text-[#F9FAFB]">
+                          Reading History
+                        </h1>
+                        <p className="text-[14px] text-[#55514C] dark:text-[#9CA3AF] mt-1">
+                          Books you have opened, with your saved page and progress.
+                        </p>
+                      </div>
+
+                      {readingHistoryItems.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            clearAllReadingStates();
+                            setHistoryVersion((v) => v + 1);
+                          }}
+                          className="h-9 px-3.5 rounded-xl border border-[#141414]/15 dark:border-white/15 bg-[#ECE7E2] dark:bg-[#15171D] text-[12.5px] font-semibold text-[#4E4A45] dark:text-[#D1D5DB] hover:text-[#141414] dark:hover:text-white inline-flex items-center gap-1.5 self-start sm:self-auto transition-colors cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>Clear History</span>
+                        </button>
+                      )}
+                    </div>
+
+                    {readingHistoryItems.length === 0 ? (
+                      <div className="py-16 text-center space-y-4 rounded-2xl bg-[#ECE7E2]/65 dark:bg-[#15171D] border border-[#141414]/10 dark:border-white/10 px-6">
+                        <h2 className="font-display font-bold text-[19px] text-[#141414] dark:text-[#F9FAFB]">
+                          No reading history yet
+                        </h2>
+                        <p className="text-[14.5px] text-[#55514C] dark:text-[#9CA3AF] max-w-[400px] mx-auto">
+                          Once you open and read a book, your reading progress and last page will appear here.
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => selectSection('home')}
+                          className="h-10 px-6 rounded-xl bg-[#141414] dark:bg-[#F3F4F6] text-[#F5F2EE] dark:text-[#111318] text-[13.5px] font-semibold cursor-pointer hover:opacity-90 transition-opacity"
+                        >
+                          Explore Books
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        {readingHistoryItems.map(({ bookId, book, state, progressPct }) => (
+                          <div
+                            key={`hist-${bookId}`}
+                            onMouseEnter={() => warmBookForReader(book)}
+                            className="rounded-2xl border border-[#141414]/10 dark:border-white/10 bg-[#ECE7E2]/80 dark:bg-[#15171D] hover:border-[#141414]/35 dark:hover:border-white/25 transition-colors p-4 sm:p-5 flex items-center gap-5"
+                          >
+                            <TiltBookCard
+                              ariaLabel={`Inspect ${book.title}`}
+                              onClick={() => handleOpenBookDetail(book)}
+                              tiltIntensity={6}
+                              className="w-[96px] sm:w-[112px] aspect-[0.68] shrink-0"
+                            >
+                              <BookCoverArt
+                                id={book.id}
+                                coverUrl={book.coverUrl}
+                                title={book.title}
+                                author={book.author}
+                                accentHex={book.accentHex}
+                              />
+                            </TiltBookCard>
+
+                            <div className="min-w-0 flex-1 space-y-2.5">
+                              <div>
+                                <div className="text-[11.5px] text-[#5E5A54] dark:text-[#9CA3AF] tabular-nums">
+                                  Last read {formatRelativeDay(state.updatedAt)}
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenBookDetail(book)}
+                                  className="block text-left font-display font-bold text-[16px] leading-snug text-[#141414] dark:text-[#F3F4F6] hover:underline line-clamp-2 cursor-pointer mt-0.5"
+                                >
+                                  {book.title}
+                                </button>
+                                <div className="text-[13px] text-[#55514C] dark:text-[#9CA3AF] truncate mt-0.5">
+                                  {book.author}
+                                </div>
+                                {state.chapterTitle && (
+                                  <div className="text-[12px] text-[#6A655F] dark:text-[#6B7280] truncate mt-0.5">
+                                    {state.chapterTitle}
+                                  </div>
+                                )}
+                              </div>
+
+                              <div className="space-y-1">
+                                <div className="flex items-center justify-between text-[12px] text-[#5A5651] dark:text-[#9CA3AF] tabular-nums">
+                                  <span>
+                                    Page {state.pageIndex + 1} of {state.totalPages}
+                                  </span>
+                                  <span className="font-semibold text-[#141414] dark:text-[#F3F4F6]">
+                                    {progressPct}%
+                                  </span>
+                                </div>
+                                <div className="h-1.5 w-full rounded-full bg-[#141414]/12 dark:bg-white/10 overflow-hidden">
+                                  <div
+                                    className="h-full rounded-full bg-[#141414] dark:bg-[#00A9B5]"
+                                    style={{ width: `${progressPct}%` }}
+                                  />
+                                </div>
+                              </div>
+
+                              <div className="flex items-center justify-between gap-2 pt-1">
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenBookDetail(book)}
+                                  className="h-8 px-3.5 rounded-lg bg-[#141414] dark:bg-[#F3F4F6] text-[#F5F2EE] dark:text-[#111318] text-[12px] font-semibold inline-flex items-center gap-1.5 hover:bg-[#00A9B5] dark:hover:bg-[#00A9B5] dark:hover:text-white transition-colors cursor-pointer"
+                                >
+                                  <BookOpen className="w-3.5 h-3.5" />
+                                  <span>Open Book</span>
+                                </button>
+
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    removeReadingState(bookId);
+                                    setHistoryVersion((v) => v + 1);
+                                  }}
+                                  aria-label={`Remove ${book.title} from history`}
+                                  className="text-[12px] font-medium text-[#6A655F] dark:text-[#9CA3AF] hover:text-[#141414] dark:hover:text-white cursor-pointer"
+                                >
+                                  Remove
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </motion.div>
+                ) : activeSection === 'status' ? (
+                  /* READER STATUS & PROGRESS OVERVIEW */
+                  <motion.div
+                    key="dash-status"
+                    initial={{ opacity: 0, y: 6 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -6 }}
+                    transition={{ duration: 0.22, ease: GPU_EASE }}
+                    className="transform-gpu"
+                  >
+                    <ReaderStatusView
+                      entries={readingHistoryItems}
+                      savedCount={savedBooks.length}
+                      dailyPageGoal={dailyPageGoal}
+                      onOpenBook={handleOpenBookDetail}
+                      onReadBook={onReadBook}
+                      onBrowseBooks={() => selectSection('all-books')}
+                    />
+                  </motion.div>
+                ) : (
+                  /* SETTINGS / PREFERENCES VIEW */
+                  <motion.div
+                    key="dash-settings"
+                    initial={{ opacity: 0, y: 6 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -6 }}
+                    transition={{ duration: 0.22, ease: GPU_EASE }}
+                    className="space-y-8 transform-gpu"
+                  >
+                    <div className="pb-5 border-b border-[#141414]/10 dark:border-white/8">
+                      <h1 className="font-display font-bold text-[25px] sm:text-[32px] tracking-[-0.02em] text-[#141414] dark:text-[#F9FAFB]">
+                        Settings
+                      </h1>
+                      <p className="text-[14px] text-[#55514C] dark:text-[#9CA3AF] mt-1">
+                        Customize appearance, default reading typeface, and daily goals.
+                      </p>
+                    </div>
+
+                    <div className="max-w-[780px] space-y-7">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pb-6 border-b border-[#141414]/10 dark:border-white/8">
+                        <div>
+                          <div className="text-[12px] font-semibold text-[#5E5A54] dark:text-[#9CA3AF]">
+                            Account Name
+                          </div>
+                          <div className="mt-1 font-display font-bold text-[16px] text-[#141414] dark:text-[#F3F4F6]">
+                            {user.name}
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-[12px] font-semibold text-[#5E5A54] dark:text-[#9CA3AF]">
+                            Signed In Via
+                          </div>
+                          <div className="mt-1 text-[14.5px] font-semibold text-[#141414] dark:text-[#F3F4F6]">
+                            {user.provider} · {user.email}
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Dashboard Theme Toggle (Dark Mode Default) */}
+                      <div className="space-y-2.5">
+                        <div className="text-[13.5px] font-semibold text-[#141414] dark:text-[#F3F4F6]">
+                          Dashboard Appearance
+                        </div>
+                        <div className="flex flex-wrap gap-2.5">
+                          <button
+                            type="button"
+                            onClick={() => setDashTheme('dark')}
+                            className={`h-10 px-4 rounded-xl border text-[13px] font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer ${
+                              dashTheme === 'dark'
+                                ? 'bg-[#141414] text-[#F5F2EE] border-[#141414] dark:bg-[#F3F4F6] dark:text-[#111318] dark:border-[#F3F4F6]'
+                                : 'bg-[#ECE7E2] dark:bg-[#15171D] text-[#141414] dark:text-[#D1D5DB] border-[#141414]/15 dark:border-white/12'
+                            }`}
+                          >
+                            <Moon className="w-4 h-4" />
+                            <span>Dark Mode</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => setDashTheme('light')}
+                            className={`h-10 px-4 rounded-xl border text-[13px] font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer ${
+                              dashTheme === 'light'
+                                ? 'bg-[#141414] text-[#F5F2EE] border-[#141414] dark:bg-[#F3F4F6] dark:text-[#111318] dark:border-[#F3F4F6]'
+                                : 'bg-[#ECE7E2] dark:bg-[#15171D] text-[#141414] dark:text-[#D1D5DB] border-[#141414]/15 dark:border-white/12'
+                            }`}
+                          >
+                            <Sun className="w-4 h-4" />
+                            <span>Light Mode</span>
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Default Reading Font Dropdown (Literata, Merriweather, Lora, Georgia) */}
+                      <div className="space-y-2">
+                        <label
+                          htmlFor="settings-reading-font"
+                          className="block text-[13.5px] font-semibold text-[#141414] dark:text-[#F3F4F6]"
+                        >
+                          Default Reading Font
+                        </label>
+                        <select
+                          id="settings-reading-font"
+                          value={readerFont}
+                          onChange={(e) => {
+                            const nextFont = e.target.value as ReaderFontPref;
+                            setReaderFont(nextFont);
+                            persistPrefs(fontScale, nextFont, audioSpeed, dailyPageGoal);
+                            setSettingsSaved(false);
+                          }}
+                          className="w-full max-w-[300px] h-10 px-3.5 rounded-xl border border-[#141414]/18 dark:border-white/15 bg-[#ECE7E2] dark:bg-[#15171D] text-[13.5px] font-medium text-[#141414] dark:text-[#F3F4F6] cursor-pointer focus:outline-none focus:border-[#00A9B5]"
+                        >
+                          {READER_FONT_OPTIONS.map((opt) => (
+                            <option
+                              key={opt.id}
+                              value={opt.id}
+                              className="bg-white text-[#141414] dark:bg-[#15171D] dark:text-[#F3F4F6]"
+                            >
+                              {opt.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div className="space-y-2.5">
+                        <div className="text-[13.5px] font-semibold text-[#141414] dark:text-[#F3F4F6]">
+                          Reading Typography Scale
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                          {(['Standard', 'Editorial', 'Large'] as const).map(
+                            (scale) => (
+                              <button
+                                key={scale}
+                                type="button"
+                                onClick={() => {
+                                  setFontScale(scale);
+                                  setSettingsSaved(false);
+                                }}
+                                className={`h-10 px-4 rounded-xl border text-[13px] font-semibold transition-colors cursor-pointer ${
+                                  fontScale === scale
+                                    ? 'bg-[#141414] text-[#F5F2EE] border-[#141414] dark:bg-[#F3F4F6] dark:text-[#111318] dark:border-[#F3F4F6]'
+                                    : 'bg-[#ECE7E2] dark:bg-[#15171D] text-[#141414] dark:text-[#D1D5DB] border-[#141414]/15 dark:border-white/12'
+                                }`}
+                              >
+                                {scale}
+                              </button>
+                            )
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="space-y-2.5">
+                        <div className="text-[13.5px] font-semibold text-[#141414] dark:text-[#F3F4F6]">
+                          Audiobook Playback Speed
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                          {(['1.0x', '1.25x', '1.5x'] as const).map((speed) => (
+                            <button
+                              key={speed}
+                              type="button"
+                              onClick={() => {
+                                setAudioSpeed(speed);
+                                setSettingsSaved(false);
+                              }}
+                              className={`h-10 px-4 rounded-xl border text-[13px] font-semibold tabular-nums transition-colors cursor-pointer ${
+                                audioSpeed === speed
+                                  ? 'bg-[#141414] text-[#F5F2EE] border-[#141414] dark:bg-[#F3F4F6] dark:text-[#111318] dark:border-[#F3F4F6]'
+                                  : 'bg-[#ECE7E2] dark:bg-[#15171D] text-[#141414] dark:text-[#D1D5DB] border-[#141414]/15 dark:border-white/12'
+                              }`}
+                            >
+                              {speed}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between text-[13.5px] font-semibold text-[#141414] dark:text-[#F3F4F6]">
+                          <span>Daily Reading Goal</span>
+                          <span className="tabular-nums text-[#00A9B5]">
+                            {dailyPageGoal} pages / day
+                          </span>
+                        </div>
+                        <input
+                          type="range"
+                          min={10}
+                          max={80}
+                          step={5}
+                          value={dailyPageGoal}
+                          onChange={(e) => {
+                            setDailyPageGoal(Number(e.target.value));
+                            setSettingsSaved(false);
+                          }}
+                          className="w-full accent-[#141414] dark:accent-[#00A9B5] cursor-pointer"
+                        />
+                      </div>
+
+                      <SupportContactPanel userName={user.name} userEmail={user.email} />
+
+                      <div className="pt-5 border-t border-[#141414]/10 dark:border-white/8 flex flex-wrap items-center justify-between gap-4">
+                        <div className="flex items-center gap-4">
+                          <button
+                            type="button"
+                            onClick={handleSavePrefs}
+                            className="h-10 px-6 rounded-xl bg-[#141414] dark:bg-[#F3F4F6] text-[#F5F2EE] dark:text-[#111318] text-[13.5px] font-semibold cursor-pointer hover:opacity-90 transition-opacity"
+                          >
+                            Save Preferences
+                          </button>
+                          {settingsSaved && (
+                            <span className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-[#00A9B5]">
+                              <Check className="w-4 h-4" />
+                              <span>Preferences saved</span>
+                            </span>
+                          )}
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={onSignOut}
+                          className="h-10 px-5 rounded-xl border border-[#141414]/25 dark:border-white/15 text-[13.5px] font-semibold text-[#141414] dark:text-[#F3F4F6] hover:bg-[#141414] hover:text-[#F5F2EE] dark:hover:bg-white/10 inline-flex items-center gap-2 transition-colors cursor-pointer"
+                        >
+                          <LogOut className="w-4 h-4" strokeWidth={2} />
+                          <span>Sign Out</span>
+                        </button>
+                      </div>
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </div>
+          </div>
+        </div>
+
+        {/* Mobile Compact Audio Player & Queue Dock */}
+        <SidebarAudioPlayer
+          player={audioPlayer}
+          variant="mobile"
+          onOpenBook={onSelectBook}
+        />
+
+        {/* Compact Mobile Bottom App Navigation Bar */}
+        <nav
+          aria-label="Mobile Navigation"
+          className="lg:hidden fixed bottom-0 inset-x-0 z-30 border-t border-[#141414]/12 dark:border-white/10 bg-[#DFD9D3]/95 dark:bg-[#0D0E11]/95 backdrop-blur-md pb-[env(safe-area-inset-bottom)]"
+        >
+          <div className="grid grid-cols-5 h-[56px]">
+            {MOBILE_BOTTOM_ITEMS.map((itemId) => {
+              const item = SIDEBAR_ITEMS.find((s) => s.id === itemId)!;
+              const Icon = item.icon;
+              const active = activeSection === item.id;
+              return (
+                <button
+                  key={`mob-tab-${item.id}`}
+                  type="button"
+                  onClick={() => {
+                    selectSection(item.id);
+                    setMobileNavOpen(false);
+                  }}
+                  className={`relative flex flex-col items-center justify-center gap-1 text-[10.5px] font-semibold transition-colors cursor-pointer ${
+                    active
+                      ? 'text-[#141414] dark:text-[#F9FAFB]'
+                      : 'text-[#615C56] dark:text-[#9CA3AF]'
+                  }`}
+                >
+                  {active && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute top-0 left-3 right-3 h-[2px] bg-[#141414] dark:bg-[#00A9B5]"
+                    />
+                  )}
+                  <div className="relative">
+                    <Icon className="w-[18px] h-[18px]" strokeWidth={active ? 2.2 : 1.8} />
+                    {item.id === 'my-library' && savedIds.length > 0 && (
+                      <span className="absolute -top-1.5 -right-2.5 min-w-[15px] h-[15px] px-1 rounded-full bg-[#141414] dark:bg-[#00A9B5] text-[#F7E300] dark:text-white text-[9px] font-extrabold leading-none flex items-center justify-center tabular-nums">
+                        {savedIds.length > 99 ? '99+' : savedIds.length}
+                      </span>
+                    )}
+                  </div>
+                  <span className="truncate max-w-full px-1">{item.shortLabel}</span>
+                </button>
+              );
+            })}
+          </div>
+        </nav>
+      </div>
+    </div>
+  );
+}

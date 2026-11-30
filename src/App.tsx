@@ -1,0 +1,443 @@
+import { useCallback, useEffect, useState } from 'react';
+import { AnimatePresence, MotionConfig, motion } from 'motion/react';
+import { Header, type SignedInUser } from './components/Header';
+import { HeroSection } from './components/HeroSection';
+import { TrendingSection } from './components/TrendingSection';
+import { HomeCuratedCatalog } from './components/HomeCuratedCatalog';
+import { Footer } from './components/Footer';
+import { LoginPage } from './pages/LoginPage';
+import { DashboardPage } from './pages/DashboardPage';
+import { BookDetailPage } from './pages/BookDetailPage';
+import { BookReaderPage } from './pages/BookReaderPage';
+import {
+  CATALOG_BOOKS,
+  EDITORIAL_SPREADS,
+  type BookCoverId,
+  type CatalogBook,
+  type EditorialSpread,
+  type PageRoute,
+} from './data/books';
+import { fetchHeroRecommendedSpreads } from './services/booksApi';
+import { useAudiobookPlayer } from './hooks/useAudiobookPlayer';
+import {
+  hydrateReadingStatesFromServer,
+  registerReadingSyncHandlers,
+} from './services/archiveReaderApi';
+import {
+  fetchUserLibraryData,
+  logoutServerSession,
+  restoreAuthSession,
+  setMemoryAuthToken,
+  syncClearReadingProgressInDb,
+  syncReadingProgressToDb,
+  syncRemoveBookFromDb,
+  syncRemoveReadingProgressFromDb,
+  syncSaveBookToDb,
+  type UserPreferencesPayload,
+} from './services/userApi';
+
+export default function App() {
+  const [signedInUser, setSignedInUser] = useState<SignedInUser | null>(null);
+  const [sessionChecked, setSessionChecked] = useState(false);
+  const [currentRoute, setCurrentRoute] = useState<PageRoute>('home');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [savedIds, setSavedIds] = useState<BookCoverId[]>([
+    'first-90-days',
+    'atomic-habits',
+  ]);
+  const [selectedBookId, setSelectedBookId] = useState<BookCoverId | null>(null);
+  const [readingBookId, setReadingBookId] = useState<BookCoverId | null>(null);
+  const [pendingReadBookId, setPendingReadBookId] = useState<BookCoverId | null>(null);
+  const [pendingListenBookId, setPendingListenBookId] = useState<BookCoverId | null>(null);
+  const [syncedPrefs, setSyncedPrefs] = useState<UserPreferencesPayload | null>(null);
+  const [syncVersion, setSyncVersion] = useState(0);
+  const audioPlayer = useAudiobookPlayer();
+  const [heroSpreads, setHeroSpreads] =
+    useState<EditorialSpread[]>(EDITORIAL_SPREADS);
+  const [bookMap, setBookMap] = useState<Record<string, CatalogBook>>(() =>
+    Object.fromEntries(CATALOG_BOOKS.map((book) => [book.id, book]))
+  );
+
+  const registerBooks = useCallback((books: CatalogBook[]) => {
+    setBookMap((prev) => {
+      let changed = false;
+      const next = { ...prev };
+      for (const book of books) {
+        const existing = next[book.id];
+        if (!existing) {
+          next[book.id] = book;
+          changed = true;
+        } else if (
+          (book.iaIds?.length && !existing.iaIds?.length) ||
+          (book.coverUrl && !existing.coverUrl)
+        ) {
+          next[book.id] = {
+            ...existing,
+            ...book,
+            iaIds: book.iaIds?.length ? book.iaIds : existing.iaIds,
+            coverUrl: book.coverUrl || existing.coverUrl,
+          };
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, []);
+
+  const hydrateFromDatabase = useCallback(async () => {
+    try {
+      const bundle = await fetchUserLibraryData();
+      if (bundle.savedBooks.length > 0) {
+        registerBooks(bundle.savedBooks);
+      }
+      setSavedIds(bundle.savedBookIds);
+      if (bundle.readingProgress) {
+        hydrateReadingStatesFromServer(bundle.readingProgress);
+        setSyncVersion((v) => v + 1);
+      }
+      if (bundle.preferences) {
+        setSyncedPrefs(bundle.preferences);
+      }
+    } catch {
+      // Keep local view intact if sync fails transiently
+    }
+  }, [registerBooks]);
+
+  // Restore server-verified session on startup (if Keep me signed in cookie is valid)
+  useEffect(() => {
+    let active = true;
+    restoreAuthSession()
+      .then((res) => {
+        if (!active) return;
+        if (res?.user) {
+          setSignedInUser(res.user);
+          setCurrentRoute('dashboard');
+          void hydrateFromDatabase();
+        }
+      })
+      .finally(() => {
+        if (active) setSessionChecked(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [hydrateFromDatabase]);
+
+  // Register live Turso database progress sync whenever signed in
+  useEffect(() => {
+    if (!signedInUser) {
+      registerReadingSyncHandlers({});
+      return;
+    }
+    registerReadingSyncHandlers({
+      onSave: (bookId, state) => {
+        void syncReadingProgressToDb(bookId, state);
+      },
+      onRemove: (bookId) => {
+        void syncRemoveReadingProgressFromDb(bookId);
+      },
+      onClear: () => {
+        void syncClearReadingProgressInDb();
+      },
+    });
+    return () => registerReadingSyncHandlers({});
+  }, [signedInUser]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetchHeroRecommendedSpreads(controller.signal).then(
+      ({ spreads, catalogBooks }) => {
+        if (controller.signal.aborted) return;
+        setHeroSpreads(spreads);
+        registerBooks(catalogBooks);
+      }
+    );
+    return () => controller.abort();
+  }, [registerBooks]);
+
+  const selectedBook = selectedBookId ? bookMap[selectedBookId] ?? null : null;
+  const readingBook =
+    signedInUser && readingBookId ? bookMap[readingBookId] ?? null : null;
+
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, [currentRoute, signedInUser, selectedBookId, readingBookId]);
+
+  const handleRequestReadBook = (id: BookCoverId) => {
+    if (!signedInUser) {
+      setPendingReadBookId(id);
+      setPendingListenBookId(null);
+      setSelectedBookId(null);
+      setCurrentRoute('login');
+      return;
+    }
+    setReadingBookId(id);
+  };
+
+  const handleRequestListenBook = (id: BookCoverId) => {
+    if (!signedInUser) {
+      setPendingListenBookId(id);
+      setPendingReadBookId(null);
+      setSelectedBookId(null);
+      setCurrentRoute('login');
+      return;
+    }
+    const targetBook = bookMap[id];
+    if (targetBook) {
+      if (audioPlayer.currentTrack?.bookId === targetBook.id) {
+        audioPlayer.togglePlayPause();
+      } else {
+        void audioPlayer.playBook(targetBook);
+      }
+    }
+  };
+
+  const handleAddBookToQueue = (book: CatalogBook) => {
+    registerBooks([book]);
+    void audioPlayer.enqueueBook(book);
+  };
+
+  const handleSignIn = (user: SignedInUser, token: string) => {
+    setMemoryAuthToken(token);
+    const nextBookToRead = pendingReadBookId;
+    const nextBookToListen = pendingListenBookId;
+    setSignedInUser(user);
+    setPendingReadBookId(null);
+    setPendingListenBookId(null);
+    setSelectedBookId(nextBookToListen ?? null);
+    setReadingBookId(nextBookToRead ?? null);
+    setCurrentRoute('dashboard');
+    void hydrateFromDatabase();
+    if (nextBookToListen && bookMap[nextBookToListen]) {
+      void audioPlayer.playBook(bookMap[nextBookToListen]);
+    }
+  };
+
+  const handleSignOut = () => {
+    audioPlayer.stopPlayer();
+    void logoutServerSession();
+    setSignedInUser(null);
+    setSyncedPrefs(null);
+    setSavedIds(['first-90-days', 'atomic-habits']);
+    setSelectedBookId(null);
+    setReadingBookId(null);
+    setPendingReadBookId(null);
+    setPendingListenBookId(null);
+    setCurrentRoute('home');
+  };
+
+  const handleNavigate = (route: PageRoute) => {
+    setSelectedBookId(null);
+    setReadingBookId(null);
+    if (route === 'home') {
+      setPendingReadBookId(null);
+      setPendingListenBookId(null);
+    }
+    if (signedInUser) {
+      setCurrentRoute('dashboard');
+      return;
+    }
+    setCurrentRoute(route);
+  };
+
+  const scrollToCatalog = () => {
+    setSelectedBookId(null);
+    const scrollNow = () => {
+      const target = document.getElementById('curated-catalog');
+      target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    };
+    if (currentRoute !== 'home') {
+      setCurrentRoute('home');
+      window.setTimeout(scrollNow, 280);
+    } else {
+      scrollNow();
+    }
+  };
+
+  const handleSearchChange = (value: string) => {
+    setSearchQuery(value);
+  };
+
+  const handleSearchSubmit = () => {
+    if (signedInUser) return;
+    scrollToCatalog();
+  };
+
+  const handleToggleSave = (id: BookCoverId) => {
+    const isCurrentlySaved = savedIds.includes(id);
+    setSavedIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+    if (signedInUser) {
+      if (isCurrentlySaved) {
+        void syncRemoveBookFromDb(id);
+      } else {
+        const target = bookMap[id];
+        if (target) {
+          void syncSaveBookToDb(target);
+        }
+      }
+    }
+  };
+
+  if (!sessionChecked && !signedInUser) {
+    return (
+      <div className="min-h-screen bg-[#DFD9D3] flex items-center justify-center">
+        <div className="font-display font-black text-[24px] tracking-[-0.045em] text-[#141414]">
+          OpenPages.
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <MotionConfig reducedMotion="user">
+      <div className="relative min-h-screen bg-[#DFD9D3] text-[#141414] overflow-x-clip flex flex-col">
+        {/* Subtle Editorial Matte Paper Grain Atmosphere */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-0 z-0 paper-grain opacity-55 mix-blend-multiply"
+        />
+
+        {/* Delicate Soft Ambient Studio Lighting Vignette */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-0 z-0"
+          style={{
+            background:
+              'radial-gradient(ellipse 85% 65% at 62% 24%, rgba(255, 253, 249, 0.34) 0%, rgba(223, 217, 211, 0) 70%)',
+          }}
+        />
+
+        <div className="relative z-10 flex-1 flex flex-col">
+          {readingBook ? (
+            <motion.div
+              key={`reader-${readingBook.id}`}
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+              className="flex-1 flex flex-col min-h-0"
+            >
+              <BookReaderPage
+                book={readingBook}
+                isSaved={savedIds.includes(readingBook.id)}
+                onBack={() => setReadingBookId(null)}
+                onToggleSave={handleToggleSave}
+              />
+            </motion.div>
+          ) : signedInUser ? (
+            <motion.div
+              key="authenticated-dashboard"
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+              className="flex-1 transform-gpu"
+            >
+              <DashboardPage
+                user={signedInUser}
+                bookMap={bookMap}
+                savedIds={savedIds}
+                selectedBookId={selectedBookId}
+                audioPlayer={audioPlayer}
+                initialPreferences={syncedPrefs}
+                syncVersion={syncVersion}
+                onSelectBook={setSelectedBookId}
+                onCloseBook={() => setSelectedBookId(null)}
+                onToggleSave={handleToggleSave}
+                onReadBook={setReadingBookId}
+                onListenNow={handleRequestListenBook}
+                onAddToQueue={handleAddBookToQueue}
+                onRegisterBooks={registerBooks}
+                onSignOut={handleSignOut}
+              />
+            </motion.div>
+          ) : (
+            <>
+              <Header
+                currentRoute={currentRoute}
+                onNavigate={handleNavigate}
+                searchQuery={searchQuery}
+                onSearchChange={handleSearchChange}
+                onSearchSubmit={handleSearchSubmit}
+                user={null}
+                onSignOut={handleSignOut}
+              />
+
+              <main className="flex-1">
+                <AnimatePresence mode="wait">
+                  {selectedBook && currentRoute === 'home' ? (
+                    <motion.div
+                      key={`public-book-detail-${selectedBook.id}`}
+                      initial={{ opacity: 0, y: 10 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: -8 }}
+                      transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
+                      className="max-w-[1440px] mx-auto px-5 sm:px-8 lg:px-14 py-8 sm:py-12 transform-gpu"
+                    >
+                      <BookDetailPage
+                        book={selectedBook}
+                        isSaved={savedIds.includes(selectedBook.id)}
+                        isAuthenticated={false}
+                        onBack={() => setSelectedBookId(null)}
+                        onReadNow={handleRequestReadBook}
+                        onListenNow={handleRequestListenBook}
+                        onToggleSave={handleToggleSave}
+                        onSelectBook={setSelectedBookId}
+                        onRegisterBooks={registerBooks}
+                      />
+                    </motion.div>
+                  ) : currentRoute === 'home' ? (
+                    <motion.div
+                      key="page-home"
+                      initial={{ opacity: 0 }}
+                      animate={{ opacity: 1 }}
+                      exit={{ opacity: 0 }}
+                      transition={{ duration: 0.24 }}
+                    >
+                      <HeroSection
+                        spreads={heroSpreads}
+                        onExplore={scrollToCatalog}
+                        onSelectBook={setSelectedBookId}
+                      />
+                      <TrendingSection />
+                      <HomeCuratedCatalog
+                        searchQuery={searchQuery}
+                        onClearSearch={() => setSearchQuery('')}
+                        onSelectBook={setSelectedBookId}
+                        onRegisterBooks={registerBooks}
+                        onNavigate={handleNavigate}
+                      />
+                    </motion.div>
+                  ) : (
+                    <motion.div
+                      key="page-login"
+                      initial={{ opacity: 0, y: 12 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: -8 }}
+                      transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+                      className="transform-gpu"
+                    >
+                      <LoginPage
+                        onSignIn={handleSignIn}
+                        onNavigate={handleNavigate}
+                        authNotice={
+                          pendingReadBookId
+                            ? 'Sign in or create an account to read this book.'
+                            : pendingListenBookId
+                            ? 'Sign in or create an account to listen to this audiobook.'
+                            : undefined
+                        }
+                      />
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </main>
+
+              {currentRoute !== 'login' && <Footer onNavigate={handleNavigate} />}
+            </>
+          )}
+        </div>
+      </div>
+    </MotionConfig>
+  );
+}

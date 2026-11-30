@@ -1,0 +1,6 @@
+{
+  "name": "Bliss.",
+  "description": "An editorial bookshop and curated reading platform showcase with tactile motion and Swiss-modern typography.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

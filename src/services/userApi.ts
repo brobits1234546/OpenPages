@@ -1,0 +1,235 @@
+import type { CatalogBook } from '../data/books';
+import type { SignedInUser } from '../components/Header';
+import type { SavedReadingState } from './archiveReaderApi';
+
+export interface UserPreferencesPayload {
+  dashTheme: 'dark' | 'light';
+  readerFont: 'literata' | 'merriweather' | 'lora' | 'georgia';
+  fontScale: 'Standard' | 'Editorial' | 'Large';
+  audioSpeed: '1.0x' | '1.25x' | '1.5x';
+  dailyPageGoal: number;
+}
+
+export interface UserDataBundle {
+  savedBookIds: string[];
+  savedBooks: CatalogBook[];
+  readingProgress: Record<string, SavedReadingState>;
+  preferences: UserPreferencesPayload;
+}
+
+export interface HealthStatus {
+  ok: boolean;
+  dbMode: 'turso' | 'local';
+  emailConfigured: boolean;
+  supportEmail: string;
+}
+
+// Keep session Bearer token strictly in memory (never localStorage/sessionStorage)
+let memoryAuthToken: string | null = null;
+
+export function setMemoryAuthToken(token: string | null): void {
+  memoryAuthToken = token;
+}
+
+export function hasMemoryAuthToken(): boolean {
+  return Boolean(memoryAuthToken);
+}
+
+async function apiFetch<T>(
+  url: string,
+  options: RequestInit = {}
+): Promise<T> {
+  const headers = new Headers(options.headers);
+  if (!headers.has('Content-Type') && options.body) {
+    headers.set('Content-Type', 'application/json');
+  }
+  headers.set('X-Requested-With', 'OpenPages');
+  if (memoryAuthToken) {
+    headers.set('Authorization', `Bearer ${memoryAuthToken}`);
+  }
+
+  const res = await fetch(url, {
+    ...options,
+    headers,
+    credentials: 'include',
+  });
+
+  const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+  if (!res.ok) {
+    const errMsg =
+      typeof data.error === 'string'
+        ? data.error
+        : `Request failed (${res.status})`;
+    const err = new Error(errMsg) as Error & { code?: string; status?: number };
+    if (typeof data.code === 'string') err.code = data.code;
+    err.status = res.status;
+    throw err;
+  }
+  return data as T;
+}
+
+export async function getServerHealth(): Promise<HealthStatus> {
+  return apiFetch<HealthStatus>('/api/health', { method: 'GET' });
+}
+
+export async function restoreAuthSession(): Promise<{
+  user: SignedInUser;
+  token: string;
+} | null> {
+  try {
+    const res = await apiFetch<{ user: SignedInUser; token: string }>(
+      '/api/auth/me',
+      { method: 'GET' }
+    );
+    if (res?.token && res?.user) {
+      setMemoryAuthToken(res.token);
+      return res;
+    }
+    return null;
+  } catch {
+    setMemoryAuthToken(null);
+    return null;
+  }
+}
+
+export async function requestEmailOtp(payload: {
+  mode: 'signup' | 'login' | 'reset';
+  email: string;
+  password?: string;
+  name?: string;
+}): Promise<{
+  challengeId: string;
+  email: string;
+  expiresInSeconds: number;
+}> {
+  return apiFetch('/api/auth/request-otp', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function verifyEmailOtp(payload: {
+  challengeId: string;
+  email: string;
+  code: string;
+  rememberMe: boolean;
+}): Promise<{ token: string; user: SignedInUser }> {
+  const res = await apiFetch<{ token: string; user: SignedInUser }>(
+    '/api/auth/verify-otp',
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }
+  );
+  if (res.token) {
+    setMemoryAuthToken(res.token);
+  }
+  return res;
+}
+
+export async function resetPasswordWithOtp(payload: {
+  challengeId: string;
+  email: string;
+  code: string;
+  newPassword: string;
+}): Promise<{ ok: boolean }> {
+  return apiFetch('/api/auth/reset-password', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function logoutServerSession(): Promise<void> {
+  try {
+    await apiFetch('/api/auth/logout', { method: 'POST' });
+  } catch {
+    // Ignore logout network error
+  } finally {
+    setMemoryAuthToken(null);
+  }
+}
+
+export async function fetchUserLibraryData(): Promise<UserDataBundle> {
+  return apiFetch<UserDataBundle>('/api/user/data', { method: 'GET' });
+}
+
+export async function syncSaveBookToDb(book: CatalogBook): Promise<void> {
+  if (!memoryAuthToken) return;
+  await apiFetch(`/api/user/library/${encodeURIComponent(book.id)}`, {
+    method: 'PUT',
+    body: JSON.stringify({
+      id: book.id,
+      title: book.title,
+      author: book.author,
+      coverUrl: book.coverUrl,
+      accentHex: book.accentHex,
+      category: book.category,
+      year: book.year,
+      pages: book.pages,
+      audioDuration: book.audioDuration,
+      accessLabel: book.accessLabel,
+      formats: book.formats,
+      synopsis: book.synopsis,
+      excerpt: book.excerpt,
+      workKey: book.workKey,
+      iaIds: book.iaIds,
+      subjects: book.subjects,
+      openLibraryUrl: book.openLibraryUrl,
+      rating: book.rating,
+    }),
+  });
+}
+
+export async function syncRemoveBookFromDb(bookId: string): Promise<void> {
+  if (!memoryAuthToken) return;
+  await apiFetch(`/api/user/library/${encodeURIComponent(bookId)}`, {
+    method: 'DELETE',
+  });
+}
+
+export async function syncReadingProgressToDb(
+  bookId: string,
+  state: SavedReadingState
+): Promise<void> {
+  if (!memoryAuthToken) return;
+  await apiFetch(`/api/user/progress/${encodeURIComponent(bookId)}`, {
+    method: 'PUT',
+    body: JSON.stringify(state),
+  });
+}
+
+export async function syncRemoveReadingProgressFromDb(
+  bookId: string
+): Promise<void> {
+  if (!memoryAuthToken) return;
+  await apiFetch(`/api/user/progress/${encodeURIComponent(bookId)}`, {
+    method: 'DELETE',
+  });
+}
+
+export async function syncClearReadingProgressInDb(): Promise<void> {
+  if (!memoryAuthToken) return;
+  await apiFetch('/api/user/progress', { method: 'DELETE' });
+}
+
+export async function syncUserPreferencesToDb(
+  prefs: UserPreferencesPayload
+): Promise<void> {
+  if (!memoryAuthToken) return;
+  await apiFetch('/api/user/preferences', {
+    method: 'PUT',
+    body: JSON.stringify(prefs),
+  });
+}
+
+export async function sendSupportMessage(payload: {
+  name: string;
+  email: string;
+  subject: string;
+  message: string;
+}): Promise<{ ok: boolean; supportEmail: string }> {
+  return apiFetch('/api/support', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}

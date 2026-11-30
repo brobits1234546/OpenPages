@@ -1,0 +1,615 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { createClient, type Client } from '@libsql/client';
+
+let dbClient: Client | null = null;
+let schemaReadyPromise: Promise<void> | null = null;
+
+export function isTursoConfigured(): boolean {
+  return Boolean(
+    process.env.TURSO_DATABASE_URL?.trim() &&
+      process.env.TURSO_AUTH_TOKEN?.trim()
+  );
+}
+
+export function getDbClient(): Client {
+  if (dbClient) return dbClient;
+
+  const tursoUrl = process.env.TURSO_DATABASE_URL?.trim();
+  const tursoToken = process.env.TURSO_AUTH_TOKEN?.trim();
+
+  if (tursoUrl) {
+    dbClient = createClient({
+      url: tursoUrl,
+      authToken: tursoToken,
+    });
+  } else {
+    // Embedded local libSQL fallback when Turso env vars are not yet configured
+    const dataDir = path.resolve(process.cwd(), 'data');
+    if (!fs.existsSync(dataDir)) {
+      fs.mkdirSync(dataDir, { recursive: true });
+    }
+    const localDbPath = path.join(dataDir, 'openpages-local.db');
+    dbClient = createClient({
+      url: `file:${localDbPath}`,
+    });
+  }
+
+  return dbClient;
+}
+
+export async function ensureDatabaseSchema(): Promise<void> {
+  if (schemaReadyPromise) return schemaReadyPromise;
+
+  schemaReadyPromise = (async () => {
+    const db = getDbClient();
+
+    await db.batch(
+      [
+        `CREATE TABLE IF NOT EXISTS users (
+          id TEXT PRIMARY KEY,
+          email TEXT NOT NULL UNIQUE,
+          name TEXT NOT NULL,
+          password_hash TEXT NOT NULL,
+          provider TEXT NOT NULL DEFAULT 'Email',
+          email_verified INTEGER NOT NULL DEFAULT 0,
+          created_at INTEGER NOT NULL,
+          last_login_at INTEGER NOT NULL
+        )`,
+        `CREATE TABLE IF NOT EXISTS otp_challenges (
+          id TEXT PRIMARY KEY,
+          email TEXT NOT NULL,
+          purpose TEXT NOT NULL,
+          code_hash TEXT NOT NULL,
+          pending_name TEXT,
+          pending_password_hash TEXT,
+          attempts INTEGER NOT NULL DEFAULT 0,
+          expires_at INTEGER NOT NULL,
+          consumed INTEGER NOT NULL DEFAULT 0,
+          created_at INTEGER NOT NULL
+        )`,
+        `CREATE INDEX IF NOT EXISTS idx_otp_email_purpose
+          ON otp_challenges (email, purpose, created_at)`,
+        `CREATE TABLE IF NOT EXISTS user_library (
+          user_id TEXT NOT NULL,
+          book_id TEXT NOT NULL,
+          book_json TEXT NOT NULL,
+          saved_at INTEGER NOT NULL,
+          PRIMARY KEY (user_id, book_id)
+        )`,
+        `CREATE TABLE IF NOT EXISTS reading_progress (
+          user_id TEXT NOT NULL,
+          book_id TEXT NOT NULL,
+          page_index INTEGER NOT NULL,
+          total_pages INTEGER NOT NULL,
+          edition_id TEXT NOT NULL,
+          chapter_title TEXT,
+          title TEXT,
+          author TEXT,
+          cover_url TEXT,
+          accent_hex TEXT,
+          progress_pct INTEGER NOT NULL DEFAULT 0,
+          status TEXT NOT NULL DEFAULT 'reading',
+          updated_at INTEGER NOT NULL,
+          PRIMARY KEY (user_id, book_id)
+        )`,
+        `CREATE TABLE IF NOT EXISTS user_preferences (
+          user_id TEXT PRIMARY KEY,
+          dash_theme TEXT NOT NULL DEFAULT 'light',
+          reader_font TEXT NOT NULL DEFAULT 'literata',
+          font_scale TEXT NOT NULL DEFAULT 'Editorial',
+          audio_speed TEXT NOT NULL DEFAULT '1.0x',
+          daily_page_goal INTEGER NOT NULL DEFAULT 25,
+          updated_at INTEGER NOT NULL
+        )`,
+        `CREATE TABLE IF NOT EXISTS support_messages (
+          id TEXT PRIMARY KEY,
+          user_id TEXT,
+          from_email TEXT NOT NULL,
+          from_name TEXT NOT NULL,
+          subject TEXT NOT NULL,
+          message TEXT NOT NULL,
+          created_at INTEGER NOT NULL
+        )`,
+      ],
+      'write'
+    );
+  })().catch((err) => {
+    schemaReadyPromise = null;
+    throw err;
+  });
+
+  return schemaReadyPromise;
+}
+
+export interface DbUserRow {
+  id: string;
+  email: string;
+  name: string;
+  password_hash: string;
+  provider: string;
+  email_verified: number;
+  created_at: number;
+  last_login_at: number;
+}
+
+export interface DbOtpRow {
+  id: string;
+  email: string;
+  purpose: 'signup' | 'login' | 'reset';
+  code_hash: string;
+  pending_name: string | null;
+  pending_password_hash: string | null;
+  attempts: number;
+  expires_at: number;
+  consumed: number;
+  created_at: number;
+}
+
+export interface DbUserPreferences {
+  dashTheme: 'dark' | 'light';
+  readerFont: 'literata' | 'merriweather' | 'lora' | 'georgia';
+  fontScale: 'Standard' | 'Editorial' | 'Large';
+  audioSpeed: '1.0x' | '1.25x' | '1.5x';
+  dailyPageGoal: number;
+}
+
+export async function findUserByEmail(email: string): Promise<DbUserRow | null> {
+  await ensureDatabaseSchema();
+  const db = getDbClient();
+  const res = await db.execute({
+    sql: `SELECT id, email, name, password_hash, provider, email_verified, created_at, last_login_at
+          FROM users WHERE email = ? LIMIT 1`,
+    args: [email.trim().toLowerCase()],
+  });
+  const row = res.rows[0];
+  if (!row) return null;
+  return {
+    id: String(row.id),
+    email: String(row.email),
+    name: String(row.name),
+    password_hash: String(row.password_hash),
+    provider: String(row.provider),
+    email_verified: Number(row.email_verified),
+    created_at: Number(row.created_at),
+    last_login_at: Number(row.last_login_at),
+  };
+}
+
+export async function findUserById(userId: string): Promise<DbUserRow | null> {
+  await ensureDatabaseSchema();
+  const db = getDbClient();
+  const res = await db.execute({
+    sql: `SELECT id, email, name, password_hash, provider, email_verified, created_at, last_login_at
+          FROM users WHERE id = ? LIMIT 1`,
+    args: [userId],
+  });
+  const row = res.rows[0];
+  if (!row) return null;
+  return {
+    id: String(row.id),
+    email: String(row.email),
+    name: String(row.name),
+    password_hash: String(row.password_hash),
+    provider: String(row.provider),
+    email_verified: Number(row.email_verified),
+    created_at: Number(row.created_at),
+    last_login_at: Number(row.last_login_at),
+  };
+}
+
+export async function countRecentOtpChallenges(
+  email: string,
+  sinceMs: number
+): Promise<{ count: number; latestCreatedAt: number }> {
+  await ensureDatabaseSchema();
+  const db = getDbClient();
+  const res = await db.execute({
+    sql: `SELECT COUNT(*) AS cnt, COALESCE(MAX(created_at), 0) AS latest
+          FROM otp_challenges
+          WHERE email = ? AND created_at >= ?`,
+    args: [email.trim().toLowerCase(), sinceMs],
+  });
+  const row = res.rows[0];
+  return {
+    count: Number(row?.cnt ?? 0),
+    latestCreatedAt: Number(row?.latest ?? 0),
+  };
+}
+
+export async function insertOtpChallenge(challenge: {
+  id: string;
+  email: string;
+  purpose: 'signup' | 'login' | 'reset';
+  codeHash: string;
+  pendingName?: string | null;
+  pendingPasswordHash?: string | null;
+  expiresAt: number;
+  createdAt: number;
+}): Promise<void> {
+  await ensureDatabaseSchema();
+  const db = getDbClient();
+  // Mark earlier unconsumed challenges for same email & purpose as consumed
+  await db.execute({
+    sql: `UPDATE otp_challenges SET consumed = 1 WHERE email = ? AND purpose = ? AND consumed = 0`,
+    args: [challenge.email.trim().toLowerCase(), challenge.purpose],
+  });
+  await db.execute({
+    sql: `INSERT INTO otp_challenges (
+            id, email, purpose, code_hash, pending_name, pending_password_hash,
+            attempts, expires_at, consumed, created_at
+          ) VALUES (?, ?, ?, ?, ?, ?, 0, ?, 0, ?)`,
+    args: [
+      challenge.id,
+      challenge.email.trim().toLowerCase(),
+      challenge.purpose,
+      challenge.codeHash,
+      challenge.pendingName ?? null,
+      challenge.pendingPasswordHash ?? null,
+      challenge.expiresAt,
+      challenge.createdAt,
+    ],
+  });
+}
+
+export async function findOtpChallengeById(id: string): Promise<DbOtpRow | null> {
+  await ensureDatabaseSchema();
+  const db = getDbClient();
+  const res = await db.execute({
+    sql: `SELECT id, email, purpose, code_hash, pending_name, pending_password_hash,
+                 attempts, expires_at, consumed, created_at
+          FROM otp_challenges WHERE id = ? LIMIT 1`,
+    args: [id],
+  });
+  const row = res.rows[0];
+  if (!row) return null;
+  return {
+    id: String(row.id),
+    email: String(row.email),
+    purpose: String(row.purpose) as 'signup' | 'login' | 'reset',
+    code_hash: String(row.code_hash),
+    pending_name: row.pending_name !== null ? String(row.pending_name) : null,
+    pending_password_hash:
+      row.pending_password_hash !== null
+        ? String(row.pending_password_hash)
+        : null,
+    attempts: Number(row.attempts),
+    expires_at: Number(row.expires_at),
+    consumed: Number(row.consumed),
+    created_at: Number(row.created_at),
+  };
+}
+
+export async function incrementOtpAttempts(challengeId: string): Promise<void> {
+  await ensureDatabaseSchema();
+  const db = getDbClient();
+  await db.execute({
+    sql: `UPDATE otp_challenges SET attempts = attempts + 1 WHERE id = ?`,
+    args: [challengeId],
+  });
+}
+
+export async function consumeOtpChallenge(challengeId: string): Promise<void> {
+  await ensureDatabaseSchema();
+  const db = getDbClient();
+  await db.execute({
+    sql: `UPDATE otp_challenges SET consumed = 1 WHERE id = ?`,
+    args: [challengeId],
+  });
+}
+
+export async function createOrActivateUser(user: {
+  id: string;
+  email: string;
+  name: string;
+  passwordHash: string;
+  now: number;
+}): Promise<DbUserRow> {
+  await ensureDatabaseSchema();
+  const db = getDbClient();
+  const normalizedEmail = user.email.trim().toLowerCase();
+  const existing = await findUserByEmail(normalizedEmail);
+  if (existing) {
+    await db.execute({
+      sql: `UPDATE users SET last_login_at = ?, email_verified = 1 WHERE id = ?`,
+      args: [user.now, existing.id],
+    });
+    return { ...existing, last_login_at: user.now, email_verified: 1 };
+  }
+
+  await db.execute({
+    sql: `INSERT INTO users (id, email, name, password_hash, provider, email_verified, created_at, last_login_at)
+          VALUES (?, ?, ?, ?, 'Email', 1, ?, ?)`,
+    args: [user.id, normalizedEmail, user.name, user.passwordHash, user.now, user.now],
+  });
+
+  await db.execute({
+    sql: `INSERT OR IGNORE INTO user_preferences (user_id, dash_theme, reader_font, font_scale, audio_speed, daily_page_goal, updated_at)
+          VALUES (?, 'light', 'literata', 'Editorial', '1.0x', 25, ?)`,
+    args: [user.id, user.now],
+  });
+
+  return {
+    id: user.id,
+    email: normalizedEmail,
+    name: user.name,
+    password_hash: user.passwordHash,
+    provider: 'Email',
+    email_verified: 1,
+    created_at: user.now,
+    last_login_at: user.now,
+  };
+}
+
+export async function updateUserLastLogin(
+  userId: string,
+  now: number
+): Promise<void> {
+  await ensureDatabaseSchema();
+  const db = getDbClient();
+  await db.execute({
+    sql: `UPDATE users SET last_login_at = ?, email_verified = 1 WHERE id = ?`,
+    args: [now, userId],
+  });
+}
+
+export async function updateUserPassword(
+  email: string,
+  passwordHash: string
+): Promise<void> {
+  await ensureDatabaseSchema();
+  const db = getDbClient();
+  await db.execute({
+    sql: `UPDATE users SET password_hash = ? WHERE email = ?`,
+    args: [passwordHash, email.trim().toLowerCase()],
+  });
+}
+
+export async function getUserBundle(userId: string): Promise<{
+  savedBookIds: string[];
+  savedBooks: Record<string, unknown>[];
+  readingProgress: Record<string, Record<string, unknown>>;
+  preferences: DbUserPreferences;
+}> {
+  await ensureDatabaseSchema();
+  const db = getDbClient();
+
+  const [libRes, progRes, prefRes] = await Promise.all([
+    db.execute({
+      sql: `SELECT book_id, book_json, saved_at FROM user_library WHERE user_id = ? ORDER BY saved_at DESC`,
+      args: [userId],
+    }),
+    db.execute({
+      sql: `SELECT book_id, page_index, total_pages, edition_id, chapter_title, title, author, cover_url, accent_hex, updated_at
+            FROM reading_progress WHERE user_id = ? ORDER BY updated_at DESC`,
+      args: [userId],
+    }),
+    db.execute({
+      sql: `SELECT dash_theme, reader_font, font_scale, audio_speed, daily_page_goal
+            FROM user_preferences WHERE user_id = ? LIMIT 1`,
+      args: [userId],
+    }),
+  ]);
+
+  const savedBookIds: string[] = [];
+  const savedBooks: Record<string, unknown>[] = [];
+  for (const row of libRes.rows) {
+    const id = String(row.book_id);
+    savedBookIds.push(id);
+    try {
+      const parsed = JSON.parse(String(row.book_json)) as Record<string, unknown>;
+      if (parsed && typeof parsed === 'object') {
+        savedBooks.push(parsed);
+      }
+    } catch {
+      // Skip malformed entry
+    }
+  }
+
+  const readingProgress: Record<string, Record<string, unknown>> = {};
+  for (const row of progRes.rows) {
+    const id = String(row.book_id);
+    readingProgress[id] = {
+      pageIndex: Number(row.page_index),
+      totalPages: Number(row.total_pages),
+      editionId: String(row.edition_id),
+      chapterTitle:
+        row.chapter_title !== null ? String(row.chapter_title) : undefined,
+      title: row.title !== null ? String(row.title) : undefined,
+      author: row.author !== null ? String(row.author) : undefined,
+      coverUrl: row.cover_url !== null ? String(row.cover_url) : undefined,
+      accentHex: row.accent_hex !== null ? String(row.accent_hex) : undefined,
+      updatedAt: Number(row.updated_at),
+    };
+  }
+
+  const prefRow = prefRes.rows[0];
+  const preferences: DbUserPreferences = {
+    dashTheme: prefRow?.dash_theme === 'dark' ? 'dark' : 'light',
+    readerFont:
+      prefRow?.reader_font === 'merriweather' ||
+      prefRow?.reader_font === 'lora' ||
+      prefRow?.reader_font === 'georgia'
+        ? prefRow.reader_font
+        : 'literata',
+    fontScale:
+      prefRow?.font_scale === 'Standard' || prefRow?.font_scale === 'Large'
+        ? prefRow.font_scale
+        : 'Editorial',
+    audioSpeed:
+      prefRow?.audio_speed === '1.25x' || prefRow?.audio_speed === '1.5x'
+        ? prefRow.audio_speed
+        : '1.0x',
+    dailyPageGoal: Math.min(
+      120,
+      Math.max(5, Number(prefRow?.daily_page_goal ?? 25))
+    ),
+  };
+
+  return { savedBookIds, savedBooks, readingProgress, preferences };
+}
+
+export async function upsertSavedBook(
+  userId: string,
+  bookId: string,
+  bookSnapshot: Record<string, unknown>
+): Promise<void> {
+  await ensureDatabaseSchema();
+  const db = getDbClient();
+  await db.execute({
+    sql: `INSERT INTO user_library (user_id, book_id, book_json, saved_at)
+          VALUES (?, ?, ?, ?)
+          ON CONFLICT(user_id, book_id) DO UPDATE SET
+            book_json = excluded.book_json,
+            saved_at = excluded.saved_at`,
+    args: [userId, bookId, JSON.stringify(bookSnapshot), Date.now()],
+  });
+}
+
+export async function removeSavedBook(
+  userId: string,
+  bookId: string
+): Promise<void> {
+  await ensureDatabaseSchema();
+  const db = getDbClient();
+  await db.execute({
+    sql: `DELETE FROM user_library WHERE user_id = ? AND book_id = ?`,
+    args: [userId, bookId],
+  });
+}
+
+export async function upsertReadingProgress(
+  userId: string,
+  bookId: string,
+  state: {
+    pageIndex: number;
+    totalPages: number;
+    editionId: string;
+    chapterTitle?: string;
+    title?: string;
+    author?: string;
+    coverUrl?: string;
+    accentHex?: string;
+    updatedAt: number;
+  }
+): Promise<void> {
+  await ensureDatabaseSchema();
+  const db = getDbClient();
+  const totalPages = Math.max(1, Math.round(state.totalPages));
+  const pageIndex = Math.max(0, Math.min(totalPages - 1, Math.round(state.pageIndex)));
+  const progressPct = Math.min(
+    100,
+    Math.max(1, Math.round(((pageIndex + 1) / totalPages) * 100))
+  );
+  const status = progressPct >= 98 || pageIndex + 1 >= totalPages ? 'completed' : 'reading';
+
+  await db.execute({
+    sql: `INSERT INTO reading_progress (
+            user_id, book_id, page_index, total_pages, edition_id,
+            chapter_title, title, author, cover_url, accent_hex,
+            progress_pct, status, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(user_id, book_id) DO UPDATE SET
+            page_index = excluded.page_index,
+            total_pages = excluded.total_pages,
+            edition_id = excluded.edition_id,
+            chapter_title = excluded.chapter_title,
+            title = COALESCE(excluded.title, reading_progress.title),
+            author = COALESCE(excluded.author, reading_progress.author),
+            cover_url = COALESCE(excluded.cover_url, reading_progress.cover_url),
+            accent_hex = COALESCE(excluded.accent_hex, reading_progress.accent_hex),
+            progress_pct = excluded.progress_pct,
+            status = excluded.status,
+            updated_at = excluded.updated_at`,
+    args: [
+      userId,
+      bookId,
+      pageIndex,
+      totalPages,
+      state.editionId || 'default',
+      state.chapterTitle ?? null,
+      state.title ?? null,
+      state.author ?? null,
+      state.coverUrl ?? null,
+      state.accentHex ?? null,
+      progressPct,
+      status,
+      state.updatedAt || Date.now(),
+    ],
+  });
+}
+
+export async function deleteReadingProgressBook(
+  userId: string,
+  bookId: string
+): Promise<void> {
+  await ensureDatabaseSchema();
+  const db = getDbClient();
+  await db.execute({
+    sql: `DELETE FROM reading_progress WHERE user_id = ? AND book_id = ?`,
+    args: [userId, bookId],
+  });
+}
+
+export async function clearReadingProgressForUser(userId: string): Promise<void> {
+  await ensureDatabaseSchema();
+  const db = getDbClient();
+  await db.execute({
+    sql: `DELETE FROM reading_progress WHERE user_id = ?`,
+    args: [userId],
+  });
+}
+
+export async function upsertUserPreferences(
+  userId: string,
+  prefs: DbUserPreferences
+): Promise<void> {
+  await ensureDatabaseSchema();
+  const db = getDbClient();
+  await db.execute({
+    sql: `INSERT INTO user_preferences (
+            user_id, dash_theme, reader_font, font_scale, audio_speed, daily_page_goal, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(user_id) DO UPDATE SET
+            dash_theme = excluded.dash_theme,
+            reader_font = excluded.reader_font,
+            font_scale = excluded.font_scale,
+            audio_speed = excluded.audio_speed,
+            daily_page_goal = excluded.daily_page_goal,
+            updated_at = excluded.updated_at`,
+    args: [
+      userId,
+      prefs.dashTheme,
+      prefs.readerFont,
+      prefs.fontScale,
+      prefs.audioSpeed,
+      prefs.dailyPageGoal,
+      Date.now(),
+    ],
+  });
+}
+
+export async function saveSupportMessage(entry: {
+  id: string;
+  userId?: string | null;
+  fromEmail: string;
+  fromName: string;
+  subject: string;
+  message: string;
+}): Promise<void> {
+  await ensureDatabaseSchema();
+  const db = getDbClient();
+  await db.execute({
+    sql: `INSERT INTO support_messages (id, user_id, from_email, from_name, subject, message, created_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    args: [
+      entry.id,
+      entry.userId ?? null,
+      entry.fromEmail,
+      entry.fromName,
+      entry.subject,
+      entry.message,
+      Date.now(),
+    ],
+  });
+}
