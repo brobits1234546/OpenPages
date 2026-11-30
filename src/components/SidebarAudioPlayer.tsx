@@ -61,7 +61,7 @@ export function SidebarAudioPlayer({
 
   if (variant === 'mobile') {
     return (
-      <div className="lg:hidden fixed bottom-[calc(56px+env(safe-area-inset-bottom))] inset-x-0 z-30 border-t border-[#141414]/12 dark:border-white/10 bg-[#ECE7E2]/96 dark:bg-[#14161B]/96 backdrop-blur-md">
+      <div className="lg:hidden fixed bottom-[calc(56px+env(safe-area-inset-bottom))] inset-x-0 z-30 border-t border-[#141414]/12 dark:border-white/10 bg-[#ECE7E2]/98 dark:bg-[#14161B]/98 shadow-[0_-6px_18px_-8px_rgba(0,0,0,0.16)]">
         {mobileQueueOpen && queue.length > 0 && (
           <div className="border-b border-[#141414]/10 dark:border-white/10 px-4 py-3 space-y-3 max-h-[48vh] overflow-y-auto">
             {currentTrack && (

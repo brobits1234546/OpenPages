@@ -1755,16 +1755,16 @@ export function BookReaderPage({
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
-              transition={{ duration: 0.18 }}
+              transition={{ duration: 0.16 }}
               onClick={() => setTocOpen(false)}
-              className="fixed inset-0 z-40 bg-black/25 backdrop-blur-[1px]"
+              className="fixed inset-0 z-40 bg-black/35 md:bg-black/25 md:backdrop-blur-[1px]"
             />
             <motion.aside
               initial={{ x: '100%' }}
               animate={{ x: 0 }}
               exit={{ x: '100%' }}
-              transition={{ duration: 0.25, ease: GPU_EASE }}
-              className={`fixed top-0 right-0 bottom-0 z-50 w-full max-w-[380px] border-l flex flex-col shadow-2xl transform-gpu ${styles.panel}`}
+              transition={{ duration: 0.2, ease: GPU_EASE }}
+              className={`fixed top-0 right-0 bottom-0 z-50 w-full max-w-[380px] border-l flex flex-col shadow-2xl transform-gpu will-change-transform ${styles.panel}`}
             >
               <div
                 className={`px-4 h-[60px] border-b flex items-center justify-between gap-2 ${styles.border}`}

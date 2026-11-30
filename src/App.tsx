@@ -299,16 +299,16 @@ export default function App() {
   return (
     <MotionConfig reducedMotion="user">
       <div className="relative min-h-screen bg-[#DFD9D3] text-[#141414] overflow-x-clip flex flex-col">
-        {/* Subtle Editorial Matte Paper Grain Atmosphere */}
+        {/* Subtle Editorial Matte Paper Grain Atmosphere (Desktop only for 60fps mobile scroll) */}
         <div
           aria-hidden="true"
-          className="pointer-events-none fixed inset-0 z-0 paper-grain opacity-55 mix-blend-multiply"
+          className="hidden md:block pointer-events-none fixed inset-0 z-0 paper-grain opacity-55 mix-blend-multiply"
         />
 
         {/* Delicate Soft Ambient Studio Lighting Vignette */}
         <div
           aria-hidden="true"
-          className="pointer-events-none fixed inset-0 z-0"
+          className="hidden md:block pointer-events-none fixed inset-0 z-0"
           style={{
             background:
               'radial-gradient(ellipse 85% 65% at 62% 24%, rgba(255, 253, 249, 0.34) 0%, rgba(223, 217, 211, 0) 70%)',
@@ -321,7 +321,7 @@ export default function App() {
               key={`reader-${readingBook.id}`}
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
-              transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+              transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
               className="flex-1 flex flex-col min-h-0"
             >
               <BookReaderPage
@@ -334,9 +334,9 @@ export default function App() {
           ) : signedInUser ? (
             <motion.div
               key="authenticated-dashboard"
-              initial={{ opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
               className="flex-1 transform-gpu"
             >
               <DashboardPage

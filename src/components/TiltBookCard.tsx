@@ -1,4 +1,4 @@
-import { type MouseEvent, type ReactNode, useRef } from 'react';
+import { type MouseEvent, type ReactNode, useEffect, useRef, useState } from 'react';
 import { motion, useMotionTemplate, useMotionValue, useSpring } from 'motion/react';
 
 interface TiltBookCardProps {
@@ -10,6 +10,68 @@ interface TiltBookCardProps {
 }
 
 export function TiltBookCard({
+  children,
+  className = '',
+  ariaLabel,
+  tiltIntensity = 9,
+  onClick,
+}: TiltBookCardProps) {
+  const [supportsHoverTilt, setSupportsHoverTilt] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia('(hover: hover) and (pointer: fine)');
+    setSupportsHoverTilt(mq.matches);
+    const onChange = (e: MediaQueryListEvent) => setSupportsHoverTilt(e.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+
+  if (!supportsHoverTilt) {
+    return (
+      <div className={className}>
+        <motion.div
+          role="button"
+          tabIndex={0}
+          aria-label={ariaLabel}
+          onClick={onClick}
+          onKeyDown={(e) => {
+            if (onClick && (e.key === 'Enter' || e.key === ' ')) {
+              e.preventDefault();
+              onClick();
+            }
+          }}
+          whileTap={{ scale: 0.975 }}
+          transition={{ duration: 0.14, ease: [0.22, 1, 0.36, 1] }}
+          className="group relative w-full h-full cursor-pointer transform-gpu shadow-[0_10px_22px_-8px_rgba(20,18,16,0.28)] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#141414]"
+        >
+          {children}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 book-spine-sheen"
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 ring-1 ring-inset ring-black/8"
+          />
+        </motion.div>
+      </div>
+    );
+  }
+
+  return (
+    <DesktopTiltBookCard
+      className={className}
+      ariaLabel={ariaLabel}
+      tiltIntensity={tiltIntensity}
+      onClick={onClick}
+    >
+      {children}
+    </DesktopTiltBookCard>
+  );
+}
+
+function DesktopTiltBookCard({
   children,
   className = '',
   ariaLabel,

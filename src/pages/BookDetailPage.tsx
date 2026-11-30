@@ -155,10 +155,10 @@ export function BookDetailPage({
   return (
     <motion.div
       key={`book-detail-${book.id}`}
-      initial={{ opacity: 0, y: 10 }}
-      animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0, y: -8 }}
-      transition={{ duration: 0.26, ease: GPU_EASE }}
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      transition={{ duration: 0.18, ease: GPU_EASE }}
       className="space-y-8 sm:space-y-10 transform-gpu"
     >
       {/* Top Action Navigation Bar */}
@@ -211,21 +211,20 @@ export function BookDetailPage({
           aria-hidden="true"
           className="pointer-events-none absolute inset-0 overflow-hidden"
         >
-          {activeCoverUrl ? (
+          {activeCoverUrl && (
             <img
               src={activeCoverUrl}
               alt=""
-              className="w-full h-full object-cover scale-125 blur-3xl opacity-15 dark:opacity-20 saturate-125"
-            />
-          ) : (
-            <div
-              style={{
-                background: `radial-gradient(ellipse 60% 70% at 22% 40%, ${details.book.accentHex} 0%, transparent 70%)`,
-              }}
-              className="w-full h-full opacity-20"
+              className="hidden sm:block w-full h-full object-cover scale-125 blur-3xl opacity-15 dark:opacity-20 saturate-125"
             />
           )}
-          <div className="absolute inset-0 bg-gradient-to-t from-transparent via-transparent to-transparent dark:from-[#15171D]/90 dark:via-[#15171D]/45" />
+          <div
+            style={{
+              background: `radial-gradient(ellipse 60% 70% at 22% 40%, ${details.book.accentHex} 0%, transparent 70%)`,
+            }}
+            className={`${activeCoverUrl ? 'sm:hidden ' : ''}w-full h-full opacity-15`}
+          />
+          <div className="hidden dark:block absolute inset-0 bg-gradient-to-t from-[#15171D]/90 via-[#15171D]/45 to-transparent" />
         </div>
 
         <div className="relative z-10 p-6 sm:p-9 lg:p-12 grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-start">

@@ -312,21 +312,65 @@ export async function fetchDashboardShelfBooks(
   return CATALOG_BOOKS.slice(0, limit);
 }
 
+const LETTER_TITLE_KEYWORDS: Record<string, string> = {
+  A: 'atomic OR alice OR alchemy OR atlas OR animal OR adventures OR architecture OR astronomy',
+  B: 'brave OR becoming OR beloved OR brothers OR brief OR blood OR black OR babel OR blink',
+  C: 'crime OR catching OR chaos OR cosmos OR catcher OR clockwork OR circe OR chronicle OR confidence',
+  D: 'dune OR dracula OR deep OR design OR dark OR david OR dorian OR diary OR dawn',
+  E: 'educated OR emma OR enders OR endurance OR eclipse OR euripides OR elements',
+  F: 'foundation OR frankenstein OR fahrenheit OR future OR freedom OR fire OR flow OR fellowship',
+  G: 'gatsby OR grit OR gulliver OR gideon OR grapes OR gilead OR galileo',
+  H: 'hobbit OR hooked OR hamlet OR hitchhiker OR hyperion OR huckleberry OR hiroshima',
+  I: 'ikigai OR iliad OR invisible OR innovators OR island OR infinite OR inferno OR intelligence',
+  J: 'jane OR journey OR jungle OR justice OR joy OR jazz OR jurassic OR journal',
+  K: 'kafka OR kingdom OR kite OR klara OR knowledge OR keys OR knight OR karma',
+  L: 'lean OR little OR letters OR lord OR life OR light OR leadership OR lolita',
+  M: 'meditations OR mindset OR mastery OR metamorphosis OR middlemarch OR macbeth OR moby OR mistborn',
+  N: 'neuromancer OR narnia OR norwegian OR nineteen OR nightfall OR nietzsche OR neurosis',
+  O: 'odyssey OR outliers OR orwell OR othello OR olympus OR origami OR ovid',
+  P: 'principles OR psychology OR pride OR philosophy OR power OR persuasion OR planet OR physics',
+  Q: 'quiet OR quantum OR quixote OR quest OR queen OR questions OR quick',
+  R: 'republic OR range OR road OR revolution OR reason OR red OR robinson OR remains',
+  S: 'sapiens OR stoic OR siddhartha OR silence OR subtle OR secret OR shadow OR start OR science',
+  T: 'thinking OR time OR theory OR tale OR tomorrow OR tao OR treasure OR threshold',
+  U: 'ulysses OR unbroken OR universe OR utopia OR understanding OR ultra OR unknown OR unity',
+  V: 'values OR voyage OR vision OR victory OR velvet OR voice OR virtue OR valley',
+  W: 'wuthering OR walden OR wealth OR wisdom OR watchmen OR wasteland OR waves',
+  X: 'xenogenesis OR xenophon OR xenon OR xavier OR xenos OR xray',
+  Y: 'yellow OR yesterday OR youth OR yoga OR year OR young',
+  Z: 'zero OR zen OR zodiac OR zarathustra OR zone OR zoo OR zorba',
+};
+
+export function titleStartsWithLetter(title: string, letter: string): boolean {
+  const cleanLetter = letter.trim().toUpperCase();
+  if (!cleanLetter || cleanLetter === 'ALL') return true;
+  const normalized = title
+    .trim()
+    .replace(/^[^A-Za-z0-9]+/, '')
+    .toUpperCase();
+  return normalized.startsWith(cleanLetter);
+}
+
 /** Live Open Library book search for both Landing Page and Dashboard */
 export async function searchBooksApi(
   query: string,
   limit = 10,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  sort?: 'relevance' | 'rating' | 'new' | 'editions'
 ): Promise<CatalogBook[]> {
   const cleanQuery = query.trim();
   if (!cleanQuery) return [];
 
   try {
+    const queryParams: Record<string, string> = {
+      q: cleanQuery,
+      limit: String(limit + 8),
+    };
+    if (sort === 'rating' || sort === 'new' || sort === 'editions') {
+      queryParams.sort = sort;
+    }
     const books = await queryOpenLibrary(
-      {
-        q: cleanQuery,
-        limit: String(limit + 6),
-      },
+      queryParams,
       'Business',
       signal
     );
@@ -480,8 +524,12 @@ export async function searchBooksPaginated(
             ? ' subject:(productivity OR self-help)'
             : ' subject:(classic OR philosophy OR history)';
 
-  const fullQuery = letter && /^[A-Z]$/.test(letter)
-    ? `title:${letter}* language:eng${categoryClause}`
+  const hasStrictLetter = Boolean(letter && /^[A-Z]$/.test(letter));
+  const letterKeywords =
+    hasStrictLetter && letter ? LETTER_TITLE_KEYWORDS[letter] ?? letter : '';
+
+  const fullQuery = hasStrictLetter
+    ? `title:(${letterKeywords}) language:eng${categoryClause}`
     : cleanQuery
       ? `${cleanQuery}${categoryClause}`
       : CATEGORY_SUBJECT_MAP[category];
@@ -504,6 +552,103 @@ export async function searchBooksPaginated(
     category === 'All' ? 'Business' : category;
 
   try {
+    if (hasStrictLetter && letter) {
+      const seen = new Set<string>();
+      const collected: CatalogBook[] = [];
+      let totalFound = 0;
+      let rawBatchCount = 0;
+
+      const batchParams: Record<string, string> = {
+        fields:
+          'key,title,author_name,first_publish_year,cover_i,number_of_pages_median,subject,ratings_average,first_sentence,edition_count,ia',
+        q: fullQuery,
+        page: String(page),
+        limit: '100',
+      };
+      if (sort === 'rating') {
+        batchParams.sort = 'rating';
+      } else if (sort === 'new') {
+        batchParams.sort = 'new';
+      }
+
+      const qs = new URLSearchParams(batchParams);
+      const url = `${OPEN_LIBRARY_BASE}/search.json?${qs.toString()}`;
+      const res = await fetch(url, { signal });
+      if (!res.ok) {
+        throw new Error(`Open Library API returned ${res.status}`);
+      }
+
+      const data = (await res.json()) as OpenLibrarySearchResponse;
+      totalFound = Math.max(totalFound, data.numFound ?? 0);
+      const docs = data.docs ?? [];
+      rawBatchCount = docs.length;
+
+      for (const [idx, doc] of docs.entries()) {
+        const mapped = mapDocToCatalogBook(
+          doc,
+          idx + (page - 1) * 100,
+          fallbackCategory
+        );
+        if (!mapped) continue;
+        if (!titleStartsWithLetter(mapped.title, letter)) continue;
+        const dedupeKey = `${mapped.title.toLowerCase()}::${mapped.author.toLowerCase()}`;
+        if (seen.has(dedupeKey)) continue;
+        seen.add(dedupeKey);
+        collected.push(mapped);
+        if (collected.length >= limit) break;
+      }
+
+      // Secondary exact-letter title lookup if first pass returned few items on page 1
+      if (page === 1 && collected.length < Math.min(8, limit)) {
+        const fallbackQs = new URLSearchParams({
+          fields:
+            'key,title,author_name,first_publish_year,cover_i,number_of_pages_median,subject,ratings_average,first_sentence,edition_count,ia',
+          title: letter,
+          language: 'eng',
+          limit: '80',
+        });
+        try {
+          const fallbackRes = await fetch(
+            `${OPEN_LIBRARY_BASE}/search.json?${fallbackQs.toString()}`,
+            { signal }
+          );
+          if (fallbackRes.ok) {
+            const fallbackData =
+              (await fallbackRes.json()) as OpenLibrarySearchResponse;
+            for (const [idx, doc] of (fallbackData.docs ?? []).entries()) {
+              const mapped = mapDocToCatalogBook(doc, idx, fallbackCategory);
+              if (!mapped) continue;
+              if (!titleStartsWithLetter(mapped.title, letter)) continue;
+              const dedupeKey = `${mapped.title.toLowerCase()}::${mapped.author.toLowerCase()}`;
+              if (seen.has(dedupeKey)) continue;
+              seen.add(dedupeKey);
+              collected.push(mapped);
+              if (collected.length >= limit) break;
+            }
+          }
+        } catch {
+          // Ignore secondary lookup failure
+        }
+      }
+
+      if (page === 1 && collected.length < limit) {
+        for (const localBook of CATALOG_BOOKS) {
+          if (!titleStartsWithLetter(localBook.title, letter)) continue;
+          const dedupeKey = `${localBook.title.toLowerCase()}::${localBook.author.toLowerCase()}`;
+          if (seen.has(dedupeKey)) continue;
+          seen.add(dedupeKey);
+          collected.push(localBook);
+          if (collected.length >= limit) break;
+        }
+      }
+
+      return {
+        books: collected.slice(0, limit),
+        totalFound: Math.max(collected.length, totalFound),
+        hasMore: rawBatchCount === 100 && collected.length > 0 && page < 5,
+      };
+    }
+
     const qs = new URLSearchParams(params);
     const url = `${OPEN_LIBRARY_BASE}/search.json?${qs.toString()}`;
     const res = await fetch(url, { signal });
@@ -540,12 +685,14 @@ export async function searchBooksPaginated(
     const lower = cleanQuery.toLowerCase();
     const filtered = CATALOG_BOOKS.filter((b) => {
       const matchesCategory = category === 'All' || b.category === category;
+      const matchesLetter =
+        !hasStrictLetter || !letter || titleStartsWithLetter(b.title, letter);
       const matchesText =
         !lower ||
         b.title.toLowerCase().includes(lower) ||
         b.author.toLowerCase().includes(lower) ||
         b.category.toLowerCase().includes(lower);
-      return matchesCategory && matchesText;
+      return matchesCategory && matchesLetter && matchesText;
     });
     return {
       books: page === 1 ? filtered.slice(0, limit) : [],

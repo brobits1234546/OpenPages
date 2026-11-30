@@ -37,6 +37,7 @@ import {
   fetchRecommendedFeedPage,
   searchBooksApi,
   searchBooksPaginated,
+  titleStartsWithLetter,
 } from '../services/booksApi';
 import {
   clearAllReadingStates,
@@ -161,56 +162,122 @@ const CATEGORY_SHOWCASE: {
   bookCategory?: BookCategory;
 }[] = [
   {
-    id: 'Business',
-    label: 'Business & Strategy',
-    subtitle: 'Leadership, decision-making, and enduring companies',
-    query: 'Business',
-    bookCategory: 'Business',
+    id: 'Fiction',
+    label: 'Fiction',
+    subtitle: 'Novels, contemporary stories, and literary fiction',
+    query: 'subject:(fiction OR novels OR literature) language:eng',
   },
   {
-    id: 'Psychology',
-    label: 'Psychology & Mind',
-    subtitle: 'Behavioral economics, cognition, and human behavior',
-    query: 'Psychology',
-    bookCategory: 'Psychology',
+    id: 'Non-Fiction',
+    label: 'Non-Fiction',
+    subtitle: 'Essays, journalism, culture, and true narratives',
+    query: 'subject:(nonfiction OR essays OR journalism) language:eng',
   },
   {
-    id: 'Productivity',
-    label: 'Productivity & Habits',
-    subtitle: 'Deep work, focus systems, and creative craft',
-    query: 'Productivity',
-    bookCategory: 'Productivity',
+    id: 'Science Fiction',
+    label: 'Science Fiction',
+    subtitle: 'Space exploration, futures, and speculative worlds',
+    query: 'subject:("science fiction" OR sci-fi OR dystopian) language:eng',
   },
   {
-    id: 'Classics',
-    label: 'Classics & Philosophy',
-    subtitle: 'Timeless essays, Stoic thought, and world literature',
-    query: 'Classics',
-    bookCategory: 'Classics',
+    id: 'Fantasy',
+    label: 'Fantasy',
+    subtitle: 'Mythic realms, magic systems, and epic quests',
+    query: 'subject:(fantasy OR magic OR mythology) language:eng',
   },
   {
-    id: 'Design',
-    label: 'Design & Architecture',
-    subtitle: 'Visual thinking, typography, and industrial craft',
-    query: 'subject:(design OR architecture OR typography) language:eng',
+    id: 'Mystery & Thriller',
+    label: 'Mystery & Thriller',
+    subtitle: 'Detective fiction, suspense, and crime investigations',
+    query: 'subject:(mystery OR thriller OR detective OR suspense) language:eng',
   },
   {
-    id: 'Science',
-    label: 'Science & Discovery',
-    subtitle: 'Physics, biology, systems, and the natural world',
-    query: 'subject:(science OR physics OR astronomy) language:eng',
+    id: 'Romance',
+    label: 'Romance',
+    subtitle: 'Love stories, relationships, and emotional drama',
+    query: 'subject:(romance OR "love stories") language:eng',
+  },
+  {
+    id: 'Horror',
+    label: 'Horror',
+    subtitle: 'Gothic tales, supernatural dread, and dark fiction',
+    query: 'subject:(horror OR gothic OR supernatural) language:eng',
+  },
+  {
+    id: 'Adventure',
+    label: 'Adventure',
+    subtitle: 'Expeditions, survival, voyages, and action tales',
+    query: 'subject:(adventure OR exploration OR voyages) language:eng',
   },
   {
     id: 'History',
-    label: 'History & Civilization',
-    subtitle: 'Turning points, empires, and cultural movements',
-    query: 'subject:(world history OR biography) language:eng',
+    label: 'History',
+    subtitle: 'World civilizations, turning points, and archival eras',
+    query: 'subject:(history OR civilization OR historical) language:eng',
   },
   {
-    id: 'Literature',
-    label: 'Fiction & Essays',
-    subtitle: 'Novels, short stories, and collected letters',
-    query: 'subject:(classic fiction OR essays) language:eng',
+    id: 'Biography & Autobiography',
+    label: 'Biography & Autobiography',
+    subtitle: 'Memoirs, diaries, and portraits of notable lives',
+    query: 'subject:(biography OR autobiography OR memoir) language:eng',
+  },
+  {
+    id: 'Science & Technology',
+    label: 'Science & Technology',
+    subtitle: 'Physics, computing, engineering, and discovery',
+    query: 'subject:(science OR technology OR physics OR computing) language:eng',
+  },
+  {
+    id: 'Education & Textbooks',
+    label: 'Education & Textbooks',
+    subtitle: 'Academic guides, study manuals, and reference texts',
+    query: 'subject:(education OR textbook OR mathematics OR study) language:eng',
+  },
+  {
+    id: 'Business & Economics',
+    label: 'Business & Economics',
+    subtitle: 'Strategy, markets, leadership, and finance',
+    query: 'subject:(business OR economics OR leadership OR finance) language:eng',
+    bookCategory: 'Business',
+  },
+  {
+    id: 'Philosophy',
+    label: 'Philosophy',
+    subtitle: 'Ethics, Stoicism, logic, and classical thought',
+    query: 'subject:(philosophy OR ethics OR stoicism) language:eng',
+    bookCategory: 'Classics',
+  },
+  {
+    id: 'Psychology',
+    label: 'Psychology',
+    subtitle: 'Human behavior, cognition, and decision science',
+    query: 'subject:(psychology OR "behavioral economics" OR cognition) language:eng',
+    bookCategory: 'Psychology',
+  },
+  {
+    id: 'Religion & Spirituality',
+    label: 'Religion & Spirituality',
+    subtitle: 'Sacred texts, theology, and contemplative traditions',
+    query: 'subject:(religion OR spirituality OR theology OR mindfulness) language:eng',
+  },
+  {
+    id: 'Poetry',
+    label: 'Poetry',
+    subtitle: 'Verse collections, classic sonnets, and modern poets',
+    query: 'subject:(poetry OR poems OR verse) language:eng',
+  },
+  {
+    id: 'Comics & Graphic Novels',
+    label: 'Comics & Graphic Novels',
+    subtitle: 'Illustrated storytelling, graphic memoirs, and comics',
+    query: 'subject:("graphic novels" OR comics OR manga) language:eng',
+  },
+  {
+    id: 'Self-Improvement',
+    label: 'Self-Improvement',
+    subtitle: 'Habits, deep focus, creativity, and personal growth',
+    query: 'subject:("self-help" OR "personal growth" OR productivity OR habits) language:eng',
+    bookCategory: 'Productivity',
   },
 ];
 
@@ -318,6 +385,55 @@ export function DashboardPage({
   );
   const [activeSection, setActiveSection] = useState<SidebarSection>('home');
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [showWelcomeAlert, setShowWelcomeAlert] = useState(true);
+  const [isMobileViewport, setIsMobileViewport] = useState(() =>
+    typeof window !== 'undefined' && window.matchMedia
+      ? window.matchMedia('(max-width: 767px)').matches
+      : false
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia('(max-width: 767px)');
+    setIsMobileViewport(mq.matches);
+    const onChange = (e: MediaQueryListEvent) => setIsMobileViewport(e.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+
+  // Auto-dismiss the welcome alert cleanly after a brief greeting
+  useEffect(() => {
+    if (!showWelcomeAlert) return;
+    const timer = window.setTimeout(() => {
+      setShowWelcomeAlert(false);
+    }, 3600);
+    return () => window.clearTimeout(timer);
+  }, [showWelcomeAlert]);
+
+  // Lock body scroll & support Escape dismiss when mobile side modal is open
+  useEffect(() => {
+    if (!mobileNavOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setMobileNavOpen(false);
+      }
+    };
+    const mqDesktop = window.matchMedia('(min-width: 1024px)');
+    const onDesktopResize = (e: MediaQueryListEvent) => {
+      if (e.matches) setMobileNavOpen(false);
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    mqDesktop.addEventListener('change', onDesktopResize);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+      mqDesktop.removeEventListener('change', onDesktopResize);
+    };
+  }, [mobileNavOpen]);
 
   const selectDashboardTheme = (nextTheme: DashboardTheme) => {
     setDashTheme(nextTheme);
@@ -370,10 +486,8 @@ export function DashboardPage({
   const [allBooksLoading, setAllBooksLoading] = useState(false);
 
   // Categories Section state
-  const [selectedCategoryId, setSelectedCategoryId] = useState<string>('Business');
-  const [categoryBooks, setCategoryBooks] = useState<CatalogBook[]>(() =>
-    CATALOG_BOOKS.filter((b) => b.category === 'Business')
-  );
+  const [selectedCategoryId, setSelectedCategoryId] = useState<string>('Fiction');
+  const [categoryBooks, setCategoryBooks] = useState<CatalogBook[]>(CATALOG_BOOKS);
   const [categoryLoading, setCategoryLoading] = useState(false);
 
   // Trending Section state
@@ -668,6 +782,7 @@ export function DashboardPage({
     const controller = new AbortController();
     setAllBooksLoading(true);
     setAllBooksPage(1);
+    setAllBooksList([]);
 
     searchBooksPaginated(
       '',
@@ -680,7 +795,13 @@ export function DashboardPage({
       controller.signal
     ).then((res) => {
       if (controller.signal.aborted) return;
-      setAllBooksList(res.books.length > 0 ? res.books : CATALOG_BOOKS);
+      const fallback =
+        allBooksLetter === 'All'
+          ? CATALOG_BOOKS
+          : CATALOG_BOOKS.filter((b) =>
+              titleStartsWithLetter(b.title, allBooksLetter)
+            );
+      setAllBooksList(res.books.length > 0 ? res.books : fallback);
       setAllBooksHasMore(res.hasMore);
       setAllBooksLoading(false);
       if (res.books.length > 0) onRegisterBooks(res.books);
@@ -692,12 +813,9 @@ export function DashboardPage({
   const sortedAllBooks = useMemo(() => {
     const base =
       allBooksLetter !== 'All'
-        ? (() => {
-            const startsWithMatches = allBooksList.filter((b) =>
-              b.title.trim().toUpperCase().startsWith(allBooksLetter)
-            );
-            return startsWithMatches.length >= 4 ? startsWithMatches : allBooksList;
-          })()
+        ? allBooksList.filter((b) =>
+            titleStartsWithLetter(b.title, allBooksLetter)
+          )
         : allBooksList;
 
     return [...base].sort((a, b) => {
@@ -738,10 +856,14 @@ export function DashboardPage({
       CATEGORY_SHOWCASE[0];
     const controller = new AbortController();
     setCategoryLoading(true);
+    setCategoryBooks([]);
 
-    const fetchPromise = catInfo.bookCategory
-      ? fetchRecommendedBooks(catInfo.bookCategory, 16, controller.signal)
-      : searchBooksApi(catInfo.query, 16, controller.signal);
+    const fetchPromise = searchBooksApi(
+      catInfo.query,
+      16,
+      controller.signal,
+      'rating'
+    );
 
     fetchPromise.then((books) => {
       if (controller.signal.aborted) return;
@@ -867,19 +989,8 @@ export function DashboardPage({
     rankBadge?: number
   ) => {
     const isSaved = savedIds.includes(book.id);
-    return (
-      <motion.article
-        key={key}
-        initial={{ opacity: 0, y: 12 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{
-          duration: 0.22,
-          delay: Math.min((index % 8) * 0.018, 0.12),
-          ease: GPU_EASE,
-        }}
-        onMouseEnter={() => warmBookForReader(book)}
-        className="group flex flex-col transform-gpu will-change-[transform,opacity]"
-      >
+    const cardContent = (
+      <>
         <div className="relative">
           <TiltBookCard
             ariaLabel={`Inspect ${book.title} by ${book.author}`}
@@ -988,6 +1099,31 @@ export function DashboardPage({
             </div>
           </div>
         </div>
+      </>
+    );
+
+    if (isMobileViewport) {
+      return (
+        <article key={key} className="group flex flex-col">
+          {cardContent}
+        </article>
+      );
+    }
+
+    return (
+      <motion.article
+        key={key}
+        initial={{ opacity: 0, y: 10 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{
+          duration: 0.2,
+          delay: Math.min((index % 8) * 0.015, 0.1),
+          ease: GPU_EASE,
+        }}
+        onMouseEnter={() => warmBookForReader(book)}
+        className="group flex flex-col transform-gpu will-change-[transform,opacity]"
+      >
+        {cardContent}
       </motion.article>
     );
   };
@@ -995,20 +1131,8 @@ export function DashboardPage({
   // Compact Mini Boxed Card for All Books A-Z Index
   const renderMiniBoxCard = (book: CatalogBook, key: string, index: number) => {
     const isSaved = savedIds.includes(book.id);
-    return (
-      <motion.article
-        key={key}
-        initial={{ opacity: 0, y: 8 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{
-          duration: 0.18,
-          delay: Math.min((index % 12) * 0.012, 0.1),
-          ease: GPU_EASE,
-        }}
-        onMouseEnter={() => warmBookForReader(book)}
-        onClick={() => handleOpenBookDetail(book)}
-        className="group relative rounded-xl border border-[#141414]/12 dark:border-white/10 bg-[#ECE7E2]/80 dark:bg-[#15171D] hover:border-[#141414]/45 dark:hover:border-[#00A9B5]/65 p-2.5 flex flex-col cursor-pointer transition-colors transform-gpu"
-      >
+    const boxInner = (
+      <>
         <div className="relative w-full aspect-[0.68] rounded-md overflow-hidden shadow-sm">
           <BookCoverArt
             id={book.id}
@@ -1055,6 +1179,36 @@ export function DashboardPage({
             <span>{book.year}</span>
           </div>
         </div>
+      </>
+    );
+
+    if (isMobileViewport) {
+      return (
+        <article
+          key={key}
+          onClick={() => handleOpenBookDetail(book)}
+          className="group relative rounded-xl border border-[#141414]/12 dark:border-white/10 bg-[#ECE7E2]/80 dark:bg-[#15171D] active:scale-[0.985] p-2.5 flex flex-col cursor-pointer transition-transform"
+        >
+          {boxInner}
+        </article>
+      );
+    }
+
+    return (
+      <motion.article
+        key={key}
+        initial={{ opacity: 0, y: 8 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{
+          duration: 0.18,
+          delay: Math.min((index % 12) * 0.012, 0.1),
+          ease: GPU_EASE,
+        }}
+        onMouseEnter={() => warmBookForReader(book)}
+        onClick={() => handleOpenBookDetail(book)}
+        className="group relative rounded-xl border border-[#141414]/12 dark:border-white/10 bg-[#ECE7E2]/80 dark:bg-[#15171D] hover:border-[#141414]/45 dark:hover:border-[#00A9B5]/65 p-2.5 flex flex-col cursor-pointer transition-colors transform-gpu"
+      >
+        {boxInner}
       </motion.article>
     );
   };
@@ -1067,21 +1221,17 @@ export function DashboardPage({
     >
       <div className="min-h-screen bg-[#DFD9D3] dark:bg-[#0D0E11] text-[#141414] dark:text-[#F3F4F6] transition-colors duration-200">
         {/* Clean Minimalist Navbar (No Search Bar in Navbar) */}
-        <motion.header
-          initial={{ opacity: 0, y: -6 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.28, ease: GPU_EASE }}
-          className="sticky top-0 z-30 bg-[#DFD9D3]/92 dark:bg-[#0D0E11]/92 backdrop-blur-md border-b border-[#141414]/10 dark:border-white/8 pt-[env(safe-area-inset-top)] transform-gpu"
-        >
+        <header className="sticky top-0 z-30 bg-[#DFD9D3]/98 lg:bg-[#DFD9D3]/92 dark:bg-[#0D0E11]/98 lg:dark:bg-[#0D0E11]/92 lg:backdrop-blur-md border-b border-[#141414]/10 dark:border-white/8 pt-[env(safe-area-inset-top)]">
           <div className="w-full px-4 sm:px-7 lg:px-10 h-[56px] lg:h-[62px] flex items-center justify-between gap-4">
             <div className="flex items-center gap-3 shrink-0">
               <button
                 type="button"
-                onClick={() => setMobileNavOpen((prev) => !prev)}
-                aria-label="Toggle navigation menu"
-                className="lg:hidden w-9 h-9 rounded-lg border border-[#141414]/18 dark:border-white/15 bg-[#ECE7E2]/70 dark:bg-[#17191F] text-[#141414] dark:text-[#F3F4F6] inline-flex items-center justify-center cursor-pointer"
+                onClick={() => setMobileNavOpen(true)}
+                aria-label="Open navigation sidebar"
+                aria-expanded={mobileNavOpen}
+                className="lg:hidden min-w-[44px] min-h-[44px] -ml-1.5 rounded-xl border border-[#141414]/15 dark:border-white/15 bg-[#ECE7E2]/80 dark:bg-[#17191F] text-[#141414] dark:text-[#F3F4F6] inline-flex items-center justify-center active:scale-95 transition-transform cursor-pointer"
               >
-                {mobileNavOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
+                <Menu className="w-5 h-5" />
               </button>
 
               <button
@@ -1094,71 +1244,114 @@ export function DashboardPage({
               </button>
             </div>
           </div>
-        </motion.header>
+        </header>
 
-        {/* Mobile Collapsible Drawer containing ALL 8 Sidebar Sections */}
+        {/* Mobile Left-Side Modal Sidebar Drawer */}
         <AnimatePresence>
           {mobileNavOpen && (
-            <motion.div
-              initial={{ opacity: 0, y: -6 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -6 }}
-              transition={{ duration: 0.2, ease: GPU_EASE }}
-              className="lg:hidden border-b border-[#141414]/12 dark:border-white/10 bg-[#ECE7E2] dark:bg-[#14161B] transform-gpu"
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label="Library navigation menu"
+              className="lg:hidden fixed inset-0 z-50 flex"
             >
-              <div className="px-4 py-3.5 space-y-1.5">
-                {SIDEBAR_ITEMS.map((item) => {
-                  const Icon = item.icon;
-                  const active = activeSection === item.id;
-                  const badgeCount =
-                    item.id === 'my-library'
-                      ? savedIds.length
-                      : item.id === 'history'
-                      ? readingHistoryItems.length
-                      : 0;
-                  return (
+              {/* Scrim Backdrop */}
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.16, ease: 'easeOut' }}
+                onClick={() => setMobileNavOpen(false)}
+                className="fixed inset-0 bg-black/45 dark:bg-black/65"
+              />
+
+              {/* Slide-In Left Sidebar Modal */}
+              <motion.aside
+                initial={{ x: '-100%' }}
+                animate={{ x: 0 }}
+                exit={{ x: '-100%' }}
+                transition={{ duration: 0.2, ease: GPU_EASE }}
+                className="relative z-10 h-full w-[290px] max-w-[85vw] bg-[#DFD9D3] dark:bg-[#0D0E11] border-r border-[#141414]/12 dark:border-white/10 shadow-2xl flex flex-col justify-between overflow-y-auto pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] transform-gpu will-change-transform"
+              >
+                <div>
+                  <div className="px-4 py-3.5 border-b border-[#141414]/10 dark:border-white/10 flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="font-display font-black text-[21px] tracking-[-0.045em] text-[#141414] dark:text-[#F5F5F4] leading-none">
+                        OpenPages.
+                      </div>
+                      <div className="mt-1 text-[12px] text-[#55514C] dark:text-[#9CA3AF] truncate">
+                        {user.name}
+                      </div>
+                    </div>
+
                     <button
-                      key={item.id}
                       type="button"
-                      onClick={() => {
-                        selectSection(item.id);
-                        setMobileNavOpen(false);
-                      }}
-                      className={`w-full h-11 px-3.5 rounded-xl text-[14px] font-semibold flex items-center gap-3 transition-colors cursor-pointer ${
-                        active
-                          ? 'bg-[#141414] text-[#F5F2EE] dark:bg-[#F3F4F6] dark:text-[#111318]'
-                          : 'text-[#2D2B28] dark:text-[#D1D5DB] hover:bg-[#141414]/6 dark:hover:bg-white/6'
-                      }`}
+                      onClick={() => setMobileNavOpen(false)}
+                      aria-label="Close navigation sidebar"
+                      className="min-w-[44px] min-h-[44px] -mr-1.5 rounded-xl border border-[#141414]/15 dark:border-white/15 bg-[#ECE7E2]/70 dark:bg-[#17191F] text-[#141414] dark:text-[#F3F4F6] inline-flex items-center justify-center active:scale-95 transition-transform cursor-pointer shrink-0"
                     >
-                      <Icon className="w-4 h-4 shrink-0" />
-                      <span>{item.label}</span>
-                      {badgeCount > 0 && (
-                        <span
-                          className={`ml-auto text-[12px] tabular-nums ${
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+
+                  <nav className="p-3 space-y-1">
+                    {SIDEBAR_ITEMS.map((item) => {
+                      const Icon = item.icon;
+                      const active = activeSection === item.id;
+                      const badgeCount =
+                        item.id === 'my-library'
+                          ? savedIds.length
+                          : item.id === 'history'
+                          ? readingHistoryItems.length
+                          : 0;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => {
+                            selectSection(item.id);
+                            setMobileNavOpen(false);
+                          }}
+                          className={`w-full min-h-[44px] px-3.5 rounded-xl text-[14px] font-semibold flex items-center gap-3 transition-colors cursor-pointer ${
                             active
-                              ? 'text-[#F7E300] dark:text-[#00A9B5]'
-                              : 'text-[#5A5651] dark:text-[#9CA3AF]'
+                              ? 'bg-[#141414] text-[#F5F2EE] dark:bg-[#F3F4F6] dark:text-[#111318]'
+                              : 'text-[#2D2B28] dark:text-[#D1D5DB] hover:bg-[#141414]/6 dark:hover:bg-white/6'
                           }`}
                         >
-                          {badgeCount}
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
+                          <Icon className="w-[17px] h-[17px] shrink-0" />
+                          <span className="truncate">{item.label}</span>
+                          {badgeCount > 0 && (
+                            <span
+                              className={`ml-auto text-[12px] tabular-nums ${
+                                active
+                                  ? 'text-[#F7E300] dark:text-[#008C96]'
+                                  : 'text-[#5A5651] dark:text-[#9CA3AF]'
+                              }`}
+                            >
+                              {badgeCount}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </nav>
+                </div>
 
-                <div className="pt-2 mt-2 border-t border-[#141414]/10 dark:border-white/10">
+                <div className="p-3 border-t border-[#141414]/10 dark:border-white/10">
                   <button
                     type="button"
-                    onClick={onSignOut}
-                    className="w-full h-10 px-3.5 rounded-xl text-[13.5px] font-semibold text-[#4E4A45] dark:text-[#9CA3AF] hover:text-[#141414] dark:hover:text-white flex items-center gap-3 cursor-pointer"
+                    onClick={() => {
+                      setMobileNavOpen(false);
+                      onSignOut();
+                    }}
+                    className="w-full min-h-[44px] px-3.5 rounded-xl text-[13.5px] font-semibold text-[#4E4A45] dark:text-[#9CA3AF] hover:text-[#141414] dark:hover:text-white hover:bg-[#141414]/6 dark:hover:bg-white/6 flex items-center gap-3 transition-colors cursor-pointer"
                   >
                     <LogOut className="w-4 h-4 shrink-0" />
                     <span>Sign Out</span>
                   </button>
                 </div>
-              </div>
-            </motion.div>
+              </motion.aside>
+            </div>
           )}
         </AnimatePresence>
 
@@ -1253,10 +1446,13 @@ export function DashboardPage({
                 {selectedBook ? (
                   <motion.div
                     key={`dash-book-detail-${selectedBook.id}`}
-                    initial={{ opacity: 0, y: 6 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: -6 }}
-                    transition={{ duration: 0.22, ease: GPU_EASE }}
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    transition={{
+                      duration: isMobileViewport ? 0.11 : 0.18,
+                      ease: GPU_EASE,
+                    }}
                     className="transform-gpu"
                   >
                     <BookDetailPage
@@ -1284,25 +1480,49 @@ export function DashboardPage({
                   /* HOME VIEW */
                   <motion.div
                     key="dash-home"
-                    initial={{ opacity: 0, y: 6 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: -6 }}
-                    transition={{ duration: 0.22, ease: GPU_EASE }}
-                    className="space-y-9 sm:space-y-11 transform-gpu"
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    transition={{
+                      duration: isMobileViewport ? 0.11 : 0.18,
+                      ease: GPU_EASE,
+                    }}
+                    className="space-y-8 sm:space-y-10 transform-gpu"
                   >
-                    {/* Persistent, Higher Welcome Header */}
-                    <div className="pb-4 border-b border-[#141414]/10 dark:border-white/8">
-                      <h1 className="font-display font-bold text-[25px] sm:text-[32px] leading-[1.12] tracking-[-0.02em] text-[#141414] dark:text-[#F9FAFB] [text-wrap:balance]">
-                        {getGreetingPrefix()}, {firstName}
-                      </h1>
-                      <p className="text-[14px] text-[#55514C] dark:text-[#9CA3AF] mt-1">
-                        {readingHistoryItems.length > 0
-                          ? `You have ${readingHistoryItems.length} ${
-                              readingHistoryItems.length === 1 ? 'book' : 'books'
-                            } in progress and ${savedBooks.length} saved in My Library.`
-                          : 'Click any book cover to explore full edition details and open the reader.'}
-                      </p>
-                    </div>
+                    {/* Auto-Disappearing Welcome Alert */}
+                    <AnimatePresence initial={false}>
+                      {showWelcomeAlert && (
+                        <motion.div
+                          key="welcome-alert"
+                          initial={{ opacity: 1, y: 0 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          exit={{ opacity: 0, y: -6 }}
+                          transition={{ duration: 0.2, ease: GPU_EASE }}
+                          className="pb-4 border-b border-[#141414]/10 dark:border-white/8 flex items-start justify-between gap-3 transform-gpu"
+                        >
+                          <div className="min-w-0">
+                            <h1 className="font-display font-bold text-[24px] sm:text-[32px] leading-[1.12] tracking-[-0.02em] text-[#141414] dark:text-[#F9FAFB] [text-wrap:balance]">
+                              {getGreetingPrefix()}, {firstName}
+                            </h1>
+                            <p className="text-[13.5px] sm:text-[14px] text-[#55514C] dark:text-[#9CA3AF] mt-1">
+                              {readingHistoryItems.length > 0
+                                ? `You have ${readingHistoryItems.length} ${
+                                    readingHistoryItems.length === 1 ? 'book' : 'books'
+                                  } in progress and ${savedBooks.length} saved in My Library.`
+                                : 'Click any book cover to explore full edition details and open the reader.'}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setShowWelcomeAlert(false)}
+                            aria-label="Dismiss welcome message"
+                            className="min-w-[36px] min-h-[36px] rounded-lg text-[#5A5651] dark:text-[#9CA3AF] hover:text-[#141414] dark:hover:text-white inline-flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                          >
+                            <X className="w-4 h-4" />
+                          </button>
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
 
                     {/* Polished Featured Book Spotlight Slider */}
                     {currentSliderBook && (
@@ -1313,35 +1533,29 @@ export function DashboardPage({
                         className="relative rounded-2xl bg-[#ECE7E2]/80 dark:bg-[#15171D] border border-[#141414]/10 dark:border-white/10 overflow-hidden shadow-[0_18px_44px_-22px_rgba(0,0,0,0.28)]"
                       >
                         <div className="relative w-full min-h-[290px] sm:min-h-[360px] lg:min-h-[400px] flex items-center justify-center py-7 sm:py-9 px-11 sm:px-20">
-                          {/* Subtle Ambient Cover Aura */}
-                          <AnimatePresence mode="sync">
-                            <motion.div
-                              key={`wash-${currentSliderBook.id}`}
-                              aria-hidden="true"
-                              initial={{ opacity: 0 }}
-                              animate={{ opacity: 1 }}
-                              exit={{ opacity: 0 }}
-                              transition={{ duration: 0.5, ease: GPU_EASE }}
-                              className="pointer-events-none absolute inset-0 overflow-hidden transform-gpu"
-                            >
-                              {currentSliderBook.coverUrl ? (
-                                <img
-                                  src={currentSliderBook.coverUrl}
-                                  alt=""
-                                  aria-hidden="true"
-                                  className="w-full h-full object-cover scale-125 blur-3xl opacity-20 dark:opacity-25 saturate-125"
-                                />
-                              ) : (
-                                <div
-                                  style={{
-                                    background: `radial-gradient(ellipse 65% 85% at 50% 50%, ${currentSliderBook.accentHex} 0%, transparent 72%)`,
-                                  }}
-                                  className="w-full h-full opacity-20"
-                                />
-                              )}
-                              <div className="absolute inset-0 bg-gradient-to-t from-black/5 via-transparent to-transparent dark:from-[#15171D]/85 dark:via-[#15171D]/35 dark:to-transparent" />
-                            </motion.div>
-                          </AnimatePresence>
+                          {/* Subtle Ambient Cover Aura (Desktop blurred cover, mobile lightweight tint) */}
+                          <div
+                            aria-hidden="true"
+                            className="pointer-events-none absolute inset-0 overflow-hidden"
+                          >
+                            {currentSliderBook.coverUrl && (
+                              <img
+                                src={currentSliderBook.coverUrl}
+                                alt=""
+                                aria-hidden="true"
+                                className="hidden sm:block w-full h-full object-cover scale-125 blur-3xl opacity-20 dark:opacity-25 saturate-125"
+                              />
+                            )}
+                            <div
+                              style={{
+                                background: `radial-gradient(ellipse 65% 85% at 50% 50%, ${currentSliderBook.accentHex} 0%, transparent 72%)`,
+                              }}
+                              className={`${
+                                currentSliderBook.coverUrl ? 'sm:hidden ' : ''
+                              }w-full h-full opacity-18`}
+                            />
+                            <div className="absolute inset-0 bg-gradient-to-t from-black/5 via-transparent to-transparent dark:from-[#15171D]/85 dark:via-[#15171D]/35 dark:to-transparent" />
+                          </div>
 
                           {/* Previous Slide Button */}
                           <motion.button
@@ -1389,10 +1603,19 @@ export function DashboardPage({
                               <motion.div
                                 key={`spotlight-${currentSliderBook.id}`}
                                 custom={slideDirection}
-                                initial={{ opacity: 0, x: slideDirection * 48 }}
+                                initial={{
+                                  opacity: 0,
+                                  x: slideDirection * (isMobileViewport ? 22 : 44),
+                                }}
                                 animate={{ opacity: 1, x: 0 }}
-                                exit={{ opacity: 0, x: slideDirection * -48 }}
-                                transition={{ duration: 0.3, ease: GPU_EASE }}
+                                exit={{
+                                  opacity: 0,
+                                  x: slideDirection * (isMobileViewport ? -22 : -44),
+                                }}
+                                transition={{
+                                  duration: isMobileViewport ? 0.16 : 0.26,
+                                  ease: GPU_EASE,
+                                }}
                                 onMouseEnter={() => warmBookForReader(currentSliderBook)}
                                 className="relative z-20 flex flex-col sm:flex-row items-center gap-6 sm:gap-11 max-w-[860px] w-full transform-gpu"
                               >
@@ -1700,10 +1923,13 @@ export function DashboardPage({
                   /* DEDICATED DISCOVER PAGE (Contains Search Bar + Clean Results Grid) */
                   <motion.div
                     key="dash-discover"
-                    initial={{ opacity: 0, y: 6 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: -6 }}
-                    transition={{ duration: 0.22, ease: GPU_EASE }}
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    transition={{
+                      duration: isMobileViewport ? 0.11 : 0.18,
+                      ease: GPU_EASE,
+                    }}
                     className="space-y-8 transform-gpu"
                   >
                     <div className="space-y-5 pb-5 border-b border-[#141414]/10 dark:border-white/8">
@@ -1828,20 +2054,34 @@ export function DashboardPage({
                   /* ALL BOOKS VIEW — MINI BOXED GRID + A-Z DIRECTORY */
                   <motion.div
                     key="dash-all-books"
-                    initial={{ opacity: 0, y: 6 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: -6 }}
-                    transition={{ duration: 0.22, ease: GPU_EASE }}
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    transition={{
+                      duration: isMobileViewport ? 0.11 : 0.18,
+                      ease: GPU_EASE,
+                    }}
                     className="space-y-6 transform-gpu"
                   >
                     <div className="space-y-4 pb-5 border-b border-[#141414]/10 dark:border-white/8">
                       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
                         <div>
-                          <h1 className="font-display font-bold text-[25px] sm:text-[32px] tracking-[-0.02em] text-[#141414] dark:text-[#F9FAFB]">
-                            All Books · A–Z Index
-                          </h1>
+                          <div className="flex flex-wrap items-baseline gap-3">
+                            <h1 className="font-display font-bold text-[25px] sm:text-[32px] tracking-[-0.02em] text-[#141414] dark:text-[#F9FAFB]">
+                              All Books · A–Z Index
+                            </h1>
+                            <span className="inline-flex items-center h-7 px-2.5 rounded-lg bg-[#ECE7E2]/90 dark:bg-[#15171D] border border-[#141414]/12 dark:border-white/12 text-[12.5px] font-semibold tabular-nums text-[#141414] dark:text-[#F3F4F6]">
+                              {allBooksLoading && sortedAllBooks.length === 0
+                                ? 'Loading...'
+                                : `${sortedAllBooks.length} ${
+                                    sortedAllBooks.length === 1 ? 'book' : 'books'
+                                  }`}
+                            </span>
+                          </div>
                           <p className="text-[14px] text-[#55514C] dark:text-[#9CA3AF] mt-1">
-                            Browse the full library alphabetically in compact edition boxes.
+                            {allBooksLetter === 'All'
+                              ? 'Browse the full library alphabetically in compact edition boxes.'
+                              : `Showing books starting with "${allBooksLetter}" in compact edition boxes.`}
                           </p>
                         </div>
 
@@ -1899,6 +2139,15 @@ export function DashboardPage({
                           </div>
                         ))}
                       </div>
+                    ) : sortedAllBooks.length === 0 ? (
+                      <div className="rounded-xl border border-[#141414]/12 dark:border-white/10 bg-[#ECE7E2]/60 dark:bg-[#15171D] p-8 text-center">
+                        <p className="font-display font-bold text-[16px] text-[#141414] dark:text-[#F9FAFB]">
+                          No books found starting with &ldquo;{allBooksLetter}&rdquo;
+                        </p>
+                        <p className="text-[13.5px] text-[#55514C] dark:text-[#9CA3AF] mt-1">
+                          Try another letter or return to All Books.
+                        </p>
+                      </div>
                     ) : (
                       <>
                         <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7 gap-3 sm:gap-3.5">
@@ -1926,10 +2175,13 @@ export function DashboardPage({
                   /* CATEGORIES VIEW */
                   <motion.div
                     key="dash-categories"
-                    initial={{ opacity: 0, y: 6 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: -6 }}
-                    transition={{ duration: 0.22, ease: GPU_EASE }}
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    transition={{
+                      duration: isMobileViewport ? 0.11 : 0.18,
+                      ease: GPU_EASE,
+                    }}
                     className="space-y-7 transform-gpu"
                   >
                     <div className="pb-5 border-b border-[#141414]/10 dark:border-white/8">
@@ -1937,11 +2189,11 @@ export function DashboardPage({
                         Categories
                       </h1>
                       <p className="text-[14px] text-[#55514C] dark:text-[#9CA3AF] mt-1">
-                        Explore curated subjects across business, science, philosophy, and craft.
+                        Explore curated subjects across fiction, non-fiction, science, history, and craft.
                       </p>
                     </div>
 
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3">
+                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 gap-2.5">
                       {CATEGORY_SHOWCASE.map((cat) => {
                         const active = selectedCategoryId === cat.id;
                         return (
@@ -1994,10 +2246,13 @@ export function DashboardPage({
                   /* TRENDING VIEW */
                   <motion.div
                     key="dash-trending"
-                    initial={{ opacity: 0, y: 6 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: -6 }}
-                    transition={{ duration: 0.22, ease: GPU_EASE }}
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    transition={{
+                      duration: isMobileViewport ? 0.11 : 0.18,
+                      ease: GPU_EASE,
+                    }}
                     className="space-y-7 transform-gpu"
                   >
                     <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-5 border-b border-[#141414]/10 dark:border-white/8">
@@ -2050,10 +2305,13 @@ export function DashboardPage({
                   /* MY LIBRARY VIEW */
                   <motion.div
                     key="dash-my-library"
-                    initial={{ opacity: 0, y: 6 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: -6 }}
-                    transition={{ duration: 0.22, ease: GPU_EASE }}
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    transition={{
+                      duration: isMobileViewport ? 0.11 : 0.18,
+                      ease: GPU_EASE,
+                    }}
                     className="space-y-7 transform-gpu"
                   >
                     <div className="pb-5 border-b border-[#141414]/10 dark:border-white/8">
@@ -2094,10 +2352,13 @@ export function DashboardPage({
                   /* READING HISTORY VIEW */
                   <motion.div
                     key="dash-history"
-                    initial={{ opacity: 0, y: 6 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: -6 }}
-                    transition={{ duration: 0.22, ease: GPU_EASE }}
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    transition={{
+                      duration: isMobileViewport ? 0.11 : 0.18,
+                      ease: GPU_EASE,
+                    }}
                     className="space-y-7 transform-gpu"
                   >
                     <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 pb-5 border-b border-[#141414]/10 dark:border-white/8">
@@ -2235,10 +2496,13 @@ export function DashboardPage({
                   /* READER STATUS & PROGRESS OVERVIEW */
                   <motion.div
                     key="dash-status"
-                    initial={{ opacity: 0, y: 6 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: -6 }}
-                    transition={{ duration: 0.22, ease: GPU_EASE }}
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    transition={{
+                      duration: isMobileViewport ? 0.11 : 0.18,
+                      ease: GPU_EASE,
+                    }}
                     className="transform-gpu"
                   >
                     <ReaderStatusView
@@ -2254,10 +2518,13 @@ export function DashboardPage({
                   /* SETTINGS / PREFERENCES VIEW */
                   <motion.div
                     key="dash-settings"
-                    initial={{ opacity: 0, y: 6 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: -6 }}
-                    transition={{ duration: 0.22, ease: GPU_EASE }}
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    transition={{
+                      duration: isMobileViewport ? 0.11 : 0.18,
+                      ease: GPU_EASE,
+                    }}
                     className="space-y-8 transform-gpu"
                   >
                     <div className="pb-5 border-b border-[#141414]/10 dark:border-white/8">
@@ -2473,7 +2740,7 @@ export function DashboardPage({
         {/* Compact Mobile Bottom App Navigation Bar */}
         <nav
           aria-label="Mobile Navigation"
-          className="lg:hidden fixed bottom-0 inset-x-0 z-30 border-t border-[#141414]/12 dark:border-white/10 bg-[#DFD9D3]/95 dark:bg-[#0D0E11]/95 backdrop-blur-md pb-[env(safe-area-inset-bottom)]"
+          className="lg:hidden fixed bottom-0 inset-x-0 z-30 border-t border-[#141414]/12 dark:border-white/10 bg-[#DFD9D3]/98 dark:bg-[#0D0E11]/98 shadow-[0_-4px_16px_-6px_rgba(0,0,0,0.12)] pb-[env(safe-area-inset-bottom)]"
         >
           <div className="grid grid-cols-5 h-[56px]">
             {MOBILE_BOTTOM_ITEMS.map((itemId) => {
