@@ -3,11 +3,40 @@ import { promisify } from 'node:util';
 
 const scryptAsync = promisify(crypto.scrypt);
 
-// Session/OTP HMAC secret: read from environment or fall back to process-scoped random secret
+function readEnv(key: string): string {
+  const raw = process.env[key]?.trim() ?? '';
+  if (
+    (raw.startsWith('"') && raw.endsWith('"')) ||
+    (raw.startsWith("'") && raw.endsWith("'"))
+  ) {
+    return raw.slice(1, -1).trim();
+  }
+  return raw;
+}
+
+// Session/OTP HMAC secret: use SESSION_SECRET, or deterministically derive from server secrets
+// so multi-instance serverless environments (e.g., Vercel) share the same signing key.
 const PROCESS_FALLBACK_SECRET = crypto.randomBytes(32).toString('hex');
 
 function getSigningSecret(): string {
-  return process.env.SESSION_SECRET?.trim() || PROCESS_FALLBACK_SECRET;
+  const explicit = readEnv('SESSION_SECRET');
+  if (explicit) return explicit;
+
+  const seedParts = [
+    readEnv('TURSO_AUTH_TOKEN'),
+    readEnv('SMTP_APP_PASSWORD'),
+    readEnv('TURSO_DATABASE_URL'),
+    readEnv('SMTP_USER'),
+  ].filter(Boolean);
+
+  if (seedParts.length > 0) {
+    return crypto
+      .createHmac('sha256', 'openpages-serverless-signing-key-v1')
+      .update(seedParts.join('|'))
+      .digest('hex');
+  }
+
+  return PROCESS_FALLBACK_SECRET;
 }
 
 export async function hashPassword(password: string): Promise<string> {

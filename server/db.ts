@@ -36,7 +36,9 @@ export function getDbClient(): Client {
     });
   } else {
     // Embedded local libSQL fallback when Turso env vars are not yet configured
-    const dataDir = path.resolve(PROJECT_ROOT, 'data');
+    const dataDir = process.env.VERCEL
+      ? path.resolve('/tmp', 'openpages-data')
+      : path.resolve(PROJECT_ROOT, 'data');
     if (!fs.existsSync(dataDir)) {
       fs.mkdirSync(dataDir, { recursive: true });
     }
