@@ -2,6 +2,7 @@ import 'dotenv/config';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import {
   generateOtpCode,
@@ -43,6 +44,7 @@ import {
   sendSupportQuestionEmail,
 } from './server/email.ts';
 
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT) || 3000;
 const SESSION_COOKIE_NAME = 'openpages_session';
 const OTP_EXPIRY_MS = 10 * 60 * 1000;
@@ -806,8 +808,21 @@ async function startServer() {
     }
   });
 
-  // Frontend serving: Vite dev middleware in development, static dist in production
-  if (process.env.NODE_ENV !== 'production') {
+  // Explicit JSON 404 for unknown /api/* endpoints so they never fall through to SPA HTML
+  app.all('/api/*', (_req, res) => {
+    res.status(404).json({ error: 'API endpoint not found.' });
+  });
+
+  // Frontend serving: serve built dist in production / npm start, Vite middleware in dev
+  const distDir = path.resolve(__dirname, 'dist');
+  const distIndexFile = path.join(distDir, 'index.html');
+  const srcDir = path.resolve(__dirname, 'src');
+  const shouldServeStaticDist =
+    process.env.NODE_ENV === 'production' ||
+    (process.env.npm_lifecycle_event === 'start' && fs.existsSync(distIndexFile)) ||
+    (!fs.existsSync(srcDir) && fs.existsSync(distIndexFile));
+
+  if (!shouldServeStaticDist) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
@@ -815,12 +830,10 @@ async function startServer() {
     });
     app.use(vite.middlewares);
   } else {
-    const distDir = path.resolve(process.cwd(), 'dist');
     app.use(express.static(distDir));
     app.get('*', (_req, res) => {
-      const indexFile = path.join(distDir, 'index.html');
-      if (fs.existsSync(indexFile)) {
-        res.sendFile(indexFile);
+      if (fs.existsSync(distIndexFile)) {
+        res.sendFile(distIndexFile);
       } else {
         res.status(404).send('Build output not found. Run npm run build first.');
       }

@@ -1,22 +1,33 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { createClient, type Client } from '@libsql/client';
+
+const PROJECT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 let dbClient: Client | null = null;
 let schemaReadyPromise: Promise<void> | null = null;
 
+function readEnv(key: string): string {
+  const raw = process.env[key]?.trim() ?? '';
+  if (
+    (raw.startsWith('"') && raw.endsWith('"')) ||
+    (raw.startsWith("'") && raw.endsWith("'"))
+  ) {
+    return raw.slice(1, -1).trim();
+  }
+  return raw;
+}
+
 export function isTursoConfigured(): boolean {
-  return Boolean(
-    process.env.TURSO_DATABASE_URL?.trim() &&
-      process.env.TURSO_AUTH_TOKEN?.trim()
-  );
+  return Boolean(readEnv('TURSO_DATABASE_URL') && readEnv('TURSO_AUTH_TOKEN'));
 }
 
 export function getDbClient(): Client {
   if (dbClient) return dbClient;
 
-  const tursoUrl = process.env.TURSO_DATABASE_URL?.trim();
-  const tursoToken = process.env.TURSO_AUTH_TOKEN?.trim();
+  const tursoUrl = readEnv('TURSO_DATABASE_URL');
+  const tursoToken = readEnv('TURSO_AUTH_TOKEN');
 
   if (tursoUrl) {
     dbClient = createClient({
@@ -25,7 +36,7 @@ export function getDbClient(): Client {
     });
   } else {
     // Embedded local libSQL fallback when Turso env vars are not yet configured
-    const dataDir = path.resolve(process.cwd(), 'data');
+    const dataDir = path.resolve(PROJECT_ROOT, 'data');
     if (!fs.existsSync(dataDir)) {
       fs.mkdirSync(dataDir, { recursive: true });
     }

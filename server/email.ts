@@ -2,25 +2,34 @@ import nodemailer, { type Transporter } from 'nodemailer';
 
 let cachedTransporter: Transporter | null = null;
 
+function readEnv(key: string): string {
+  const raw = process.env[key]?.trim() ?? '';
+  if (
+    (raw.startsWith('"') && raw.endsWith('"')) ||
+    (raw.startsWith("'") && raw.endsWith("'"))
+  ) {
+    return raw.slice(1, -1).trim();
+  }
+  return raw;
+}
+
 export function getSupportEmailAddress(): string {
   return (
-    process.env.SUPPORT_EMAIL?.trim() ||
-    process.env.SMTP_USER?.trim() ||
+    readEnv('SUPPORT_EMAIL') ||
+    readEnv('SMTP_USER') ||
     'openpagesnetwork.team@gmail.com'
   );
 }
 
 export function isSmtpConfigured(): boolean {
-  return Boolean(
-    process.env.SMTP_USER?.trim() && process.env.SMTP_APP_PASSWORD?.trim()
-  );
+  return Boolean(readEnv('SMTP_USER') && readEnv('SMTP_APP_PASSWORD'));
 }
 
 function getTransporter(): Transporter {
   if (cachedTransporter) return cachedTransporter;
 
-  const user = process.env.SMTP_USER?.trim();
-  const pass = process.env.SMTP_APP_PASSWORD?.trim();
+  const user = readEnv('SMTP_USER');
+  const pass = readEnv('SMTP_APP_PASSWORD');
 
   if (!user || !pass) {
     throw new Error('SMTP credentials are not configured on the server.');
@@ -53,7 +62,7 @@ export async function sendOtpEmail(options: {
   purpose: 'signup' | 'login' | 'reset';
 }): Promise<void> {
   const transporter = getTransporter();
-  const sender = process.env.SMTP_USER!.trim();
+  const sender = readEnv('SMTP_USER');
   const supportEmail = getSupportEmailAddress();
 
   const firstName = (options.name || options.to.split('@')[0] || 'Reader')
@@ -198,7 +207,7 @@ export async function sendSupportQuestionEmail(options: {
   message: string;
 }): Promise<void> {
   const transporter = getTransporter();
-  const sender = process.env.SMTP_USER!.trim();
+  const sender = readEnv('SMTP_USER');
   const supportEmail = getSupportEmailAddress();
 
   const safeName = escapeHtml(options.fromName);

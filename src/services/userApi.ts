@@ -59,6 +59,8 @@ async function apiFetch<T>(
     const errMsg =
       typeof data.error === 'string'
         ? data.error
+        : res.status === 404
+        ? 'API server route not found (404). Make sure the app is running with the Node backend (npm start) rather than static-only hosting.'
         : `Request failed (${res.status})`;
     const err = new Error(errMsg) as Error & { code?: string; status?: number };
     if (typeof data.code === 'string') err.code = data.code;
