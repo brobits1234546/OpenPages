@@ -366,7 +366,7 @@ export default function App() {
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
-              className="flex-1 transform-gpu"
+              className="flex-1"
             >
               <DashboardPage
                 user={signedInUser}

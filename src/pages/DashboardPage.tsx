@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { AnimatePresence, motion, type PanInfo } from 'motion/react';
 import {
   Activity,
@@ -970,6 +971,7 @@ export function DashboardPage({
   const selectSection = (section: SidebarSection) => {
     onCloseBook();
     setActiveSection(section);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
     if (section === 'discover') {
       window.setTimeout(() => discoverInputRef.current?.focus(), 80);
     }
@@ -2927,59 +2929,72 @@ export function DashboardPage({
           </div>
         </div>
 
-        {/* Mobile Compact Audio Player & Queue Dock */}
-        <SidebarAudioPlayer
-          player={audioPlayer}
-          variant="mobile"
-          onOpenBook={onSelectBook}
-        />
+        {/* Mobile Bottom Navigation Bar + Audio Dock (Portaled directly to body so it stays locked to the viewport bottom) */}
+        {typeof document !== 'undefined' &&
+          createPortal(
+            <div className={`${dashTheme === 'dark' ? 'dark' : ''} lg:hidden`}>
+              <div className="fixed bottom-0 left-0 right-0 z-50 flex flex-col">
+                <SidebarAudioPlayer
+                  player={audioPlayer}
+                  variant="mobile"
+                  onOpenBook={onSelectBook}
+                />
 
-        {/* Mobile Bottom Navigation Bar (Locked Fixed Bottom Dock) */}
-        <nav
-          aria-label="Mobile Navigation"
-          className="lg:hidden fixed bottom-0 left-0 right-0 z-40 transform-gpu touch-manipulation overscroll-none select-none border-t border-[#141414]/12 dark:border-white/10 bg-[#DFD9D3] dark:bg-[#0D0E11] shadow-[0_-4px_16px_-6px_rgba(0,0,0,0.14)] pb-[env(safe-area-inset-bottom)]"
-        >
-          <div className="grid grid-cols-9 w-full h-[56px]">
-            {SIDEBAR_ITEMS.map((item) => {
-              const Icon = item.icon;
-              const active = activeSection === item.id;
-              const badgeCount =
-                item.id === 'my-library'
-                  ? savedIds.length
-                  : item.id === 'history'
-                  ? readingHistoryItems.length
-                  : 0;
-              return (
-                <button
-                  key={`mob-tab-${item.id}`}
-                  type="button"
-                  onClick={() => selectSection(item.id)}
-                  className={`relative min-w-0 px-0.5 flex flex-col items-center justify-center gap-1 text-[9px] sm:text-[10.5px] leading-none font-semibold tracking-[-0.02em] transition-colors cursor-pointer ${
-                    active
-                      ? 'text-[#141414] dark:text-[#F9FAFB]'
-                      : 'text-[#615C56] dark:text-[#9CA3AF]'
-                  }`}
+                <nav
+                  aria-label="Mobile Navigation"
+                  className="w-full touch-manipulation overscroll-none select-none border-t border-[#141414]/15 dark:border-white/10 bg-[#DFD9D3]/98 dark:bg-[#0D0E11]/98 backdrop-blur-md shadow-[0_-4px_18px_-6px_rgba(0,0,0,0.16)] pb-[env(safe-area-inset-bottom)]"
                 >
-                  {active && (
-                    <span
-                      aria-hidden="true"
-                      className="absolute top-0 left-1.5 right-1.5 h-[2px] bg-[#141414] dark:bg-[#00A9B5]"
-                    />
-                  )}
-                  <div className="relative">
-                    <Icon className="w-[17px] h-[17px] sm:w-[18px] sm:h-[18px]" strokeWidth={active ? 2.2 : 1.8} />
-                    {badgeCount > 0 && (
-                      <span className="absolute -top-1.5 -right-2 min-w-[14px] h-[14px] px-0.5 rounded-full bg-[#141414] dark:bg-[#00A9B5] text-[#F7E300] dark:text-white text-[8.5px] font-extrabold leading-none flex items-center justify-center tabular-nums">
-                        {badgeCount > 99 ? '99+' : badgeCount}
-                      </span>
-                    )}
+                  <div className="grid grid-cols-9 w-full h-[58px]">
+                    {SIDEBAR_ITEMS.map((item) => {
+                      const Icon = item.icon;
+                      const active = activeSection === item.id;
+                      const badgeCount =
+                        item.id === 'my-library'
+                          ? savedIds.length
+                          : item.id === 'history'
+                          ? readingHistoryItems.length
+                          : 0;
+                      return (
+                        <button
+                          key={`mob-tab-${item.id}`}
+                          type="button"
+                          onClick={() => selectSection(item.id)}
+                          aria-current={active ? 'page' : undefined}
+                          className={`relative min-w-0 px-0 flex flex-col items-center justify-center gap-1 text-[8.5px] min-[380px]:text-[9.5px] sm:text-[10.5px] leading-none font-semibold tracking-[-0.025em] transition-colors cursor-pointer ${
+                            active
+                              ? 'text-[#141414] dark:text-[#F9FAFB]'
+                              : 'text-[#615C56] dark:text-[#9CA3AF]'
+                          }`}
+                        >
+                          {active && (
+                            <span
+                              aria-hidden="true"
+                              className="absolute top-0 left-1 right-1 h-[2px] bg-[#141414] dark:bg-[#00A9B5]"
+                            />
+                          )}
+                          <div className="relative">
+                            <Icon
+                              className="w-[17px] h-[17px] sm:w-[18px] sm:h-[18px]"
+                              strokeWidth={active ? 2.25 : 1.8}
+                            />
+                            {badgeCount > 0 && (
+                              <span className="absolute -top-1.5 -right-2 min-w-[14px] h-[14px] px-0.5 rounded-full bg-[#141414] dark:bg-[#00A9B5] text-[#F7E300] dark:text-white text-[8.5px] font-extrabold leading-none flex items-center justify-center tabular-nums">
+                                {badgeCount > 99 ? '99+' : badgeCount}
+                              </span>
+                            )}
+                          </div>
+                          <span className="truncate max-w-full px-[1px]">
+                            {item.shortLabel}
+                          </span>
+                        </button>
+                      );
+                    })}
                   </div>
-                  <span className="truncate max-w-full">{item.shortLabel}</span>
-                </button>
-              );
-            })}
-          </div>
-        </nav>
+                </nav>
+              </div>
+            </div>,
+            document.body
+          )}
       </div>
     </div>
   );
