@@ -18,11 +18,13 @@ import {
 } from './auth.ts';
 import {
   clearReadingProgressForUser,
+  clearUserSearchHistory,
   consumeOtpChallenge,
   countRecentOtpChallenges,
   createOrActivateUser,
   createUserSession,
   deleteReadingProgressBook,
+  deleteUserSearch,
   ensureDatabaseSchema,
   findActiveSession,
   findOtpChallengeById,
@@ -42,6 +44,7 @@ import {
   upsertReadingProgress,
   upsertSavedBook,
   upsertUserPreferences,
+  upsertUserSearch,
   type DbUserPreferences,
   type DbUserRow,
 } from './db.ts';
@@ -1244,6 +1247,91 @@ export function createApiApp(): express.Express {
       } catch (err) {
         console.error('[user/preferences PUT]', err);
         res.status(500).json({ error: 'Failed to save preferences.' });
+      }
+    }
+  );
+
+  // Record a reader search query to power personalized recommendations and slider
+  app.post(
+    '/api/user/searches',
+    requireAuth,
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        const body = (req.body ?? {}) as Record<string, unknown>;
+        const rawQuery =
+          typeof body.query === 'string'
+            ? body.query.trim().replace(/\s+/g, ' ').slice(0, 120)
+            : '';
+        const normalized = rawQuery.toLowerCase();
+        if (normalized.length < 2) {
+          res.status(400).json({ error: 'Search query must be at least 2 characters.' });
+          return;
+        }
+        const subjects = Array.isArray(body.subjects)
+          ? body.subjects
+              .filter((s): s is string => typeof s === 'string')
+              .map((s) => s.trim().slice(0, 60))
+              .filter(Boolean)
+              .slice(0, 8)
+          : [];
+        const authors = Array.isArray(body.authors)
+          ? body.authors
+              .filter((a): a is string => typeof a === 'string')
+              .map((a) => a.trim().slice(0, 80))
+              .filter(Boolean)
+              .slice(0, 4)
+          : [];
+        const lastSearchedAt = Number.isFinite(Number(body.lastSearchedAt))
+          ? Number(body.lastSearchedAt)
+          : Date.now();
+
+        await upsertUserSearch(req.authUser!.sub, {
+          query: rawQuery,
+          normalized,
+          subjects,
+          authors,
+          lastSearchedAt,
+        });
+        res.json({ ok: true });
+      } catch (err) {
+        console.error('[user/searches POST]', err);
+        res.status(500).json({ error: 'Failed to record search query.' });
+      }
+    }
+  );
+
+  app.delete(
+    '/api/user/searches/:normalized',
+    requireAuth,
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        const normalized = String(req.params.normalized || '')
+          .trim()
+          .toLowerCase()
+          .slice(0, 120);
+        if (!normalized) {
+          res.status(400).json({ error: 'Invalid search key.' });
+          return;
+        }
+        await deleteUserSearch(req.authUser!.sub, normalized);
+        res.json({ ok: true });
+      } catch (err) {
+        console.error('[user/searches DELETE]', err);
+        res.status(500).json({ error: 'Failed to remove search query.' });
+      }
+    }
+  );
+
+  app.delete(
+    '/api/user/searches',
+    requireAuth,
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        await clearUserSearchHistory(req.authUser!.sub);
+        res.json({ ok: true });
+      } catch (err) {
+        console.error('[user/searches CLEAR]', err);
+        res.status(500).json({ error: 'Failed to clear search history.' });
       }
     }
   );

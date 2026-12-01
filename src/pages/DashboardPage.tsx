@@ -34,12 +34,20 @@ import {
 import {
   fetchDashboardShelfBooks,
   fetchFeaturedSliderBooks,
-  fetchRecommendedBooks,
   fetchRecommendedFeedPage,
   searchBooksApi,
   searchBooksPaginated,
   titleStartsWithLetter,
 } from '../services/booksApi';
+import {
+  buildSearchFeedProfile,
+  clearReaderSearchHistory,
+  getReaderSearchHistory,
+  recordReaderSearch,
+  removeReaderSearch,
+  subscribeReaderSearches,
+  type ReaderSearchRecord,
+} from '../services/searchFeedService';
 import {
   clearAllReadingStates,
   getAllSavedReadingStates,
@@ -53,8 +61,6 @@ import {
 } from '../services/userApi';
 import {
   getActiveDownloads,
-  getDownloadedBooksMetadataSync,
-  listLocalDownloads,
   subscribeDownloads,
 } from '../services/downloadService';
 import {
@@ -397,9 +403,6 @@ export function DashboardPage({
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [notifTab, setNotifTab] = useState<'all' | 'unread'>('all');
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
-  const [downloadedCount, setDownloadedCount] = useState<number>(
-    () => getDownloadedBooksMetadataSync().length
-  );
   const [activeDownloadsCount, setActiveDownloadsCount] = useState<number>(
     () => getActiveDownloads().length
   );
@@ -415,7 +418,6 @@ export function DashboardPage({
     const unsubNotif = subscribeNotifications(setNotifications);
     const syncDl = () => {
       setActiveDownloadsCount(getActiveDownloads().length);
-      void listLocalDownloads().then((rows) => setDownloadedCount(rows.length));
     };
     syncDl();
     const unsubDl = subscribeDownloads(syncDl);
@@ -507,8 +509,13 @@ export function DashboardPage({
   const [feedLoading, setFeedLoading] = useState(false);
   const feedPageRef = useRef(1);
   const feedLoadingRef = useRef(false);
-  const feedInitializedRef = useRef(false);
+  const feedEntriesRef = useRef<FeedEntry[]>(feedEntries);
+  feedEntriesRef.current = feedEntries;
+  const feedRequestSeqRef = useRef(0);
   const feedSentinelRef = useRef<HTMLDivElement | null>(null);
+  const [searchHistory, setSearchHistory] = useState<ReaderSearchRecord[]>(() =>
+    getReaderSearchHistory(user.email.toLowerCase())
+  );
 
   // Discover Page (Dedicated Search & Explore Page)
   const [discoverInput, setDiscoverInput] = useState('');
@@ -636,28 +643,70 @@ export function DashboardPage({
     [readingHistoryItems]
   );
 
-  // Clicking any book opens the full Book Detail page
+  // Subscribe to per-reader search history so Home slider & feed stay synced live
+  useEffect(() => {
+    return subscribeReaderSearches(user.email.toLowerCase(), setSearchHistory);
+  }, [user.email.toLowerCase()]);
+
+  // Clicking any book opens the full Book Detail page (and enriches search feed if opened from search)
   const handleOpenBookDetail = useCallback(
     (book: CatalogBook) => {
+      if (activeSection === 'discover' && debouncedDiscoverQuery.length >= 2) {
+        recordReaderSearch(user.email.toLowerCase(), debouncedDiscoverQuery, [book]);
+      }
       onRegisterBooks([book]);
       onSelectBook(book.id);
     },
-    [onRegisterBooks, onSelectBook]
+    [activeSection, debouncedDiscoverQuery, onRegisterBooks, onSelectBook, user.email.toLowerCase()]
   );
 
   const selectedBook = selectedBookId ? bookMap[selectedBookId] ?? null : null;
 
-  // Load featured books for the Home slider
+  const savedBooksForProfile = useMemo(
+    () =>
+      savedIds
+        .map((id) => bookMap[id])
+        .filter((b): b is CatalogBook => Boolean(b)),
+    [savedIds, bookMap]
+  );
+
+  const searchProfile = useMemo(
+    () =>
+      buildSearchFeedProfile(
+        searchHistory,
+        savedBooksForProfile,
+        readingHistoryItems.map((entry) => entry.book)
+      ),
+    [searchHistory, savedBooksForProfile, readingHistoryItems]
+  );
+  const searchProfileRef = useRef(searchProfile);
+  searchProfileRef.current = searchProfile;
+
+  const searchSignature = useMemo(
+    () =>
+      searchHistory
+        .slice(0, 6)
+        .map((item) => `${item.normalized}:${item.count}:${item.lastSearchedAt}`)
+        .join('|'),
+    [searchHistory]
+  );
+
+  const activeSearchTerms = useMemo(
+    () => searchHistory.slice(0, 4),
+    [searchHistory]
+  );
+
+  // Load featured books for the Home slider based on what the reader searches
   useEffect(() => {
     const controller = new AbortController();
-    fetchFeaturedSliderBooks(controller.signal).then((books) => {
+    fetchFeaturedSliderBooks(controller.signal, searchProfileRef.current).then((books) => {
       if (controller.signal.aborted || books.length === 0) return;
       setSliderBooks(books);
       setActiveSlide(0);
       onRegisterBooks(books);
     });
     return () => controller.abort();
-  }, [onRegisterBooks]);
+  }, [onRegisterBooks, searchSignature, syncVersion]);
 
   // Auto-advance Home slider
   useEffect(() => {
@@ -691,7 +740,7 @@ export function DashboardPage({
     }
   };
 
-  // Load next page for Home feed
+  // Load next page for Home Feed System (search-driven + category-aware)
   const loadNextFeedBatch = useCallback(
     async (replaceInitial = false, categoryOverride?: 'All' | BookCategory) => {
       const targetCat = categoryOverride ?? homeCategory;
@@ -699,50 +748,56 @@ export function DashboardPage({
       feedLoadingRef.current = true;
       setFeedLoading(true);
 
+      const requestSeq = ++feedRequestSeqRef.current;
       const pageToFetch = replaceInitial ? 1 : feedPageRef.current;
+      const excludeIds = replaceInitial
+        ? []
+        : feedEntriesRef.current.slice(-36).map((e) => e.book.id);
 
       try {
-        const books =
-          targetCat === 'All'
-            ? await fetchRecommendedFeedPage(pageToFetch, 12)
-            : pageToFetch === 1
-            ? await fetchRecommendedBooks(targetCat, 12)
-            : await fetchRecommendedFeedPage(pageToFetch, 12);
+        const books = await fetchRecommendedFeedPage(pageToFetch, 12, undefined, {
+          category: targetCat,
+          profile: searchProfileRef.current,
+          excludeIds,
+        });
+
+        if (requestSeq !== feedRequestSeqRef.current) return;
 
         if (books.length > 0) {
           onRegisterBooks(books);
           setFeedEntries((prev) => {
             const batchEntries: FeedEntry[] = books.map((book, idx) => ({
-              feedKey: `${targetCat}-p${pageToFetch}-${book.id}-${idx}`,
+              feedKey: `${targetCat}-p${pageToFetch}-${searchProfileRef.current.queries[0] || 'all'}-${book.id}-${idx}`,
               book,
             }));
             if (replaceInitial) {
               return batchEntries;
             }
-            const seenInRecent = new Set(prev.slice(-24).map((e) => e.book.id));
+            const seenInRecent = new Set(prev.slice(-36).map((e) => e.book.id));
             const fresh = batchEntries.filter((e) => !seenInRecent.has(e.book.id));
             return [...prev, ...(fresh.length > 0 ? fresh : batchEntries)];
           });
           feedPageRef.current = pageToFetch + 1;
         }
       } finally {
-        feedLoadingRef.current = false;
-        setFeedLoading(false);
+        if (requestSeq === feedRequestSeqRef.current) {
+          feedLoadingRef.current = false;
+          setFeedLoading(false);
+        }
       }
     },
     [homeCategory, onRegisterBooks]
   );
 
+  // Refresh the Home feed on mount and whenever reader searches change
   useEffect(() => {
-    if (feedInitializedRef.current) return;
-    feedInitializedRef.current = true;
-    void loadNextFeedBatch(true, 'All');
-  }, [loadNextFeedBatch]);
+    feedPageRef.current = 1;
+    void loadNextFeedBatch(true, homeCategory);
+  }, [searchSignature, syncVersion, homeCategory, loadNextFeedBatch]);
 
   const handleSelectHomeCategory = (category: 'All' | BookCategory) => {
     setHomeCategory(category);
     feedPageRef.current = 1;
-    void loadNextFeedBatch(true, category);
   };
 
   // Infinite scroll sentinel for Home feed
@@ -772,7 +827,7 @@ export function DashboardPage({
     return () => window.clearTimeout(timer);
   }, [discoverInput]);
 
-  // Execute search on Discover page
+  // Execute search on Discover page and feed results into reader search profile
   useEffect(() => {
     if (activeSection !== 'discover') return;
     const controller = new AbortController();
@@ -791,10 +846,13 @@ export function DashboardPage({
       if (res.books.length > 0) {
         onRegisterBooks(res.books);
       }
+      if (debouncedDiscoverQuery.length >= 2 && res.books.length > 0) {
+        recordReaderSearch(user.email.toLowerCase(), debouncedDiscoverQuery, res.books);
+      }
     });
 
     return () => controller.abort();
-  }, [activeSection, debouncedDiscoverQuery, onRegisterBooks]);
+  }, [activeSection, debouncedDiscoverQuery, onRegisterBooks, user.email.toLowerCase()]);
 
   const loadMoreDiscoverResults = async () => {
     if (discoverLoading || !discoverHasMore) return;
@@ -1311,21 +1369,14 @@ export function DashboardPage({
                 }`}
               >
                 <Download className="w-[18px] h-[18px]" strokeWidth={2} />
-                {activeDownloadsCount > 0 ? (
+                {activeDownloadsCount > 0 && (
                   <span
                     aria-hidden="true"
                     className="absolute top-0.5 right-0.5 min-w-[16px] h-[16px] px-1 rounded-full bg-[#00A9B5] text-white text-[10px] font-bold leading-none flex items-center justify-center tabular-nums"
                   >
                     {activeDownloadsCount}
                   </span>
-                ) : downloadedCount > 0 ? (
-                  <span
-                    aria-hidden="true"
-                    className="absolute top-0.5 right-0.5 min-w-[16px] h-[16px] px-1 rounded-full bg-[#141414] dark:bg-[#F3F4F6] text-[#F7E300] dark:text-[#111318] text-[10px] font-bold leading-none flex items-center justify-center tabular-nums"
-                  >
-                    {downloadedCount > 99 ? '99+' : downloadedCount}
-                  </span>
-                ) : null}
+                )}
               </button>
 
               {/* Corner Notifications Icon (Borderless) & Popover */}
@@ -1815,6 +1866,11 @@ export function DashboardPage({
                                 </TiltBookCard>
 
                                 <div className="min-w-0 w-full flex-1 text-center sm:text-left space-y-2.5 sm:space-y-3">
+                                  {activeSearchTerms.length > 0 && (
+                                    <div className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#008C96] dark:text-[#00A9B5]">
+                                      Picked from your search · {activeSearchTerms[0].query}
+                                    </div>
+                                  )}
                                   <div className="flex items-center justify-center sm:justify-start gap-2 text-[12px] font-medium text-[#5A5651] dark:text-[#9CA3AF] tabular-nums">
                                     <span>{currentSliderBook.category}</span>
                                     <span aria-hidden="true">·</span>
@@ -2048,10 +2104,42 @@ export function DashboardPage({
 
                     {/* Recommended Books Grid with Big Covers */}
                     <section aria-label="Recommended Books" className="space-y-6">
-                      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-4 border-b border-[#141414]/10 dark:border-white/8">
-                        <h2 className="font-display font-bold text-[20px] sm:text-[24px] tracking-[-0.015em] text-[#141414] dark:text-[#F9FAFB]">
-                          Recommended for You
-                        </h2>
+                      <div className="flex flex-col md:flex-row md:items-end justify-between gap-3 pb-4 border-b border-[#141414]/10 dark:border-white/8">
+                        <div className="min-w-0">
+                          <h2 className="font-display font-bold text-[20px] sm:text-[24px] tracking-[-0.015em] text-[#141414] dark:text-[#F9FAFB]">
+                            Recommended for You
+                          </h2>
+                          {activeSearchTerms.length > 0 && (
+                            <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12.5px] text-[#55514C] dark:text-[#9CA3AF]">
+                              <span>Based on your searches:</span>
+                              {activeSearchTerms.slice(0, 3).map((term, idx) => (
+                                <span key={term.normalized} className="inline-flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setDiscoverInput(term.query);
+                                      setDebouncedDiscoverQuery(term.query);
+                                      selectSection('discover');
+                                    }}
+                                    className="font-semibold text-[#141414] dark:text-[#F3F4F6] underline decoration-[#141414]/30 dark:decoration-white/30 underline-offset-2 hover:text-[#008C96] dark:hover:text-[#00A9B5] cursor-pointer"
+                                  >
+                                    {term.query}
+                                  </button>
+                                  {idx < Math.min(2, activeSearchTerms.length - 1) && (
+                                    <span aria-hidden="true">·</span>
+                                  )}
+                                </span>
+                              ))}
+                              <button
+                                type="button"
+                                onClick={() => clearReaderSearchHistory(user.email.toLowerCase())}
+                                className="ml-1 text-[11.5px] font-medium text-[#6A655F] dark:text-[#9CA3AF] hover:text-[#141414] dark:hover:text-white cursor-pointer"
+                              >
+                                Clear
+                              </button>
+                            </div>
+                          )}
+                        </div>
 
                         <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5 md:pb-0">
                           {GENRE_OPTIONS.map((cat) => (
@@ -2126,7 +2214,11 @@ export function DashboardPage({
                       <form
                         onSubmit={(e) => {
                           e.preventDefault();
-                          setDebouncedDiscoverQuery(discoverInput.trim());
+                          const trimmed = discoverInput.trim();
+                          setDebouncedDiscoverQuery(trimmed);
+                          if (trimmed.length >= 2) {
+                            recordReaderSearch(user.email.toLowerCase(), trimmed);
+                          }
                         }}
                         className="flex items-center rounded-2xl bg-[#ECE7E2]/90 dark:bg-[#15171D] border border-[#141414]/15 dark:border-white/12 focus-within:border-[#141414]/50 dark:focus-within:border-[#00A9B5] h-[50px] px-4 transition-colors max-w-[680px]"
                       >
@@ -2156,6 +2248,61 @@ export function DashboardPage({
                         )}
                       </form>
 
+                      {/* Recent Searches (Directly powers Home Slider & Recommended Feed) */}
+                      {searchHistory.length > 0 && (
+                        <div className="space-y-2">
+                          <div className="flex items-center justify-between max-w-[680px]">
+                            <span className="text-[11.5px] font-semibold uppercase tracking-[0.08em] text-[#5A5651] dark:text-[#9CA3AF]">
+                              Recent Searches
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => clearReaderSearchHistory(user.email.toLowerCase())}
+                              className="text-[11.5px] font-medium text-[#6A655F] dark:text-[#9CA3AF] hover:text-[#141414] dark:hover:text-white cursor-pointer"
+                            >
+                              Clear all
+                            </button>
+                          </div>
+                          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5 sm:flex-wrap">
+                            {searchHistory.slice(0, 8).map((item) => {
+                              const isCurrent =
+                                debouncedDiscoverQuery.toLowerCase() === item.normalized;
+                              return (
+                                <div
+                                  key={`recent-${item.normalized}`}
+                                  className={`h-8 inline-flex items-center rounded-lg border text-[12px] font-semibold shrink-0 transition-colors ${
+                                    isCurrent
+                                      ? 'border-[#141414] bg-[#141414] text-[#F5F2EE] dark:border-[#F3F4F6] dark:bg-[#F3F4F6] dark:text-[#111318]'
+                                      : 'border-[#141414]/15 dark:border-white/12 bg-[#ECE7E2]/90 dark:bg-[#17191F] text-[#3D3A36] dark:text-[#D1D5DB]'
+                                  }`}
+                                >
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setDiscoverInput(item.query);
+                                      setDebouncedDiscoverQuery(item.query);
+                                      recordReaderSearch(user.email.toLowerCase(), item.query);
+                                    }}
+                                    className="h-full pl-3 pr-1.5 inline-flex items-center gap-1.5 cursor-pointer"
+                                  >
+                                    <Clock className="w-3 h-3 opacity-65" />
+                                    <span>{item.query}</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => removeReaderSearch(user.email.toLowerCase(), item.normalized)}
+                                    aria-label={`Remove ${item.query} from search history`}
+                                    className="h-full px-2 inline-flex items-center justify-center opacity-60 hover:opacity-100 cursor-pointer"
+                                  >
+                                    <X className="w-3 h-3" />
+                                  </button>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+
                       {/* Quick Inspiration Prompts */}
                       <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5 sm:flex-wrap">
                         {DISCOVER_PROMPTS.map((topic) => (
@@ -2165,6 +2312,7 @@ export function DashboardPage({
                             onClick={() => {
                               setDiscoverInput(topic);
                               setDebouncedDiscoverQuery(topic);
+                              recordReaderSearch(user.email.toLowerCase(), topic);
                             }}
                             className={`h-8 px-3 rounded-lg text-[12px] font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                               debouncedDiscoverQuery.toLowerCase() === topic.toLowerCase()

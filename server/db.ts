@@ -135,6 +135,18 @@ export async function ensureDatabaseSchema(): Promise<void> {
         )`,
         `CREATE INDEX IF NOT EXISTS idx_user_sessions_user
           ON user_sessions (user_id, revoked_at)`,
+        `CREATE TABLE IF NOT EXISTS user_search_history (
+          user_id TEXT NOT NULL,
+          query_norm TEXT NOT NULL,
+          query_text TEXT NOT NULL,
+          subjects_json TEXT NOT NULL DEFAULT '[]',
+          authors_json TEXT NOT NULL DEFAULT '[]',
+          search_count INTEGER NOT NULL DEFAULT 1,
+          last_searched_at INTEGER NOT NULL,
+          PRIMARY KEY (user_id, query_norm)
+        )`,
+        `CREATE INDEX IF NOT EXISTS idx_user_search_recent
+          ON user_search_history (user_id, last_searched_at DESC)`,
       ],
       'write'
     );
@@ -540,16 +552,26 @@ export async function updateUserPassword(
   });
 }
 
+export interface DbSearchHistoryEntry {
+  query: string;
+  normalized: string;
+  subjects: string[];
+  authors: string[];
+  count: number;
+  lastSearchedAt: number;
+}
+
 export async function getUserBundle(userId: string): Promise<{
   savedBookIds: string[];
   savedBooks: Record<string, unknown>[];
   readingProgress: Record<string, Record<string, unknown>>;
   preferences: DbUserPreferences;
+  searchHistory: DbSearchHistoryEntry[];
 }> {
   await ensureDatabaseSchema();
   const db = getDbClient();
 
-  const [libRes, progRes, prefRes] = await Promise.all([
+  const [libRes, progRes, prefRes, searchRes] = await Promise.all([
     db.execute({
       sql: `SELECT book_id, book_json, saved_at FROM user_library WHERE user_id = ? ORDER BY saved_at DESC`,
       args: [userId],
@@ -562,6 +584,11 @@ export async function getUserBundle(userId: string): Promise<{
     db.execute({
       sql: `SELECT dash_theme, reader_font, font_scale, audio_speed, daily_page_goal
             FROM user_preferences WHERE user_id = ? LIMIT 1`,
+      args: [userId],
+    }),
+    db.execute({
+      sql: `SELECT query_norm, query_text, subjects_json, authors_json, search_count, last_searched_at
+            FROM user_search_history WHERE user_id = ? ORDER BY last_searched_at DESC LIMIT 20`,
       args: [userId],
     }),
   ]);
@@ -621,7 +648,37 @@ export async function getUserBundle(userId: string): Promise<{
     ),
   };
 
-  return { savedBookIds, savedBooks, readingProgress, preferences };
+  const searchHistory: DbSearchHistoryEntry[] = [];
+  for (const row of searchRes.rows) {
+    let subjects: string[] = [];
+    let authors: string[] = [];
+    try {
+      const parsedSubjects = JSON.parse(String(row.subjects_json || '[]'));
+      if (Array.isArray(parsedSubjects)) {
+        subjects = parsedSubjects.filter((s): s is string => typeof s === 'string');
+      }
+    } catch {
+      subjects = [];
+    }
+    try {
+      const parsedAuthors = JSON.parse(String(row.authors_json || '[]'));
+      if (Array.isArray(parsedAuthors)) {
+        authors = parsedAuthors.filter((a): a is string => typeof a === 'string');
+      }
+    } catch {
+      authors = [];
+    }
+    searchHistory.push({
+      normalized: String(row.query_norm),
+      query: String(row.query_text),
+      subjects,
+      authors,
+      count: Math.max(1, Number(row.search_count ?? 1)),
+      lastSearchedAt: Number(row.last_searched_at ?? Date.now()),
+    });
+  }
+
+  return { savedBookIds, savedBooks, readingProgress, preferences, searchHistory };
 }
 
 export async function upsertSavedBook(
@@ -786,5 +843,79 @@ export async function saveSupportMessage(entry: {
       entry.message,
       Date.now(),
     ],
+  });
+}
+
+export async function upsertUserSearch(
+  userId: string,
+  entry: {
+    query: string;
+    normalized: string;
+    subjects: string[];
+    authors: string[];
+    lastSearchedAt?: number;
+  }
+): Promise<void> {
+  await ensureDatabaseSchema();
+  const db = getDbClient();
+  const now = entry.lastSearchedAt || Date.now();
+  await db.execute({
+    sql: `INSERT INTO user_search_history (
+            user_id, query_norm, query_text, subjects_json, authors_json, search_count, last_searched_at
+          ) VALUES (?, ?, ?, ?, ?, 1, ?)
+          ON CONFLICT(user_id, query_norm) DO UPDATE SET
+            query_text = excluded.query_text,
+            subjects_json = CASE
+              WHEN excluded.subjects_json != '[]' THEN excluded.subjects_json
+              ELSE user_search_history.subjects_json
+            END,
+            authors_json = CASE
+              WHEN excluded.authors_json != '[]' THEN excluded.authors_json
+              ELSE user_search_history.authors_json
+            END,
+            search_count = user_search_history.search_count + 1,
+            last_searched_at = excluded.last_searched_at`,
+    args: [
+      userId,
+      entry.normalized,
+      entry.query,
+      JSON.stringify(entry.subjects.slice(0, 8)),
+      JSON.stringify(entry.authors.slice(0, 4)),
+      now,
+    ],
+  });
+
+  // Cap stored history per user to 24 most recent queries
+  await db.execute({
+    sql: `DELETE FROM user_search_history
+          WHERE user_id = ?
+            AND query_norm NOT IN (
+              SELECT query_norm FROM user_search_history
+              WHERE user_id = ?
+              ORDER BY last_searched_at DESC
+              LIMIT 24
+            )`,
+    args: [userId, userId],
+  });
+}
+
+export async function deleteUserSearch(
+  userId: string,
+  normalizedQuery: string
+): Promise<void> {
+  await ensureDatabaseSchema();
+  const db = getDbClient();
+  await db.execute({
+    sql: `DELETE FROM user_search_history WHERE user_id = ? AND query_norm = ?`,
+    args: [userId, normalizedQuery],
+  });
+}
+
+export async function clearUserSearchHistory(userId: string): Promise<void> {
+  await ensureDatabaseSchema();
+  const db = getDbClient();
+  await db.execute({
+    sql: `DELETE FROM user_search_history WHERE user_id = ?`,
+    args: [userId],
   });
 }

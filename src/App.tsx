@@ -23,6 +23,7 @@ import {
   hydrateReadingStatesFromServer,
   registerReadingSyncHandlers,
 } from './services/archiveReaderApi';
+import { hydrateReaderSearchesFromServer } from './services/searchFeedService';
 import {
   fetchUserLibraryData,
   hasMemoryAuthToken,
@@ -106,7 +107,7 @@ export default function App() {
     });
   }, []);
 
-  const hydrateFromDatabase = useCallback(async () => {
+  const hydrateFromDatabase = useCallback(async (userIdOverride?: string) => {
     try {
       const bundle = await fetchUserLibraryData();
       if (!hasMemoryAuthToken()) return;
@@ -121,10 +122,14 @@ export default function App() {
       if (bundle.preferences) {
         setSyncedPrefs(bundle.preferences);
       }
+      const targetUserKey = userIdOverride || signedInUser?.email;
+      if (targetUserKey && bundle.searchHistory) {
+        hydrateReaderSearchesFromServer(targetUserKey.toLowerCase(), bundle.searchHistory);
+      }
     } catch {
       // Keep local view intact if sync fails transiently
     }
-  }, [registerBooks]);
+  }, [registerBooks, signedInUser?.email]);
 
   // Restore server-verified session on startup (if Keep me signed in cookie is valid)
   useEffect(() => {
@@ -135,7 +140,7 @@ export default function App() {
         if (res?.user) {
           setSignedInUser(res.user);
           setCurrentRoute('dashboard');
-          void hydrateFromDatabase();
+          void hydrateFromDatabase(res.user.email);
         }
       })
       .finally(() => {
@@ -231,7 +236,7 @@ export default function App() {
     setSelectedBookId(nextBookToListen ?? null);
     setReadingBookId(nextBookToRead ?? null);
     setCurrentRoute('dashboard');
-    void hydrateFromDatabase();
+    void hydrateFromDatabase(user.email);
     if (nextBookToListen && bookMap[nextBookToListen]) {
       void audioPlayer.playBook(bookMap[nextBookToListen]);
     }

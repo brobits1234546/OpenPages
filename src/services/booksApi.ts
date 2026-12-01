@@ -425,10 +425,152 @@ const ENDLESS_FEED_TOPICS: { query: string; fallbackCategory: BookCategory }[] =
   },
 ];
 
-/** Fetch standout books for the Dashboard Home editorial book slider */
+export interface SearchPersonalizationProfile {
+  queries: string[];
+  subjects?: string[];
+  authors?: string[];
+  preferredCategories?: BookCategory[];
+}
+
+export interface RecommendedFeedOptions {
+  category?: 'All' | BookCategory;
+  profile?: SearchPersonalizationProfile;
+  excludeIds?: string[];
+}
+
+function buildCategoryClause(category: 'All' | BookCategory): string {
+  if (category === 'All') return '';
+  if (category === 'Business') return ' subject:(business OR economics OR leadership)';
+  if (category === 'Psychology') return ' subject:(psychology OR behavior OR cognition)';
+  if (category === 'Productivity') return ' subject:(productivity OR habits OR self-help)';
+  return ' subject:(classic OR philosophy OR history)';
+}
+
+function interleaveUniqueBooks(
+  buckets: CatalogBook[][],
+  limit: number,
+  excludeIds?: Set<string>
+): CatalogBook[] {
+  const result: CatalogBook[] = [];
+  const seenKeys = new Set<string>();
+  const cursors = buckets.map(() => 0);
+  let remaining = true;
+
+  while (result.length < limit && remaining) {
+    remaining = false;
+    for (let i = 0; i < buckets.length; i++) {
+      const bucket = buckets[i];
+      while (cursors[i] < bucket.length) {
+        const candidate = bucket[cursors[i]];
+        cursors[i] += 1;
+        if (excludeIds?.has(candidate.id)) continue;
+        const dedupeKey = `${candidate.title.toLowerCase()}::${candidate.author.toLowerCase()}`;
+        if (seenKeys.has(candidate.id) || seenKeys.has(dedupeKey)) continue;
+        seenKeys.add(candidate.id);
+        seenKeys.add(dedupeKey);
+        result.push(candidate);
+        remaining = true;
+        break;
+      }
+      if (result.length >= limit) break;
+    }
+  }
+
+  return result;
+}
+
+/** Fetch standout books for the Dashboard Home editorial book slider, personalized by reader searches */
 export async function fetchFeaturedSliderBooks(
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  profile?: SearchPersonalizationProfile
 ): Promise<CatalogBook[]> {
+  const queries = (profile?.queries ?? []).map((q) => q.trim()).filter(Boolean);
+  const subjects = (profile?.subjects ?? []).map((s) => s.trim()).filter(Boolean);
+
+  if (queries.length > 0) {
+    try {
+      const primaryQuery = queries[0];
+      const secondaryQuery = queries[1];
+      const tertiaryTopic =
+        queries[2] || (subjects[0] ? `subject:"${subjects[0]}" language:eng` : undefined);
+
+      const tasks: Promise<CatalogBook[]>[] = [
+        queryOpenLibrary(
+          {
+            q: primaryQuery,
+            limit: '10',
+          },
+          'Business',
+          signal
+        ),
+      ];
+
+      if (secondaryQuery) {
+        tasks.push(
+          queryOpenLibrary(
+            {
+              q: secondaryQuery,
+              limit: '6',
+            },
+            'Business',
+            signal
+          )
+        );
+      }
+
+      if (tertiaryTopic) {
+        tasks.push(
+          queryOpenLibrary(
+            {
+              q: tertiaryTopic,
+              sort: 'rating',
+              limit: '6',
+            },
+            'Business',
+            signal
+          )
+        );
+      }
+
+      const settled = await Promise.allSettled(tasks);
+      const buckets: CatalogBook[][] = settled
+        .filter(
+          (res): res is PromiseFulfilledResult<CatalogBook[]> =>
+            res.status === 'fulfilled' && res.value.length > 0
+        )
+        .map((res) => res.value);
+
+      // Weight primary search slightly heavier on the spotlight slider (2 from latest, then interleave)
+      const weightedBuckets =
+        buckets.length > 1
+          ? [buckets[0].slice(0, 2), ...buckets.slice(1), buckets[0].slice(2)]
+          : buckets;
+
+      const personalized = interleaveUniqueBooks(weightedBuckets, 7);
+      if (personalized.length >= 4) {
+        return personalized;
+      }
+
+      // Top up to 6 slides if a niche search had few results
+      const general = await queryOpenLibrary(
+        {
+          q: 'subject:(bestseller OR classic literature OR psychology OR leadership) language:eng',
+          sort: 'rating',
+          limit: '10',
+        },
+        'Business',
+        signal
+      ).catch(() => CATALOG_BOOKS.slice(0, 6));
+
+      const combined = interleaveUniqueBooks([personalized, general], 6);
+      if (combined.length > 0) {
+        return combined;
+      }
+    } catch {
+      // Fall back gracefully below
+    }
+  }
+
   try {
     const books = await queryOpenLibrary(
       {
@@ -449,13 +591,157 @@ export async function fetchFeaturedSliderBooks(
   return CATALOG_BOOKS.slice(0, 6);
 }
 
-/** Fetch an endless page of recommended books for the infinite-scroll Home feed */
+/** Fetch a personalized or curated page of recommended books for the Home Feed System */
 export async function fetchRecommendedFeedPage(
   page: number,
-  limit = 10,
-  signal?: AbortSignal
+  limit = 12,
+  signal?: AbortSignal,
+  options: RecommendedFeedOptions = {}
 ): Promise<CatalogBook[]> {
   const safePage = Math.max(1, page);
+  const category = options.category ?? 'All';
+  const fallbackCategory: BookCategory =
+    category === 'All' ? 'Business' : category;
+  const excludeSet = options.excludeIds ? new Set(options.excludeIds) : undefined;
+  const categoryClause = buildCategoryClause(category);
+
+  const queries = (options.profile?.queries ?? [])
+    .map((q) => q.trim())
+    .filter(Boolean);
+  const subjects = (options.profile?.subjects ?? [])
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const authors = (options.profile?.authors ?? [])
+    .map((a) => a.trim())
+    .filter(Boolean);
+
+  if (queries.length > 0) {
+    try {
+      // Build a rotating personalized stream of queries + subjects + authors
+      const feedSources: { q: string; sort?: 'rating' | 'editions'; pageOffset: number }[] = [];
+
+      for (const q of queries.slice(0, 5)) {
+        feedSources.push({
+          q: category === 'All' ? q : `${q}${categoryClause}`,
+          pageOffset: 1,
+        });
+      }
+      for (const sub of subjects.slice(0, 4)) {
+        feedSources.push({
+          q: `subject:"${sub}" language:eng${categoryClause}`,
+          sort: 'rating',
+          pageOffset: 1,
+        });
+      }
+      for (const author of authors.slice(0, 2)) {
+        feedSources.push({
+          q: `author:"${author}" language:eng${categoryClause}`,
+          sort: 'editions',
+          pageOffset: 1,
+        });
+      }
+
+      if (safePage === 1) {
+        // Blend top 2-3 search sources immediately for a rich, search-tuned first page
+        const initialSources = feedSources.slice(0, Math.min(3, feedSources.length));
+        const settled = await Promise.allSettled(
+          initialSources.map((src, idx) =>
+            queryOpenLibrary(
+              {
+                q: src.q,
+                ...(src.sort ? { sort: src.sort } : {}),
+                page: '1',
+                limit: String(idx === 0 ? limit : Math.max(6, Math.ceil(limit * 0.7))),
+              },
+              fallbackCategory,
+              signal
+            )
+          )
+        );
+
+        const buckets = settled
+          .filter(
+            (res): res is PromiseFulfilledResult<CatalogBook[]> =>
+              res.status === 'fulfilled' && res.value.length > 0
+          )
+          .map((res) => res.value);
+
+        // If category filter made search too narrow, supplement with category leaders
+        if (category !== 'All' && buckets.flat().length < limit) {
+          const catFallback = await queryOpenLibrary(
+            {
+              q: CATEGORY_SUBJECT_MAP[category],
+              sort: 'rating',
+              page: '1',
+              limit: String(limit),
+            },
+            fallbackCategory,
+            signal
+          ).catch(() => [] as CatalogBook[]);
+          if (catFallback.length > 0) buckets.push(catFallback);
+        }
+
+        const blended = interleaveUniqueBooks(buckets, limit, excludeSet);
+        if (blended.length > 0) {
+          return blended;
+        }
+      } else {
+        // Subsequent infinite scroll pages walk through deeper pages of the reader's search feed
+        const streamPool = [
+          ...feedSources.map((s) => ({ q: s.q, sort: s.sort })),
+          ...ENDLESS_FEED_TOPICS.map((t) => ({
+            q: category === 'All' ? t.query : `${CATEGORY_SUBJECT_MAP[category]}`,
+            sort: 'rating' as const,
+          })),
+        ];
+        const sourceIdx = (safePage - 1) % streamPool.length;
+        const cyclePage = Math.floor((safePage - 1) / streamPool.length) + 1;
+        const chosen = streamPool[sourceIdx];
+
+        const books = await queryOpenLibrary(
+          {
+            q: chosen.q,
+            ...(chosen.sort ? { sort: chosen.sort } : {}),
+            page: String(cyclePage + (sourceIdx < feedSources.length ? 1 : 0)),
+            limit: String(limit + 8),
+          },
+          fallbackCategory,
+          signal
+        );
+
+        const filtered = interleaveUniqueBooks([books], limit, excludeSet);
+        if (filtered.length > 0) {
+          return filtered;
+        }
+      }
+    } catch {
+      // Fall through cleanly to topic/catalog fallback
+    }
+  }
+
+  // Default non-personalized (or category-filtered) endless feed pagination
+  if (category !== 'All') {
+    try {
+      const sortMode = safePage % 3 === 0 ? 'editions' : 'rating';
+      const books = await queryOpenLibrary(
+        {
+          q: CATEGORY_SUBJECT_MAP[category],
+          sort: sortMode,
+          page: String(safePage),
+          limit: String(limit + 8),
+        },
+        fallbackCategory,
+        signal
+      );
+      const filtered = interleaveUniqueBooks([books], limit, excludeSet);
+      if (filtered.length > 0) {
+        return filtered;
+      }
+    } catch {
+      // Fall through to local catalog fallback
+    }
+  }
+
   const topicIndex = (safePage - 1) % ENDLESS_FEED_TOPICS.length;
   const topicCyclePage = Math.floor((safePage - 1) / ENDLESS_FEED_TOPICS.length) + 1;
   const topic = ENDLESS_FEED_TOPICS[topicIndex];
@@ -472,19 +758,22 @@ export async function fetchRecommendedFeedPage(
       signal
     );
 
-    if (books.length > 0) {
-      return books.slice(0, limit);
+    const filtered = interleaveUniqueBooks([books], limit, excludeSet);
+    if (filtered.length > 0) {
+      return filtered;
     }
   } catch {
     // Fall back gracefully below
   }
 
   // Deterministic rotated fallback so scrolling never stalls if offline
-  const offset = ((safePage - 1) * 3) % CATALOG_BOOKS.length;
-  const rotated = [
-    ...CATALOG_BOOKS.slice(offset),
-    ...CATALOG_BOOKS.slice(0, offset),
-  ];
+  const localPool =
+    category === 'All'
+      ? CATALOG_BOOKS
+      : CATALOG_BOOKS.filter((b) => b.category === category);
+  const pool = localPool.length > 0 ? localPool : CATALOG_BOOKS;
+  const offset = ((safePage - 1) * 3) % pool.length;
+  const rotated = [...pool.slice(offset), ...pool.slice(0, offset)];
   return rotated.slice(0, Math.min(limit, rotated.length));
 }
 

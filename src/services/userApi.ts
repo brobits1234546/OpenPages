@@ -10,11 +10,21 @@ export interface UserPreferencesPayload {
   dailyPageGoal: number;
 }
 
+export interface SearchHistoryEntryPayload {
+  query: string;
+  normalized: string;
+  subjects: string[];
+  authors: string[];
+  count: number;
+  lastSearchedAt: number;
+}
+
 export interface UserDataBundle {
   savedBookIds: string[];
   savedBooks: CatalogBook[];
   readingProgress: Record<string, SavedReadingState>;
   preferences: UserPreferencesPayload;
+  searchHistory?: SearchHistoryEntryPayload[];
 }
 
 export interface HealthStatus {
@@ -272,6 +282,31 @@ export async function syncUserPreferencesToDb(
     method: 'PUT',
     body: JSON.stringify(prefs),
   });
+}
+
+export async function syncRecordSearchToDb(payload: {
+  query: string;
+  subjects: string[];
+  authors: string[];
+  lastSearchedAt: number;
+}): Promise<void> {
+  if (!memoryAuthToken) return;
+  await apiFetch('/api/user/searches', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function syncDeleteSearchFromDb(normalized: string): Promise<void> {
+  if (!memoryAuthToken) return;
+  await apiFetch(`/api/user/searches/${encodeURIComponent(normalized)}`, {
+    method: 'DELETE',
+  });
+}
+
+export async function syncClearSearchesInDb(): Promise<void> {
+  if (!memoryAuthToken) return;
+  await apiFetch('/api/user/searches', { method: 'DELETE' });
 }
 
 export async function sendSupportMessage(payload: {
