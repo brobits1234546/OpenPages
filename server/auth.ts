@@ -197,6 +197,7 @@ export interface OAuthStatePayload {
   origin: string;
   redirectUri: string;
   rememberMe: boolean;
+  flow: 'redirect' | 'tab';
   exp: number;
 }
 
@@ -205,6 +206,7 @@ export function signOAuthState(input: {
   origin: string;
   redirectUri: string;
   rememberMe: boolean;
+  flow?: 'redirect' | 'tab';
 }): string {
   const nowSec = Math.floor(Date.now() / 1000);
   const payload: OAuthStatePayload = {
@@ -213,6 +215,7 @@ export function signOAuthState(input: {
     origin: input.origin,
     redirectUri: input.redirectUri,
     rememberMe: input.rememberMe,
+    flow: input.flow === 'tab' ? 'tab' : 'redirect',
     exp: nowSec + 60 * 10, // 10 minutes
   };
   return signHmacToken(payload);
@@ -229,5 +232,8 @@ export function verifyOAuthState(stateToken: string): OAuthStatePayload | null {
   ) {
     return null;
   }
-  return parsed;
+  return {
+    ...parsed,
+    flow: parsed.flow === 'tab' ? 'tab' : 'redirect',
+  };
 }

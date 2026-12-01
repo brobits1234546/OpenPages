@@ -100,15 +100,23 @@ function setSessionCookie(
   req: Request,
   res: Response,
   token: string,
-  persistent: boolean
+  persistent: boolean,
+  sameSiteMode: 'auto' | 'lax' = 'auto'
 ): void {
   const https = isHttpsRequest(req);
   const maxAgeAttr = persistent
     ? `; Max-Age=${PERSISTENT_SESSION_TTL_SECONDS}`
     : '';
-  const cookieAttrs = https
-    ? `Path=/; HttpOnly; Secure; SameSite=None; Partitioned${maxAgeAttr}`
-    : `Path=/; HttpOnly; SameSite=Lax${maxAgeAttr}`;
+  let cookieAttrs: string;
+  if (sameSiteMode === 'lax') {
+    cookieAttrs = https
+      ? `Path=/; HttpOnly; Secure; SameSite=Lax${maxAgeAttr}`
+      : `Path=/; HttpOnly; SameSite=Lax${maxAgeAttr}`;
+  } else {
+    cookieAttrs = https
+      ? `Path=/; HttpOnly; Secure; SameSite=None; Partitioned${maxAgeAttr}`
+      : `Path=/; HttpOnly; SameSite=Lax${maxAgeAttr}`;
+  }
   res.setHeader(
     'Set-Cookie',
     `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}; ${cookieAttrs}`
@@ -230,6 +238,7 @@ async function issueSessionAndNotifyLogin(options: {
   rememberMe: boolean;
   workosSessionId?: string | null;
   sendLoginEmail: boolean;
+  sameSiteMode?: 'auto' | 'lax';
 }): Promise<{
   token: string;
   user: {
@@ -264,7 +273,13 @@ async function issueSessionAndNotifyLogin(options: {
     ttlSeconds,
   });
 
-  setSessionCookie(options.req, options.res, token, options.rememberMe);
+  setSessionCookie(
+    options.req,
+    options.res,
+    token,
+    options.rememberMe,
+    options.sameSiteMode ?? 'auto'
+  );
 
   if (options.sendLoginEmail && isSmtpConfigured()) {
     const meta = getClientRequestMeta(options.req);
@@ -878,6 +893,8 @@ export function createApiApp(): express.Express {
       }
 
       const rememberMe = req.query.rememberMe !== 'false';
+      const flow: 'redirect' | 'tab' =
+        req.query.flow === 'tab' ? 'tab' : 'redirect';
       const origin = resolveRequestOrigin(req);
       const redirectUri = `${origin}/api/auth/workos/callback`;
       const state = signOAuthState({
@@ -885,6 +902,7 @@ export function createApiApp(): express.Express {
         origin,
         redirectUri,
         rememberMe,
+        flow,
       });
 
       const url = buildWorkosAuthorizationUrl({
@@ -909,6 +927,26 @@ export function createApiApp(): express.Express {
     const stateData = rawState ? verifyOAuthState(rawState) : null;
     const fallbackOrigin = resolveRequestOrigin(req);
     const targetOrigin = stateData?.origin || fallbackOrigin;
+    const flow = stateData?.flow ?? 'redirect';
+
+    const respondWithError = (message: string) => {
+      if (flow === 'redirect') {
+        const dest = new URL('/', targetOrigin);
+        dest.searchParams.set('auth_error', message);
+        res.redirect(302, dest.toString());
+        return;
+      }
+      res
+        .status(400)
+        .type('html')
+        .send(
+          renderOAuthPopupResultHtml({
+            ok: false,
+            targetOrigin,
+            error: message,
+          })
+        );
+    };
 
     const oauthError =
       typeof req.query.error_description === 'string'
@@ -918,45 +956,20 @@ export function createApiApp(): express.Express {
         : '';
 
     if (oauthError) {
-      res
-        .status(400)
-        .type('html')
-        .send(
-          renderOAuthPopupResultHtml({
-            ok: false,
-            targetOrigin,
-            error: oauthError,
-          })
-        );
+      respondWithError(oauthError);
       return;
     }
 
     if (!stateData) {
-      res
-        .status(400)
-        .type('html')
-        .send(
-          renderOAuthPopupResultHtml({
-            ok: false,
-            targetOrigin,
-            error: 'Sign-in verification state expired or was invalid. Please try again.',
-          })
-        );
+      respondWithError(
+        'Sign-in verification state expired or was invalid. Please try again.'
+      );
       return;
     }
 
     const code = typeof req.query.code === 'string' ? req.query.code.trim() : '';
     if (!code) {
-      res
-        .status(400)
-        .type('html')
-        .send(
-          renderOAuthPopupResultHtml({
-            ok: false,
-            targetOrigin,
-            error: 'Missing authorization code from WorkOS.',
-          })
-        );
+      respondWithError('Missing authorization code from WorkOS.');
       return;
     }
 
@@ -984,7 +997,13 @@ export function createApiApp(): express.Express {
         rememberMe: stateData.rememberMe,
         workosSessionId: profile.workosSessionId,
         sendLoginEmail: true,
+        sameSiteMode: flow === 'redirect' ? 'lax' : 'auto',
       });
+
+      if (flow === 'redirect') {
+        res.redirect(302, targetOrigin || '/');
+        return;
+      }
 
       res
         .status(200)
@@ -999,16 +1018,9 @@ export function createApiApp(): express.Express {
         );
     } catch (err) {
       console.error('[auth/workos/callback]', err);
-      res
-        .status(500)
-        .type('html')
-        .send(
-          renderOAuthPopupResultHtml({
-            ok: false,
-            targetOrigin,
-            error: 'Unable to complete WorkOS sign-in. Please verify your WorkOS Redirect URI and credentials.',
-          })
-        );
+      respondWithError(
+        'Unable to complete WorkOS sign-in. Please verify your WorkOS Redirect URI and credentials.'
+      );
     }
   };
 

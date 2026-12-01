@@ -116,10 +116,12 @@ export async function loginWithPassword(payload: {
 export async function getWorkosAuthUrl(payload: {
   provider: 'Google' | 'Microsoft';
   rememberMe: boolean;
+  flow?: 'redirect' | 'tab';
 }): Promise<{ url: string; redirectUri?: string }> {
   const params = new URLSearchParams({
     provider: payload.provider.toLowerCase(),
     rememberMe: payload.rememberMe ? 'true' : 'false',
+    flow: payload.flow === 'tab' ? 'tab' : 'redirect',
   });
   return apiFetch<{ url: string; redirectUri?: string }>(
     `/api/auth/workos/url?${params.toString()}`,

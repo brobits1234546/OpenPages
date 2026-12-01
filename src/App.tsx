@@ -40,7 +40,25 @@ import {
 export default function App() {
   const [signedInUser, setSignedInUser] = useState<SignedInUser | null>(null);
   const [sessionChecked, setSessionChecked] = useState(false);
-  const [currentRoute, setCurrentRoute] = useState<PageRoute>('home');
+  const [authErrorNotice, setAuthErrorNotice] = useState<string | null>(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const err = params.get('auth_error');
+      if (err) {
+        params.delete('auth_error');
+        const qs = params.toString();
+        const nextUrl = `${window.location.pathname}${qs ? `?${qs}` : ''}${window.location.hash}`;
+        window.history.replaceState({}, '', nextUrl);
+        return err;
+      }
+    } catch {
+      // Ignore query parse error
+    }
+    return null;
+  });
+  const [currentRoute, setCurrentRoute] = useState<PageRoute>(() =>
+    authErrorNotice ? 'login' : 'home'
+  );
   const [searchQuery, setSearchQuery] = useState('');
   const [savedIds, setSavedIds] = useState<BookCoverId[]>([
     'first-90-days',
@@ -427,8 +445,14 @@ export default function App() {
                       className="transform-gpu"
                     >
                       <LoginPage
-                        onSignIn={handleSignIn}
-                        onNavigate={handleNavigate}
+                        onSignIn={(user, token) => {
+                          setAuthErrorNotice(null);
+                          handleSignIn(user, token);
+                        }}
+                        onNavigate={(route) => {
+                          setAuthErrorNotice(null);
+                          handleNavigate(route);
+                        }}
                         authNotice={
                           pendingReadBookId
                             ? 'Sign in or create an account to read this book.'
@@ -436,6 +460,7 @@ export default function App() {
                             ? 'Sign in or create an account to listen to this audiobook.'
                             : undefined
                         }
+                        initialError={authErrorNotice}
                       />
                     </motion.div>
                   )}

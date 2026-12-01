@@ -35,6 +35,7 @@ interface LoginPageProps {
   onSignIn: (user: SignedInUser, token: string) => void;
   onNavigate: (route: PageRoute) => void;
   authNotice?: string;
+  initialError?: string | null;
 }
 
 type AuthMode = 'login' | 'signup' | 'reset';
@@ -81,7 +82,12 @@ function MicrosoftBrandLogo() {
   );
 }
 
-export function LoginPage({ onSignIn, onNavigate, authNotice }: LoginPageProps) {
+export function LoginPage({
+  onSignIn,
+  onNavigate,
+  authNotice,
+  initialError,
+}: LoginPageProps) {
   const [mode, setMode] = useState<AuthMode>('login');
   const [step, setStep] = useState<'credentials' | 'otp'>('credentials');
 
@@ -101,7 +107,9 @@ export function LoginPage({ onSignIn, onNavigate, authNotice }: LoginPageProps) 
     'Google' | 'Microsoft' | null
   >(null);
   const [resendCooldown, setResendCooldown] = useState(0);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(
+    initialError ?? null
+  );
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [supportEmail, setSupportEmail] = useState('openpagesnetwork.team@gmail.com');
 
@@ -156,22 +164,35 @@ export function LoginPage({ onSignIn, onNavigate, authNotice }: LoginPageProps) 
     setStatusMessage(null);
     setOauthProviderLoading(provider);
 
-    // Open blank popup synchronously on user click to prevent browser popup blockers
-    const width = 520;
-    const height = 660;
-    const left = Math.max(
-      0,
-      Math.round(window.screenX + (window.outerWidth - width) / 2)
-    );
-    const top = Math.max(
-      0,
-      Math.round(window.screenY + (window.outerHeight - height) / 2)
-    );
-    const popup = window.open(
-      'about:blank',
-      'openpages_workos_oauth',
-      `width=${width},height=${height},left=${left},top=${top},resizable=yes,scrollbars=yes`
-    );
+    let isInIframe = false;
+    try {
+      isInIframe = window.self !== window.top;
+    } catch {
+      isInIframe = true;
+    }
+
+    // Standard top-level browser (e.g. https://openpagesbook.vercel.app/): direct full-page redirect (no modal/popup)
+    if (!isInIframe) {
+      try {
+        const { url } = await getWorkosAuthUrl({
+          provider,
+          rememberMe,
+          flow: 'redirect',
+        });
+        window.location.assign(url);
+      } catch (err) {
+        setOauthProviderLoading(null);
+        setErrorMessage(
+          err instanceof Error
+            ? err.message
+            : `Unable to launch ${provider} sign-in. Please try again.`
+        );
+      }
+      return;
+    }
+
+    // Embedded iframe preview fallback: open a full browser tab (not a sized modal dialog) because Google/Microsoft block framing
+    const authTab = window.open('about:blank', '_blank');
 
     let finished = false;
     let closePollTimer: number | null = null;
@@ -218,13 +239,16 @@ export function LoginPage({ onSignIn, onNavigate, authNotice }: LoginPageProps) 
     window.addEventListener('message', handleMessage);
 
     try {
-      const { url } = await getWorkosAuthUrl({ provider, rememberMe });
+      const { url } = await getWorkosAuthUrl({
+        provider,
+        rememberMe,
+        flow: 'tab',
+      });
 
-      if (popup && !popup.closed) {
-        popup.location.replace(url);
+      if (authTab && !authTab.closed) {
+        authTab.location.replace(url);
         closePollTimer = window.setInterval(() => {
-          if (popup.closed && !finished) {
-            // Brief delay so postMessage delivered right before close still processes
+          if (authTab.closed && !finished) {
             window.setTimeout(() => {
               if (!finished) {
                 cleanup();
@@ -234,14 +258,13 @@ export function LoginPage({ onSignIn, onNavigate, authNotice }: LoginPageProps) 
           }
         }, 350);
       } else {
-        // Fallback when popups are blocked (e.g. mobile in-app browser)
         cleanup();
         window.location.assign(url);
       }
     } catch (err) {
       cleanup();
-      if (popup && !popup.closed) {
-        popup.close();
+      if (authTab && !authTab.closed) {
+        authTab.close();
       }
       setOauthProviderLoading(null);
       setErrorMessage(
