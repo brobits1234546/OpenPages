@@ -462,43 +462,86 @@ async function downloadBinaryWithProgress(
   onProgress?: (percent: number) => void,
   signal?: AbortSignal
 ): Promise<ArrayBuffer> {
-  const res = await fetch(url, { signal });
-  if (!res.ok) {
-    throw new Error(`HTTP ${res.status}`);
+  const controller = new AbortController();
+  let stallTimer: ReturnType<typeof setTimeout> | null = null;
+  const resetStallTimer = () => {
+    if (stallTimer) clearTimeout(stallTimer);
+    stallTimer = setTimeout(() => controller.abort(), 14000);
+  };
+  const onExternalAbort = () => controller.abort();
+
+  if (signal) {
+    if (signal.aborted) {
+      throw new DOMException('Aborted', 'AbortError');
+    }
+    signal.addEventListener('abort', onExternalAbort, { once: true });
   }
 
-  const contentLength = Number(res.headers.get('content-length') ?? 0) || expectedSize;
+  resetStallTimer();
 
-  if (onProgress && res.body && typeof res.body.getReader === 'function') {
-    const reader = res.body.getReader();
-    const chunks: Uint8Array[] = [];
-    let received = 0;
+  try {
+    const res = await fetch(url, { signal: controller.signal });
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status}`);
+    }
 
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      if (value) {
-        chunks.push(value);
-        received += value.byteLength;
-        if (contentLength > 0) {
-          onProgress(Math.min(99, Math.round((received / contentLength) * 100)));
+    const contentType = (res.headers.get('content-type') || '').toLowerCase();
+    if (contentType.includes('text/html')) {
+      throw new Error('Mirror returned HTML instead of EPUB binary');
+    }
+
+    const contentLength = Number(res.headers.get('content-length') ?? 0) || expectedSize;
+
+    if (res.body && typeof res.body.getReader === 'function') {
+      const reader = res.body.getReader();
+      const chunks: Uint8Array[] = [];
+      let received = 0;
+
+      while (true) {
+        resetStallTimer();
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value) {
+          if (chunks.length === 0 && value.byteLength >= 2) {
+            if (value[0] !== 0x50 || value[1] !== 0x4b) {
+              try {
+                await reader.cancel();
+              } catch {
+                // Ignore cancel error
+              }
+              throw new Error('Response is not a valid EPUB archive');
+            }
+          }
+          chunks.push(value);
+          received += value.byteLength;
+          if (onProgress) {
+            if (contentLength > 0) {
+              onProgress(Math.min(99, Math.max(2, Math.round((received / contentLength) * 100))));
+            } else {
+              const est = Math.round(12 + 78 * (1 - Math.exp(-received / 650_000)));
+              onProgress(Math.min(95, est));
+            }
+          }
         }
       }
+
+      const combined = new Uint8Array(received);
+      let offset = 0;
+      for (const chunk of chunks) {
+        combined.set(chunk, offset);
+        offset += chunk.byteLength;
+      }
+      onProgress?.(100);
+      return combined.buffer;
     }
 
-    const combined = new Uint8Array(received);
-    let offset = 0;
-    for (const chunk of chunks) {
-      combined.set(chunk, offset);
-      offset += chunk.byteLength;
-    }
-    onProgress(100);
-    return combined.buffer;
+    const buf = await res.arrayBuffer();
+    onProgress?.(100);
+    return buf;
+  } finally {
+    if (stallTimer) clearTimeout(stallTimer);
+    signal?.removeEventListener('abort', onExternalAbort);
   }
-
-  const buf = await res.arrayBuffer();
-  onProgress?.(100);
-  return buf;
 }
 
 function resolveOpfRelativePath(opfPath: string, href: string): string {
@@ -599,7 +642,7 @@ export async function fetchEpubArrayBuffer(
   }
 
   const existing = inFlightBuffers.get(cacheKey);
-  if (existing) return existing;
+  if (existing && !signal) return existing;
 
   const task = (async () => {
     const idbBuffer = await getCachedEpubBuffer(cacheKey);
@@ -609,7 +652,10 @@ export async function fetchEpubArrayBuffer(
       return idbBuffer;
     }
 
-    const urls = [candidate.downloadUrl, candidate.fallbackUrl];
+    const proxyUrl = `/api/archive-epub?identifier=${encodeURIComponent(
+      candidate.identifier
+    )}&file=${encodeURIComponent(candidate.fileName)}`;
+    const urls = [proxyUrl, candidate.downloadUrl, candidate.fallbackUrl].filter(Boolean);
     let lastErr: unknown = null;
 
     for (const url of urls) {
@@ -631,6 +677,9 @@ export async function fetchEpubArrayBuffer(
         void setCachedEpubBuffer(cacheKey, cleanBuffer);
         return cleanBuffer;
       } catch (err) {
+        if (signal?.aborted) {
+          throw new DOMException('Aborted', 'AbortError');
+        }
         lastErr = err;
       }
     }
@@ -638,7 +687,9 @@ export async function fetchEpubArrayBuffer(
     throw lastErr ?? new Error('Unable to download EPUB edition');
   })();
 
-  inFlightBuffers.set(cacheKey, task);
+  if (!signal) {
+    inFlightBuffers.set(cacheKey, task);
+  }
   try {
     return await task;
   } finally {

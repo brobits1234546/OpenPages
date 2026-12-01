@@ -20,7 +20,7 @@ export function TrendingSection() {
   return (
     <section
       aria-label="Trending and Popular eBooks"
-      className="relative w-full px-6 sm:px-10 lg:px-14 pt-6 pb-16 lg:pb-20"
+      className="relative w-full px-4 sm:px-10 lg:px-14 pt-4 sm:pt-6 pb-12 lg:pb-20"
     >
       {/* Bold Structural Horizontal Rule */}
       <motion.div
@@ -65,7 +65,7 @@ export function TrendingSection() {
       </motion.div>
 
       {/* Editorial Statement & Dual-Square Action Cluster */}
-      <div className="pt-10 lg:pt-12 flex flex-col sm:flex-row sm:items-center justify-between gap-10">
+      <div className="pt-8 sm:pt-10 lg:pt-12 flex flex-col sm:flex-row sm:items-center justify-between gap-7 sm:gap-10">
         <motion.div
           initial={{ opacity: 0, y: 20 }}
           whileInView={{ opacity: 1, y: 0 }}
@@ -78,7 +78,7 @@ export function TrendingSection() {
             className="hidden sm:block w-[1.5px] h-[96px] bg-[#181716] shrink-0"
           />
 
-          <p className="text-[22px] sm:text-[26px] xl:text-[28px] leading-[1.42] tracking-[-0.015em] font-medium text-[#181716] max-w-[540px]">
+          <p className="text-[19.5px] sm:text-[26px] xl:text-[28px] leading-[1.4] sm:leading-[1.42] tracking-[-0.015em] font-medium text-[#181716] max-w-[540px]">
             Our most popular and trending{' '}
             <strong className="font-display font-extrabold text-[#141414]">
               eBooks
@@ -125,7 +125,7 @@ export function TrendingSection() {
           whileInView={{ opacity: 1, scale: 1 }}
           viewport={{ once: true, amount: 0.3 }}
           transition={{ duration: 0.62, delay: 0.2, ease: [0.16, 1, 0.3, 1] }}
-          className="flex justify-start sm:justify-end items-center shrink-0"
+          className="flex justify-end items-center shrink-0 self-end sm:self-auto"
         >
           <div className="relative w-[108px] h-[108px]">
             {/* Top-Left Ink Black Arrow Square */}

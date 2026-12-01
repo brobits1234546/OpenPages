@@ -44,8 +44,8 @@ export function Header({
       transition={{ duration: 0.55, ease: [0.16, 1, 0.3, 1] }}
       className="relative z-30 w-full"
     >
-      <div className="w-full px-6 sm:px-10 lg:px-14">
-        <div className="flex items-center justify-between gap-6 py-7 lg:py-8">
+      <div className="px-4 sm:px-10 lg:px-14">
+        <div className="flex items-center justify-between gap-3 sm:gap-6 py-4 sm:py-7 lg:py-8">
           {/* Zone 1: Wordmark */}
           <motion.a
             href="#top"
@@ -54,7 +54,7 @@ export function Header({
               onNavigate('home');
             }}
             whileHover="hover"
-            className="inline-flex items-baseline font-display font-black text-[26px] sm:text-[29px] tracking-[-0.045em] text-[#141414] whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#141414]"
+            className="inline-flex items-baseline font-display font-black text-[24px] sm:text-[29px] tracking-[-0.045em] text-[#141414] whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#141414]"
           >
             <span>OpenPages</span>
             <motion.span
@@ -167,23 +167,48 @@ export function Header({
                       : 'group-hover:text-[#F4F0EC]'
                   }`}
                 >
-                  Create Account
+                  Join
                 </span>
               </motion.button>
             )}
           </div>
 
           {/* Mobile / Tablet Compact Controls */}
-          <div className="flex lg:hidden items-center gap-3">
+          <div className="flex lg:hidden items-center gap-2 shrink-0">
+            {user ? (
+              <button
+                type="button"
+                onClick={() => onNavigate('dashboard')}
+                className="h-10 px-3.5 border-[1.5px] border-[#141414] bg-[#141414] text-[#F4F0EC] text-[13px] font-semibold whitespace-nowrap cursor-pointer"
+              >
+                Library
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  onNavigate('login');
+                  setMobileMenuOpen(false);
+                }}
+                className={`h-10 px-4 border-[1.5px] border-[#141414] text-[13px] font-semibold whitespace-nowrap cursor-pointer transition-colors ${
+                  currentRoute === 'login'
+                    ? 'bg-[#141414] text-[#F4F0EC]'
+                    : 'text-[#141414] hover:bg-[#141414] hover:text-[#F4F0EC]'
+                }`}
+              >
+                Join
+              </button>
+            )}
+
             <motion.button
               type="button"
               whileTap={{ scale: 0.94 }}
               onClick={() => setMobileMenuOpen((prev) => !prev)}
-              aria-label={mobileMenuOpen ? 'Close menu' : 'Open menu'}
+              aria-label={mobileMenuOpen ? 'Close search menu' : 'Open search menu'}
               aria-expanded={mobileMenuOpen}
               className="w-10 h-10 border-[1.5px] border-[#141414] inline-flex items-center justify-center text-[#141414] cursor-pointer"
             >
-              {mobileMenuOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
+              {mobileMenuOpen ? <X className="w-4 h-4" /> : <Search className="w-4 h-4" />}
             </motion.button>
           </div>
         </div>
@@ -207,21 +232,35 @@ export function Header({
             transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
             className="lg:hidden overflow-hidden border-b border-[#B9B2AA] bg-[#DFD9D3]/95 backdrop-blur-sm"
           >
-            <div className="w-full px-6 sm:px-10 py-5">
+            <div className="w-full px-4 sm:px-10 py-4">
               <form
                 onSubmit={handleFormSubmit}
-                className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3"
+                className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 sm:gap-3"
               >
-                <div className="flex items-center bg-white h-11 px-4 flex-1 border border-black/8">
+                <div className="flex items-center bg-white h-11 px-3.5 flex-1 border border-[#141414]/15 focus-within:border-[#141414]">
                   <input
                     type="text"
                     value={searchQuery}
                     onChange={(e) => onSearchChange(e.target.value)}
                     placeholder="Search book here..."
                     aria-label="Search books"
-                    className="w-full bg-transparent text-[14px] text-[#141414] placeholder:text-[#8E8983] focus:outline-none"
+                    className="w-full bg-transparent text-[16px] sm:text-[14px] text-[#141414] placeholder:text-[#8E8983] focus:outline-none pr-2"
                   />
-                  <button type="submit" aria-label="Submit search" className="cursor-pointer">
+                  {searchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => onSearchChange('')}
+                      aria-label="Clear search"
+                      className="p-1 text-[#6F6A64] hover:text-[#141414] cursor-pointer mr-1"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                  <button
+                    type="submit"
+                    aria-label="Submit search"
+                    className="p-1 cursor-pointer inline-flex items-center justify-center"
+                  >
                     <Search className="w-4 h-4 text-[#141414] shrink-0" />
                   </button>
                 </div>
@@ -245,7 +284,7 @@ export function Header({
                     }}
                     className="h-11 px-6 border-[1.5px] border-[#141414] text-[14px] font-semibold text-[#141414] hover:bg-[#141414] hover:text-[#F4F0EC] transition-colors cursor-pointer whitespace-nowrap"
                   >
-                    Create Account
+                    Join
                   </button>
                 )}
               </form>

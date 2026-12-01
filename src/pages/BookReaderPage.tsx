@@ -64,6 +64,7 @@ type ContentsTab = 'chapters' | 'bookmarks' | 'editions';
 interface BookReaderPageProps {
   book: CatalogBook;
   isSaved: boolean;
+  initialViewMode?: 'text' | 'epub';
   onBack: () => void;
   onToggleSave: (id: BookCoverId) => void;
 }
@@ -334,6 +335,7 @@ function TitlePageCoverArt({
 export function BookReaderPage({
   book,
   isSaved,
+  initialViewMode,
   onBack,
   onToggleSave,
 }: BookReaderPageProps) {
@@ -348,7 +350,9 @@ export function BookReaderPage({
   const [pageInputText, setPageInputText] = useState('1');
   const [pageDirection, setPageDirection] = useState(1);
 
-  const [viewMode, setViewMode] = useState<ReaderViewMode>('text');
+  const [viewMode, setViewMode] = useState<ReaderViewMode>(
+    () => initialViewMode ?? 'text'
+  );
   const [layoutMode, setLayoutMode] = useState<ReaderLayoutMode>('single');
   const [isWideViewport, setIsWideViewport] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.innerWidth >= 1024 : true
@@ -1342,9 +1346,9 @@ export function BookReaderPage({
       {/* Clean Aligned OpenPages Reading Top Bar */}
       {!focusMode && (
         <header className={`shrink-0 z-30 border-b ${styles.bar}`}>
-          <div className="px-3 sm:px-6 lg:px-8 h-[64px] flex items-center justify-between gap-3 sm:gap-5">
+          <div className="px-2.5 sm:px-6 lg:px-8 h-[56px] sm:h-[64px] flex items-center justify-between gap-2 sm:gap-5">
             {/* Left Zone: Back + Cover + Title + Info + Author */}
-            <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 lg:w-[290px] xl:w-[320px] shrink-0">
+            <div className="flex items-center gap-2 sm:gap-3 min-w-0 lg:w-[290px] xl:w-[320px] shrink-0">
               <button
                 type="button"
                 onClick={onBack}
@@ -1373,7 +1377,7 @@ export function BookReaderPage({
 
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5 min-w-0">
-                  <h1 className="font-display font-bold text-[14.5px] sm:text-[15px] tracking-[-0.015em] leading-tight truncate">
+                  <h1 className="font-display font-bold text-[14px] sm:text-[15px] tracking-[-0.015em] leading-tight truncate max-w-[140px] sm:max-w-none">
                     {book.title}
                   </h1>
                   <button
@@ -1691,7 +1695,7 @@ export function BookReaderPage({
                   value={bookSearchQuery}
                   onChange={(e) => setBookSearchQuery(e.target.value)}
                   placeholder="Find phrase, character, or term..."
-                  className="w-full min-w-0 bg-transparent text-[13.5px] focus:outline-none"
+                  className="w-full min-w-0 bg-transparent text-[16px] sm:text-[13.5px] focus:outline-none"
                 />
                 {bookSearchQuery && (
                   <button
@@ -1851,7 +1855,7 @@ export function BookReaderPage({
                         value={chapterFilter}
                         onChange={(e) => setChapterFilter(e.target.value)}
                         placeholder="Filter chapters..."
-                        className="w-full min-w-0 bg-transparent text-[13px] focus:outline-none"
+                        className="w-full min-w-0 bg-transparent text-[16px] sm:text-[13px] focus:outline-none"
                       />
                     </div>
                   </div>
@@ -2119,7 +2123,7 @@ export function BookReaderPage({
                       value={customSearch}
                       onChange={(e) => setCustomSearch(e.target.value)}
                       placeholder="Enter book title or author..."
-                      className="w-full bg-transparent text-[13.5px] focus:outline-none"
+                      className="w-full bg-transparent text-[16px] sm:text-[13.5px] focus:outline-none"
                     />
                   </div>
                   <button
@@ -2178,7 +2182,7 @@ export function BookReaderPage({
                   onTouchStart={handleBookTouchStart}
                   onTouchEnd={handleBookTouchEnd}
                   className={`flex-1 min-h-0 flex items-center justify-center ${
-                    focusMode ? 'p-3 sm:p-6 pb-16' : 'p-2.5 sm:p-5 lg:px-7 lg:py-4'
+                    focusMode ? 'p-1.5 sm:p-6 pb-14 sm:pb-16' : 'p-1.5 sm:p-5 lg:px-7 lg:py-4'
                   }`}
                 >
                   {(() => {
@@ -2507,8 +2511,8 @@ export function BookReaderPage({
                           ref={scrollRef}
                           className={`relative flex-1 min-w-0 h-full overflow-y-auto overscroll-contain ${
                             side === 'single'
-                              ? 'px-5 py-5 sm:px-10 sm:py-7 lg:px-12 lg:py-8'
-                              : 'px-5 py-5 sm:px-8 sm:py-7 lg:px-9 lg:py-7'
+                              ? 'px-4 py-4 sm:px-10 sm:py-7 lg:px-12 lg:py-8'
+                              : 'px-4 py-4 sm:px-8 sm:py-7 lg:px-9 lg:py-7'
                           } flex flex-col justify-between`}
                         >
                           {side === 'right' && (
@@ -2567,7 +2571,7 @@ export function BookReaderPage({
                         transition={{ duration: 0.22, ease: GPU_EASE }}
                         className={`relative w-full h-full ${
                           isShowingTwoPageSpread ? 'max-w-[1080px] max-h-[790px]' : ''
-                        } p-1.5 sm:p-2 border rounded-[10px] transition-colors ${styles.bookOuter}`}
+                        } p-1 sm:p-2 border rounded-[8px] sm:rounded-[10px] transition-colors ${styles.bookOuter}`}
                       >
                         <div
                           className={`relative w-full h-full border rounded-[6px] overflow-hidden flex ${styles.sheet}`}
@@ -2604,13 +2608,13 @@ export function BookReaderPage({
                   <footer
                     className={`shrink-0 z-20 border-t pb-[env(safe-area-inset-bottom)] transition-colors ${styles.bar}`}
                   >
-                    <div className="w-full max-w-[920px] mx-auto px-3 sm:px-6 h-[56px] flex items-center justify-between gap-3">
+                    <div className="w-full max-w-[920px] mx-auto px-2.5 sm:px-6 h-[52px] sm:h-[56px] flex items-center justify-between gap-2 sm:gap-3">
                       <button
                         type="button"
                         disabled={!canGoPrev}
                         onClick={handlePrevPage}
                         aria-label="Previous page"
-                        className={`h-9 px-3.5 sm:px-4 border text-[13px] font-semibold inline-flex items-center gap-1.5 disabled:opacity-35 disabled:cursor-default transition-colors cursor-pointer shrink-0 ${styles.button}`}
+                        className={`h-9 px-2.5 sm:px-4 border text-[13px] font-semibold inline-flex items-center gap-1 sm:gap-1.5 disabled:opacity-35 disabled:cursor-default transition-colors cursor-pointer shrink-0 ${styles.button}`}
                       >
                         <ChevronLeft className="w-4 h-4" />
                         <span>Previous</span>
@@ -2618,7 +2622,7 @@ export function BookReaderPage({
 
                       <form
                         onSubmit={handlePageInputSubmit}
-                        className={`flex items-center gap-2 text-[13px] font-medium tabular-nums ${styles.muted}`}
+                        className={`flex items-center gap-1.5 sm:gap-2 text-[12.5px] sm:text-[13px] font-medium tabular-nums ${styles.muted}`}
                       >
                         <BookOpen className="w-4 h-4 shrink-0 opacity-75 hidden sm:block" />
                         <input
@@ -2637,7 +2641,7 @@ export function BookReaderPage({
                             }
                           }}
                           aria-label="Current page number"
-                          className={`w-12 h-8 text-center border text-[13px] font-semibold tabular-nums focus:outline-none ${styles.button}`}
+                          className={`w-11 sm:w-12 h-8 text-center border text-[16px] sm:text-[13px] font-semibold tabular-nums focus:outline-none ${styles.button}`}
                         />
                         <span>/ {totalPages}</span>
                       </form>
@@ -2647,7 +2651,7 @@ export function BookReaderPage({
                         disabled={!canGoNext}
                         onClick={handleNextPage}
                         aria-label="Next page"
-                        className={`h-9 px-3.5 sm:px-4 border text-[13px] font-semibold inline-flex items-center gap-1.5 disabled:opacity-35 disabled:cursor-default transition-colors cursor-pointer shrink-0 ${styles.button}`}
+                        className={`h-9 px-2.5 sm:px-4 border text-[13px] font-semibold inline-flex items-center gap-1 sm:gap-1.5 disabled:opacity-35 disabled:cursor-default transition-colors cursor-pointer shrink-0 ${styles.button}`}
                       >
                         <span>Next</span>
                         <ChevronRight className="w-4 h-4" />

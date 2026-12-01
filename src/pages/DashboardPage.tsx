@@ -5,17 +5,18 @@ import {
   ArrowLeft,
   ArrowRight,
   ArrowUpDown,
+  Bell,
   BookCopy,
   BookOpen,
   Bookmark,
   Check,
   Clock,
   Compass,
+  Download,
   Flame,
   Home,
   LayoutGrid,
   LogOut,
-  Menu,
   Moon,
   Search,
   Settings,
@@ -50,11 +51,26 @@ import {
   syncUserPreferencesToDb,
   type UserPreferencesPayload,
 } from '../services/userApi';
+import {
+  getActiveDownloads,
+  getDownloadedBooksMetadataSync,
+  listLocalDownloads,
+  subscribeDownloads,
+} from '../services/downloadService';
+import {
+  clearAllNotifications,
+  markAllNotificationsRead,
+  markNotificationRead,
+  removeNotification,
+  subscribeNotifications,
+  type AppNotification,
+} from '../services/notificationsService';
 import type { SignedInUser } from '../components/Header';
 import { BookCoverArt } from '../components/BookCoverArt';
 import { TiltBookCard } from '../components/TiltBookCard';
 import { SidebarAudioPlayer } from '../components/SidebarAudioPlayer';
 import { ReaderStatusView } from '../components/ReaderStatusView';
+import { DownloadsView } from '../components/DownloadsView';
 import { SupportContactPanel } from '../components/SupportContactPanel';
 import type { AudiobookPlayerController } from '../hooks/useAudiobookPlayer';
 import { BookDetailPage } from './BookDetailPage';
@@ -68,6 +84,7 @@ type SidebarSection =
   | 'my-library'
   | 'history'
   | 'status'
+  | 'downloads'
   | 'settings';
 
 type DashboardTheme = 'dark' | 'light';
@@ -99,7 +116,7 @@ interface DashboardPageProps {
   onCloseBook: () => void;
   onRegisterBooks: (books: CatalogBook[]) => void;
   onToggleSave: (id: BookCoverId) => void;
-  onReadBook: (id: BookCoverId) => void;
+  onReadBook: (id: BookCoverId, initialMode?: 'text' | 'epub') => void;
   onListenNow: (id: BookCoverId) => void;
   onAddToQueue: (book: CatalogBook) => void;
   onSignOut: () => void;
@@ -120,14 +137,6 @@ const SIDEBAR_ITEMS: {
   { id: 'history', label: 'Reading History', shortLabel: 'History', icon: Clock },
   { id: 'status', label: 'Status', shortLabel: 'Status', icon: Activity },
   { id: 'settings', label: 'Settings', shortLabel: 'Settings', icon: Settings },
-];
-
-const MOBILE_BOTTOM_ITEMS: SidebarSection[] = [
-  'home',
-  'discover',
-  'all-books',
-  'trending',
-  'my-library',
 ];
 
 const GENRE_OPTIONS: readonly ('All' | BookCategory)[] = [
@@ -384,12 +393,70 @@ export function DashboardPage({
     () => initialPreferences?.dashTheme ?? loadDashboardTheme()
   );
   const [activeSection, setActiveSection] = useState<SidebarSection>('home');
-  const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [showWelcomeAlert, setShowWelcomeAlert] = useState(true);
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [notifTab, setNotifTab] = useState<'all' | 'unread'>('all');
+  const [notifications, setNotifications] = useState<AppNotification[]>([]);
+  const [downloadedCount, setDownloadedCount] = useState<number>(
+    () => getDownloadedBooksMetadataSync().length
+  );
+  const [activeDownloadsCount, setActiveDownloadsCount] = useState<number>(
+    () => getActiveDownloads().length
+  );
+  const notificationsRef = useRef<HTMLDivElement | null>(null);
+
   const [isMobileViewport, setIsMobileViewport] = useState(() =>
     typeof window !== 'undefined' && window.matchMedia
       ? window.matchMedia('(max-width: 767px)').matches
       : false
+  );
+
+  useEffect(() => {
+    const unsubNotif = subscribeNotifications(setNotifications);
+    const syncDl = () => {
+      setActiveDownloadsCount(getActiveDownloads().length);
+      void listLocalDownloads().then((rows) => setDownloadedCount(rows.length));
+    };
+    syncDl();
+    const unsubDl = subscribeDownloads(syncDl);
+    return () => {
+      unsubNotif();
+      unsubDl();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!notificationsOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (
+        notificationsRef.current &&
+        !notificationsRef.current.contains(e.target as Node)
+      ) {
+        setNotificationsOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setNotificationsOpen(false);
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [notificationsOpen]);
+
+  const unreadNotificationsCount = useMemo(
+    () => notifications.filter((item) => !item.read).length,
+    [notifications]
+  );
+
+  const displayedNotifications = useMemo(
+    () =>
+      notifTab === 'unread'
+        ? notifications.filter((item) => !item.read)
+        : notifications,
+    [notifications, notifTab]
   );
 
   useEffect(() => {
@@ -409,31 +476,6 @@ export function DashboardPage({
     }, 3600);
     return () => window.clearTimeout(timer);
   }, [showWelcomeAlert]);
-
-  // Lock body scroll & support Escape dismiss when mobile side modal is open
-  useEffect(() => {
-    if (!mobileNavOpen) return;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setMobileNavOpen(false);
-      }
-    };
-    const mqDesktop = window.matchMedia('(min-width: 1024px)');
-    const onDesktopResize = (e: MediaQueryListEvent) => {
-      if (e.matches) setMobileNavOpen(false);
-    };
-
-    window.addEventListener('keydown', onKeyDown);
-    mqDesktop.addEventListener('change', onDesktopResize);
-    return () => {
-      document.body.style.overflow = prevOverflow;
-      window.removeEventListener('keydown', onKeyDown);
-      mqDesktop.removeEventListener('change', onDesktopResize);
-    };
-  }, [mobileNavOpen]);
 
   const selectDashboardTheme = (nextTheme: DashboardTheme) => {
     setDashTheme(nextTheme);
@@ -1013,6 +1055,27 @@ export function DashboardPage({
             </div>
           )}
 
+          {/* Mobile Quick Save Button on Cover Corner */}
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onToggleSave(book.id);
+            }}
+            aria-label={
+              isSaved
+                ? `Remove ${book.title} from My Library`
+                : `Add ${book.title} to My Library`
+            }
+            className={`sm:hidden absolute top-2 right-2 z-20 w-7 h-7 rounded-lg inline-flex items-center justify-center shadow-sm transition-colors cursor-pointer ${
+              isSaved
+                ? 'bg-[#F7E300] text-[#141414]'
+                : 'bg-[#141414]/75 text-white'
+            }`}
+          >
+            <Bookmark className={`w-3.5 h-3.5 ${isSaved ? 'fill-current' : ''}`} />
+          </button>
+
           {/* Hover Quick Actions Overlay (Desktop) */}
           <div className="hidden sm:flex opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity duration-150 absolute bottom-2.5 inset-x-2.5 z-20 items-center justify-between gap-2">
             <button
@@ -1051,8 +1114,8 @@ export function DashboardPage({
         </div>
 
         {/* Clean Unboxed Book Metadata Below Cover */}
-        <div className="mt-3 space-y-1">
-          <div className="flex items-center gap-1.5 text-[11.5px] text-[#5A5651] dark:text-[#9CA3AF] tabular-nums truncate">
+        <div className="mt-2.5 sm:mt-3 space-y-1">
+          <div className="flex items-center gap-1.5 text-[11px] sm:text-[11.5px] text-[#5A5651] dark:text-[#9CA3AF] tabular-nums truncate">
             <span>{book.category}</span>
             <span aria-hidden="true">·</span>
             <span>{book.year}</span>
@@ -1070,33 +1133,14 @@ export function DashboardPage({
           <button
             type="button"
             onClick={() => handleOpenBookDetail(book)}
-            className="block text-left font-display font-bold text-[14.5px] sm:text-[15.5px] leading-[1.28] text-[#141414] dark:text-[#F5F5F4] group-hover:underline underline-offset-3 line-clamp-2 cursor-pointer"
+            className="block text-left font-display font-bold text-[14px] sm:text-[15.5px] leading-[1.28] text-[#141414] dark:text-[#F5F5F4] group-hover:underline underline-offset-3 line-clamp-2 cursor-pointer"
             title={book.title}
           >
             {book.title}
           </button>
 
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[12.5px] sm:text-[13px] text-[#55514C] dark:text-[#9CA3AF] truncate">
-              {book.author}
-            </span>
-            <div className="flex sm:hidden items-center gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={() => handleOpenBookDetail(book)}
-                className="text-[11.5px] font-bold text-[#141414] dark:text-[#F3F4F6]"
-              >
-                Open
-              </button>
-              <button
-                type="button"
-                onClick={() => onToggleSave(book.id)}
-                aria-label="Save to My Library"
-                className="text-[#141414] dark:text-[#F3F4F6]"
-              >
-                <Bookmark className={`w-3.5 h-3.5 ${isSaved ? 'fill-current' : ''}`} />
-              </button>
-            </div>
+          <div className="text-[12px] sm:text-[13px] text-[#55514C] dark:text-[#9CA3AF] truncate">
+            {book.author}
           </div>
         </div>
       </>
@@ -1226,16 +1270,6 @@ export function DashboardPage({
             <div className="flex items-center gap-3 shrink-0">
               <button
                 type="button"
-                onClick={() => setMobileNavOpen(true)}
-                aria-label="Open navigation sidebar"
-                aria-expanded={mobileNavOpen}
-                className="lg:hidden min-w-[44px] min-h-[44px] -ml-1.5 rounded-xl border border-[#141414]/15 dark:border-white/15 bg-[#ECE7E2]/80 dark:bg-[#17191F] text-[#141414] dark:text-[#F3F4F6] inline-flex items-center justify-center active:scale-95 transition-transform cursor-pointer"
-              >
-                <Menu className="w-5 h-5" />
-              </button>
-
-              <button
-                type="button"
                 onClick={() => selectSection('home')}
                 className="inline-flex items-baseline font-display font-black text-[22px] sm:text-[25px] tracking-[-0.045em] text-[#141414] dark:text-[#F5F5F4] whitespace-nowrap cursor-pointer"
               >
@@ -1243,117 +1277,260 @@ export function DashboardPage({
                 <span>.</span>
               </button>
             </div>
-          </div>
-        </header>
 
-        {/* Mobile Left-Side Modal Sidebar Drawer */}
-        <AnimatePresence>
-          {mobileNavOpen && (
-            <div
-              role="dialog"
-              aria-modal="true"
-              aria-label="Library navigation menu"
-              className="lg:hidden fixed inset-0 z-50 flex"
-            >
-              {/* Scrim Backdrop */}
-              <motion.div
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                transition={{ duration: 0.16, ease: 'easeOut' }}
-                onClick={() => setMobileNavOpen(false)}
-                className="fixed inset-0 bg-black/45 dark:bg-black/65"
-              />
-
-              {/* Slide-In Left Sidebar Modal */}
-              <motion.aside
-                initial={{ x: '-100%' }}
-                animate={{ x: 0 }}
-                exit={{ x: '-100%' }}
-                transition={{ duration: 0.2, ease: GPU_EASE }}
-                className="relative z-10 h-full w-[290px] max-w-[85vw] bg-[#DFD9D3] dark:bg-[#0D0E11] border-r border-[#141414]/12 dark:border-white/10 shadow-2xl flex flex-col justify-between overflow-y-auto pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] transform-gpu will-change-transform"
+            <div className="flex items-center gap-1 shrink-0">
+              <button
+                type="button"
+                onClick={() => selectSection('discover')}
+                aria-label="Search books"
+                className="lg:hidden min-w-[40px] min-h-[40px] rounded-full text-[#141414] dark:text-[#F3F4F6] hover:bg-[#141414]/[0.07] dark:hover:bg-white/[0.08] inline-flex items-center justify-center active:scale-95 transition-colors cursor-pointer"
               >
-                <div>
-                  <div className="px-4 py-3.5 border-b border-[#141414]/10 dark:border-white/10 flex items-center justify-between gap-3">
-                    <div className="min-w-0">
-                      <div className="font-display font-black text-[21px] tracking-[-0.045em] text-[#141414] dark:text-[#F5F5F4] leading-none">
-                        OpenPages.
-                      </div>
-                      <div className="mt-1 text-[12px] text-[#55514C] dark:text-[#9CA3AF] truncate">
-                        {user.name}
-                      </div>
-                    </div>
+                <Search className="w-[18px] h-[18px]" strokeWidth={2} />
+              </button>
 
-                    <button
-                      type="button"
-                      onClick={() => setMobileNavOpen(false)}
-                      aria-label="Close navigation sidebar"
-                      className="min-w-[44px] min-h-[44px] -mr-1.5 rounded-xl border border-[#141414]/15 dark:border-white/15 bg-[#ECE7E2]/70 dark:bg-[#17191F] text-[#141414] dark:text-[#F3F4F6] inline-flex items-center justify-center active:scale-95 transition-transform cursor-pointer shrink-0"
+              {/* Corner Download Page Icon (Borderless) */}
+              <button
+                type="button"
+                onClick={() => {
+                  setNotificationsOpen(false);
+                  selectSection('downloads');
+                }}
+                aria-label="Open Downloads"
+                title="Downloads"
+                className={`relative min-w-[40px] min-h-[40px] rounded-full inline-flex items-center justify-center transition-colors cursor-pointer ${
+                  activeSection === 'downloads' && !selectedBook
+                    ? 'bg-[#141414]/10 dark:bg-white/12 text-[#008C96] dark:text-[#00A9B5]'
+                    : 'text-[#141414] dark:text-[#F3F4F6] hover:bg-[#141414]/[0.07] dark:hover:bg-white/[0.08]'
+                }`}
+              >
+                <Download className="w-[18px] h-[18px]" strokeWidth={2} />
+                {activeDownloadsCount > 0 ? (
+                  <span
+                    aria-hidden="true"
+                    className="absolute top-0.5 right-0.5 min-w-[16px] h-[16px] px-1 rounded-full bg-[#00A9B5] text-white text-[10px] font-bold leading-none flex items-center justify-center tabular-nums"
+                  >
+                    {activeDownloadsCount}
+                  </span>
+                ) : downloadedCount > 0 ? (
+                  <span
+                    aria-hidden="true"
+                    className="absolute top-0.5 right-0.5 min-w-[16px] h-[16px] px-1 rounded-full bg-[#141414] dark:bg-[#F3F4F6] text-[#F7E300] dark:text-[#111318] text-[10px] font-bold leading-none flex items-center justify-center tabular-nums"
+                  >
+                    {downloadedCount > 99 ? '99+' : downloadedCount}
+                  </span>
+                ) : null}
+              </button>
+
+              {/* Corner Notifications Icon (Borderless) & Popover */}
+              <div ref={notificationsRef} className="relative">
+                <button
+                  type="button"
+                  onClick={() => setNotificationsOpen((prev) => !prev)}
+                  aria-label="Open notifications"
+                  aria-expanded={notificationsOpen}
+                  title="Notifications"
+                  className={`relative min-w-[40px] min-h-[40px] rounded-full inline-flex items-center justify-center transition-colors cursor-pointer ${
+                    notificationsOpen
+                      ? 'bg-[#141414]/10 dark:bg-white/12 text-[#008C96] dark:text-[#00A9B5]'
+                      : 'text-[#141414] dark:text-[#F3F4F6] hover:bg-[#141414]/[0.07] dark:hover:bg-white/[0.08]'
+                  }`}
+                >
+                  <Bell className="w-[18px] h-[18px]" strokeWidth={2} />
+                  {unreadNotificationsCount > 0 && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute top-0.5 right-0.5 min-w-[16px] h-[16px] px-1 rounded-full bg-[#00A9B5] text-white text-[10px] font-bold leading-none flex items-center justify-center tabular-nums"
                     >
-                      <X className="w-4 h-4" />
-                    </button>
-                  </div>
+                      {unreadNotificationsCount > 9 ? '9+' : unreadNotificationsCount}
+                    </span>
+                  )}
+                </button>
 
-                  <nav className="p-3 space-y-1">
-                    {SIDEBAR_ITEMS.map((item) => {
-                      const Icon = item.icon;
-                      const active = activeSection === item.id;
-                      const badgeCount =
-                        item.id === 'my-library'
-                          ? savedIds.length
-                          : item.id === 'history'
-                          ? readingHistoryItems.length
-                          : 0;
-                      return (
-                        <button
-                          key={item.id}
-                          type="button"
-                          onClick={() => {
-                            selectSection(item.id);
-                            setMobileNavOpen(false);
-                          }}
-                          className={`w-full min-h-[44px] px-3.5 rounded-xl text-[14px] font-semibold flex items-center gap-3 transition-colors cursor-pointer ${
-                            active
-                              ? 'bg-[#141414] text-[#F5F2EE] dark:bg-[#F3F4F6] dark:text-[#111318]'
-                              : 'text-[#2D2B28] dark:text-[#D1D5DB] hover:bg-[#141414]/6 dark:hover:bg-white/6'
-                          }`}
-                        >
-                          <Icon className="w-[17px] h-[17px] shrink-0" />
-                          <span className="truncate">{item.label}</span>
-                          {badgeCount > 0 && (
-                            <span
-                              className={`ml-auto text-[12px] tabular-nums ${
-                                active
-                                  ? 'text-[#F7E300] dark:text-[#008C96]'
-                                  : 'text-[#5A5651] dark:text-[#9CA3AF]'
+                <AnimatePresence>
+                  {notificationsOpen && (
+                    <motion.div
+                      initial={{ opacity: 0, y: 6, scale: 0.98 }}
+                      animate={{ opacity: 1, y: 0, scale: 1 }}
+                      exit={{ opacity: 0, y: 4, scale: 0.98 }}
+                      transition={{ duration: 0.16, ease: GPU_EASE }}
+                      className="absolute right-0 mt-2 w-[calc(100vw-2rem)] sm:w-[390px] rounded-xl border border-[#141414]/12 dark:border-white/10 bg-[#F4F0EC] dark:bg-[#15171D] text-[#141414] dark:text-[#F3F4F6] shadow-[0_22px_54px_-14px_rgba(20,20,20,0.25)] dark:shadow-[0_22px_54px_-14px_rgba(0,0,0,0.7)] overflow-hidden z-50"
+                    >
+                      {/* Header */}
+                      <div className="px-4 pt-3.5 pb-0 border-b border-[#141414]/10 dark:border-white/10 bg-[#ECE7E2]/65 dark:bg-[#191C24]">
+                        <div className="flex items-center justify-between gap-2 pb-2.5">
+                          <h3 className="font-display font-bold text-[15px] text-[#141414] dark:text-[#F9FAFB]">
+                            Notifications
+                          </h3>
+                          <div className="flex items-center gap-3 text-[12px] font-semibold">
+                            {unreadNotificationsCount > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => markAllNotificationsRead()}
+                                className="text-[#008C96] dark:text-[#00A9B5] hover:underline cursor-pointer inline-flex items-center gap-1"
+                              >
+                                <Check className="w-3.5 h-3.5" />
+                                <span>Mark all read</span>
+                              </button>
+                            )}
+                            {notifications.length > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => clearAllNotifications()}
+                                className="text-[#5A5651] dark:text-[#9CA3AF] hover:text-[#141414] dark:hover:text-white cursor-pointer"
+                              >
+                                Clear all
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        {/* Clean Underlined Filter Tabs */}
+                        <div className="flex items-center gap-5">
+                          <button
+                            type="button"
+                            onClick={() => setNotifTab('all')}
+                            className={`pb-2 text-[12.5px] font-semibold border-b-2 transition-colors cursor-pointer inline-flex items-center gap-1.5 ${
+                              notifTab === 'all'
+                                ? 'border-[#141414] dark:border-[#00A9B5] text-[#141414] dark:text-[#F9FAFB]'
+                                : 'border-transparent text-[#6A655F] dark:text-[#9CA3AF] hover:text-[#141414] dark:hover:text-white'
+                            }`}
+                          >
+                            <span>All</span>
+                            <span className="text-[11px] tabular-nums opacity-75">
+                              {notifications.length}
+                            </span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => setNotifTab('unread')}
+                            className={`pb-2 text-[12.5px] font-semibold border-b-2 transition-colors cursor-pointer inline-flex items-center gap-1.5 ${
+                              notifTab === 'unread'
+                                ? 'border-[#141414] dark:border-[#00A9B5] text-[#141414] dark:text-[#F9FAFB]'
+                                : 'border-transparent text-[#6A655F] dark:text-[#9CA3AF] hover:text-[#141414] dark:hover:text-white'
+                            }`}
+                          >
+                            <span>Unread</span>
+                            <span className="text-[11px] tabular-nums opacity-75">
+                              {unreadNotificationsCount}
+                            </span>
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Notification Rows */}
+                      <div className="max-h-[360px] overflow-y-auto divide-y divide-[#141414]/8 dark:divide-white/8">
+                        {displayedNotifications.length === 0 ? (
+                          <div className="py-11 px-6 text-center space-y-1.5">
+                            <Bell className="w-5 h-5 mx-auto text-[#6A655F] dark:text-[#9CA3AF] mb-2" />
+                            <p className="font-display font-bold text-[14.5px] text-[#141414] dark:text-[#F9FAFB]">
+                              {notifTab === 'unread'
+                                ? 'All caught up'
+                                : 'No notifications yet'}
+                            </p>
+                            <p className="text-[12.5px] text-[#55514C] dark:text-[#9CA3AF]">
+                              {notifTab === 'unread'
+                                ? 'You have read all of your notifications.'
+                                : 'Completed book downloads and reading updates appear here.'}
+                            </p>
+                          </div>
+                        ) : (
+                          displayedNotifications.map((notif) => (
+                            <div
+                              key={notif.id}
+                              className={`group px-4 py-3.5 flex items-start gap-3 transition-colors ${
+                                notif.read
+                                  ? 'hover:bg-black/[0.025] dark:hover:bg-white/[0.025]'
+                                  : 'bg-[#ECE7E2]/70 dark:bg-white/[0.04] hover:bg-[#ECE7E2] dark:hover:bg-white/[0.06]'
                               }`}
                             >
-                              {badgeCount}
-                            </span>
-                          )}
-                        </button>
-                      );
-                    })}
-                  </nav>
-                </div>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  markNotificationRead(notif.id);
+                                  setNotificationsOpen(false);
+                                  if (notif.actionSection) {
+                                    selectSection(notif.actionSection);
+                                  }
+                                }}
+                                className="flex-1 min-w-0 text-left flex items-start gap-3 cursor-pointer"
+                              >
+                                <span
+                                  className={`mt-0.5 shrink-0 ${
+                                    notif.read
+                                      ? 'text-[#6A655F] dark:text-[#9CA3AF]'
+                                      : 'text-[#008C96] dark:text-[#00A9B5]'
+                                  }`}
+                                >
+                                  {notif.category === 'download' ? (
+                                    <Download className="w-4 h-4" />
+                                  ) : (
+                                    <Bell className="w-4 h-4" />
+                                  )}
+                                </span>
 
-                <div className="p-3 border-t border-[#141414]/10 dark:border-white/10">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMobileNavOpen(false);
-                      onSignOut();
-                    }}
-                    className="w-full min-h-[44px] px-3.5 rounded-xl text-[13.5px] font-semibold text-[#4E4A45] dark:text-[#9CA3AF] hover:text-[#141414] dark:hover:text-white hover:bg-[#141414]/6 dark:hover:bg-white/6 flex items-center gap-3 transition-colors cursor-pointer"
-                  >
-                    <LogOut className="w-4 h-4 shrink-0" />
-                    <span>Sign Out</span>
-                  </button>
-                </div>
-              </motion.aside>
+                                <div className="min-w-0 flex-1 space-y-1">
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className="font-display font-bold text-[13.5px] leading-snug text-[#141414] dark:text-[#F9FAFB] truncate">
+                                      {notif.title}
+                                    </span>
+                                    <span className="text-[11px] text-[#6A655F] dark:text-[#9CA3AF] tabular-nums shrink-0">
+                                      {formatRelativeDay(notif.createdAt)}
+                                    </span>
+                                  </div>
+                                  <p className="text-[12.5px] leading-relaxed text-[#4E4A45] dark:text-[#D1D5DB] line-clamp-2">
+                                    {notif.message}
+                                  </p>
+                                  {notif.actionSection === 'downloads' && (
+                                    <span className="inline-flex items-center gap-1 text-[11.5px] font-semibold text-[#008C96] dark:text-[#00A9B5]">
+                                      <span>Open Downloads</span>
+                                      <ArrowRight className="w-3 h-3" />
+                                    </span>
+                                  )}
+                                </div>
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  removeNotification(notif.id);
+                                }}
+                                aria-label={`Dismiss ${notif.title}`}
+                                className="mt-0.5 p-1 rounded-md text-[#76716B] dark:text-[#9CA3AF] hover:text-[#141414] dark:hover:text-white opacity-70 sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 transition-opacity cursor-pointer shrink-0"
+                              >
+                                <X className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          ))
+                        )}
+                      </div>
+
+                      {notifications.length > 0 && (
+                        <div className="px-4 py-2.5 border-t border-[#141414]/10 dark:border-white/10 bg-[#ECE7E2]/50 dark:bg-[#191C24] flex items-center justify-between">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setNotificationsOpen(false);
+                              selectSection('downloads');
+                            }}
+                            className="text-[12px] font-semibold text-[#141414] dark:text-[#F3F4F6] hover:text-[#008C96] dark:hover:text-[#00A9B5] inline-flex items-center gap-1 cursor-pointer transition-colors"
+                          >
+                            <span>Go to Downloads</span>
+                            <ArrowRight className="w-3.5 h-3.5" />
+                          </button>
+                          <span className="text-[11.5px] text-[#6A655F] dark:text-[#9CA3AF] tabular-nums">
+                            {unreadNotificationsCount} unread
+                          </span>
+                        </div>
+                      )}
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </div>
             </div>
-          )}
-        </AnimatePresence>
+          </div>
+        </header>
 
         {/* Workspace Shell */}
         <div
@@ -1474,6 +1651,7 @@ export function DashboardPage({
                       onToggleSave={onToggleSave}
                       onSelectBook={onSelectBook}
                       onRegisterBooks={onRegisterBooks}
+                      onOpenDownloads={() => selectSection('downloads')}
                     />
                   </motion.div>
                 ) : activeSection === 'home' ? (
@@ -1532,7 +1710,7 @@ export function DashboardPage({
                         onMouseLeave={() => setSliderPaused(false)}
                         className="relative rounded-2xl bg-[#ECE7E2]/80 dark:bg-[#15171D] border border-[#141414]/10 dark:border-white/10 overflow-hidden shadow-[0_18px_44px_-22px_rgba(0,0,0,0.28)]"
                       >
-                        <div className="relative w-full min-h-[290px] sm:min-h-[360px] lg:min-h-[400px] flex items-center justify-center py-7 sm:py-9 px-11 sm:px-20">
+                        <div className="relative w-full min-h-[260px] sm:min-h-[360px] lg:min-h-[400px] flex items-center justify-center py-5 sm:py-9 px-4 sm:px-20">
                           {/* Subtle Ambient Cover Aura (Desktop blurred cover, mobile lightweight tint) */}
                           <div
                             aria-hidden="true"
@@ -1564,7 +1742,7 @@ export function DashboardPage({
                             transition={FAST_SPRING}
                             onClick={() => goToSlide(activeSlide - 1, -1)}
                             aria-label="Previous featured book"
-                            className="absolute left-2.5 sm:left-5 z-30 w-10 h-10 rounded-full border border-[#141414]/15 dark:border-white/15 bg-white/90 dark:bg-[#1E2129]/90 text-[#141414] dark:text-[#F3F4F6] hover:bg-[#141414] hover:text-[#F5F2EE] dark:hover:bg-[#F3F4F6] dark:hover:text-[#111318] inline-flex items-center justify-center shadow-sm transition-colors cursor-pointer"
+                            className="absolute left-2.5 sm:left-5 top-[96px] sm:top-1/2 -translate-y-1/2 z-30 w-9 h-9 sm:w-10 sm:h-10 rounded-full border border-[#141414]/15 dark:border-white/15 bg-white/90 dark:bg-[#1E2129]/90 text-[#141414] dark:text-[#F3F4F6] hover:bg-[#141414] hover:text-[#F5F2EE] dark:hover:bg-[#F3F4F6] dark:hover:text-[#111318] inline-flex items-center justify-center shadow-sm transition-colors cursor-pointer"
                           >
                             <ArrowLeft className="w-4 h-4" strokeWidth={2} />
                           </motion.button>
@@ -1617,13 +1795,13 @@ export function DashboardPage({
                                   ease: GPU_EASE,
                                 }}
                                 onMouseEnter={() => warmBookForReader(currentSliderBook)}
-                                className="relative z-20 flex flex-col sm:flex-row items-center gap-6 sm:gap-11 max-w-[860px] w-full transform-gpu"
+                                className="relative z-20 flex flex-col sm:flex-row items-center gap-4 sm:gap-11 max-w-[860px] w-full transform-gpu"
                               >
                                 <TiltBookCard
                                   ariaLabel={`View details for ${currentSliderBook.title} by ${currentSliderBook.author}`}
                                   onClick={() => handleOpenBookDetail(currentSliderBook)}
                                   tiltIntensity={6}
-                                  className="w-[154px] sm:w-[206px] lg:w-[238px] aspect-[0.68] shrink-0"
+                                  className="w-[138px] sm:w-[206px] lg:w-[238px] aspect-[0.68] shrink-0"
                                 >
                                   <BookCoverArt
                                     id={currentSliderBook.id}
@@ -1634,7 +1812,7 @@ export function DashboardPage({
                                   />
                                 </TiltBookCard>
 
-                                <div className="min-w-0 flex-1 text-center sm:text-left space-y-3">
+                                <div className="min-w-0 w-full flex-1 text-center sm:text-left space-y-2.5 sm:space-y-3">
                                   <div className="flex items-center justify-center sm:justify-start gap-2 text-[12px] font-medium text-[#5A5651] dark:text-[#9CA3AF] tabular-nums">
                                     <span>{currentSliderBook.category}</span>
                                     <span aria-hidden="true">·</span>
@@ -1653,12 +1831,12 @@ export function DashboardPage({
                                   <button
                                     type="button"
                                     onClick={() => handleOpenBookDetail(currentSliderBook)}
-                                    className="block w-full text-center sm:text-left font-display font-bold text-[22px] sm:text-[30px] lg:text-[34px] leading-[1.12] tracking-[-0.02em] text-[#141414] dark:text-[#F9FAFB] hover:underline underline-offset-4 line-clamp-2 cursor-pointer [text-wrap:balance]"
+                                    className="block w-full text-center sm:text-left font-display font-bold text-[20px] sm:text-[30px] lg:text-[34px] leading-[1.12] tracking-[-0.02em] text-[#141414] dark:text-[#F9FAFB] hover:underline underline-offset-4 line-clamp-2 cursor-pointer [text-wrap:balance]"
                                   >
                                     {currentSliderBook.title}
                                   </button>
 
-                                  <div className="text-[14.5px] sm:text-[16px] font-medium text-[#4E4A45] dark:text-[#D1D5DB] truncate">
+                                  <div className="text-[14px] sm:text-[16px] font-medium text-[#4E4A45] dark:text-[#D1D5DB] truncate">
                                     {currentSliderBook.author}
                                   </div>
 
@@ -1668,11 +1846,11 @@ export function DashboardPage({
                                     </p>
                                   )}
 
-                                  <div className="pt-2 flex flex-wrap items-center justify-center sm:justify-start gap-2.5">
+                                  <div className="pt-1.5 sm:pt-2 flex items-center justify-center sm:justify-start gap-2.5">
                                     <button
                                       type="button"
                                       onClick={() => handleOpenBookDetail(currentSliderBook)}
-                                      className="h-10 px-5 rounded-xl bg-[#141414] dark:bg-[#F3F4F6] text-[#F5F2EE] dark:text-[#111318] text-[13.5px] font-semibold inline-flex items-center gap-2 hover:bg-[#00A9B5] dark:hover:bg-[#00A9B5] dark:hover:text-white transition-colors whitespace-nowrap cursor-pointer"
+                                      className="h-10 flex-1 sm:flex-initial justify-center px-4 sm:px-5 rounded-xl bg-[#141414] dark:bg-[#F3F4F6] text-[#F5F2EE] dark:text-[#111318] text-[13.5px] font-semibold inline-flex items-center gap-2 hover:bg-[#00A9B5] dark:hover:bg-[#00A9B5] dark:hover:text-white transition-colors whitespace-nowrap cursor-pointer"
                                     >
                                       <BookOpen className="w-4 h-4" />
                                       <span>Open Book</span>
@@ -1681,7 +1859,7 @@ export function DashboardPage({
                                       type="button"
                                       onClick={() => onToggleSave(currentSliderBook.id)}
                                       aria-label="Save to My Library"
-                                      className={`h-10 px-4 rounded-xl border text-[13px] font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer ${
+                                      className={`h-10 px-4 rounded-xl border text-[13px] font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer shrink-0 ${
                                         savedIds.includes(currentSliderBook.id)
                                           ? 'border-[#F7E300] bg-[#F7E300] text-[#141414]'
                                           : 'border-[#141414]/20 dark:border-white/15 bg-white/80 dark:bg-white/6 text-[#141414] dark:text-[#F3F4F6] hover:border-[#141414] dark:hover:border-white/40'
@@ -1733,7 +1911,7 @@ export function DashboardPage({
                             transition={FAST_SPRING}
                             onClick={() => goToSlide(activeSlide + 1, 1)}
                             aria-label="Next featured book"
-                            className="absolute right-2.5 sm:right-5 z-30 w-10 h-10 rounded-full border border-[#141414]/15 dark:border-white/15 bg-white/90 dark:bg-[#1E2129]/90 text-[#141414] dark:text-[#F3F4F6] hover:bg-[#141414] hover:text-[#F5F2EE] dark:hover:bg-[#F3F4F6] dark:hover:text-[#111318] inline-flex items-center justify-center shadow-sm transition-colors cursor-pointer"
+                            className="absolute right-2.5 sm:right-5 top-[96px] sm:top-1/2 -translate-y-1/2 z-30 w-9 h-9 sm:w-10 sm:h-10 rounded-full border border-[#141414]/15 dark:border-white/15 bg-white/90 dark:bg-[#1E2129]/90 text-[#141414] dark:text-[#F3F4F6] hover:bg-[#141414] hover:text-[#F5F2EE] dark:hover:bg-[#F3F4F6] dark:hover:text-[#111318] inline-flex items-center justify-center shadow-sm transition-colors cursor-pointer"
                           >
                             <ArrowRight className="w-4 h-4" strokeWidth={2} />
                           </motion.button>
@@ -1798,12 +1976,12 @@ export function DashboardPage({
                           </button>
                         </div>
 
-                        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                        <div className="flex md:grid md:grid-cols-3 gap-3.5 sm:gap-4 overflow-x-auto no-scrollbar snap-x snap-mandatory -mx-4 px-4 md:mx-0 md:px-0 pb-1 md:pb-0">
                           {continueReadingItems.map(({ bookId, book, state, progressPct }) => (
                             <div
                               key={`cr-${bookId}`}
                               onMouseEnter={() => warmBookForReader(book)}
-                              className="rounded-2xl border border-[#141414]/10 dark:border-white/10 bg-[#ECE7E2]/80 dark:bg-[#15171D] hover:border-[#141414]/35 dark:hover:border-white/25 transition-colors p-4 flex items-center gap-4"
+                              className="min-w-[82vw] sm:min-w-[320px] md:min-w-0 snap-start rounded-2xl border border-[#141414]/10 dark:border-white/10 bg-[#ECE7E2]/80 dark:bg-[#15171D] hover:border-[#141414]/35 dark:hover:border-white/25 transition-colors p-3.5 sm:p-4 flex items-center gap-3.5 sm:gap-4"
                             >
                               <TiltBookCard
                                 ariaLabel={`View details for ${book.title}`}
@@ -1891,7 +2069,7 @@ export function DashboardPage({
                         </div>
                       </div>
 
-                      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-5 gap-y-8 lg:gap-x-7 lg:gap-y-10">
+                      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-3.5 gap-y-6 sm:gap-x-5 sm:gap-y-8 lg:gap-x-7 lg:gap-y-10">
                         {feedEntries.map(({ feedKey, book }, idx) =>
                           renderBookGridCard(book, feedKey, idx)
                         )}
@@ -1958,7 +2136,7 @@ export function DashboardPage({
                           onChange={(e) => setDiscoverInput(e.target.value)}
                           placeholder="Search books, authors, or topics..."
                           aria-label="Search books in Discover"
-                          className="w-full min-w-0 bg-transparent text-[15px] text-[#141414] dark:text-[#F3F4F6] placeholder:text-[#76716B] dark:placeholder:text-[#6B7280] focus:outline-none"
+                          className="w-full min-w-0 bg-transparent text-[16px] sm:text-[15px] text-[#141414] dark:text-[#F3F4F6] placeholder:text-[#76716B] dark:placeholder:text-[#6B7280] focus:outline-none"
                         />
                         {discoverInput && (
                           <button
@@ -1999,7 +2177,7 @@ export function DashboardPage({
                     </div>
 
                     {discoverLoading && discoverResults.length === 0 ? (
-                      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-5 gap-y-8 lg:gap-x-7 lg:gap-y-10">
+                      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-3.5 gap-y-6 sm:gap-x-5 sm:gap-y-8 lg:gap-x-7 lg:gap-y-10">
                         {Array.from({ length: 8 }).map((_, idx) => (
                           <div key={`disc-skel-${idx}`} className="space-y-3 animate-pulse">
                             <div className="w-full aspect-[0.68] bg-[#CFC8BF] dark:bg-[#1E2129]" />
@@ -2029,7 +2207,7 @@ export function DashboardPage({
                       </div>
                     ) : (
                       <>
-                        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-5 gap-y-8 lg:gap-x-7 lg:gap-y-10">
+                        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-3.5 gap-y-6 sm:gap-x-5 sm:gap-y-8 lg:gap-x-7 lg:gap-y-10">
                           {discoverResults.map((book, idx) =>
                             renderBookGridCard(book, `disc-${book.id}`, idx)
                           )}
@@ -2102,7 +2280,7 @@ export function DashboardPage({
                       <div
                         role="tablist"
                         aria-label="Filter All Books by Starting Letter"
-                        className="flex flex-wrap items-center gap-1"
+                        className="flex items-center sm:flex-wrap gap-1.5 sm:gap-1 overflow-x-auto no-scrollbar -mx-4 px-4 sm:mx-0 sm:px-0 pb-1 sm:pb-0"
                       >
                         {ALPHABET_LETTERS.map((letter) => {
                           const active = allBooksLetter === letter;
@@ -2111,7 +2289,7 @@ export function DashboardPage({
                               key={`az-${letter}`}
                               type="button"
                               onClick={() => setAllBooksLetter(letter)}
-                              className={`h-8 ${
+                              className={`h-8 shrink-0 ${
                                 letter === 'All' ? 'px-3' : 'w-8'
                               } rounded-lg text-[12px] font-semibold tabular-nums transition-colors cursor-pointer ${
                                 active
@@ -2193,7 +2371,7 @@ export function DashboardPage({
                       </p>
                     </div>
 
-                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 gap-2.5">
+                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 gap-2 sm:gap-2.5">
                       {CATEGORY_SHOWCASE.map((cat) => {
                         const active = selectedCategoryId === cat.id;
                         return (
@@ -2201,17 +2379,17 @@ export function DashboardPage({
                             key={cat.id}
                             type="button"
                             onClick={() => setSelectedCategoryId(cat.id)}
-                            className={`text-left p-3.5 rounded-xl border transition-all cursor-pointer ${
+                            className={`text-left p-2.5 sm:p-3.5 rounded-xl border transition-all cursor-pointer ${
                               active
                                 ? 'bg-[#141414] text-[#F5F2EE] border-[#141414] dark:bg-[#F3F4F6] dark:text-[#111318] dark:border-[#F3F4F6]'
                                 : 'bg-[#ECE7E2]/75 dark:bg-[#15171D] text-[#141414] dark:text-[#F3F4F6] border-[#141414]/10 dark:border-white/10 hover:border-[#141414]/35 dark:hover:border-white/25'
                             }`}
                           >
-                            <div className="font-display font-bold text-[13.5px] leading-snug truncate">
+                            <div className="font-display font-bold text-[13px] sm:text-[13.5px] leading-snug truncate">
                               {cat.label}
                             </div>
                             <div
-                              className={`text-[11.5px] leading-snug line-clamp-1 mt-0.5 ${
+                              className={`text-[11px] sm:text-[11.5px] leading-snug line-clamp-1 mt-0.5 ${
                                 active
                                   ? 'text-[#D6D0C9] dark:text-[#4B5563]'
                                   : 'text-[#5E5A54] dark:text-[#9CA3AF]'
@@ -2225,7 +2403,7 @@ export function DashboardPage({
                     </div>
 
                     {categoryLoading ? (
-                      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-5 gap-y-8 lg:gap-x-7 lg:gap-y-10">
+                      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-3.5 gap-y-6 sm:gap-x-5 sm:gap-y-8 lg:gap-x-7 lg:gap-y-10">
                         {Array.from({ length: 8 }).map((_, idx) => (
                           <div key={`cat-skel-${idx}`} className="space-y-3 animate-pulse">
                             <div className="w-full aspect-[0.68] bg-[#CFC8BF] dark:bg-[#1E2129]" />
@@ -2235,7 +2413,7 @@ export function DashboardPage({
                         ))}
                       </div>
                     ) : (
-                      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-5 gap-y-8 lg:gap-x-7 lg:gap-y-10">
+                      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-3.5 gap-y-6 sm:gap-x-5 sm:gap-y-8 lg:gap-x-7 lg:gap-y-10">
                         {categoryBooks.map((book, idx) =>
                           renderBookGridCard(book, `cat-${selectedCategoryId}-${book.id}`, idx)
                         )}
@@ -2265,13 +2443,13 @@ export function DashboardPage({
                         </p>
                       </div>
 
-                      <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-[#ECE7E2]/90 dark:bg-[#15171D] border border-[#141414]/10 dark:border-white/10 self-start sm:self-auto">
+                      <div className="inline-flex max-w-full overflow-x-auto no-scrollbar items-center gap-1 p-1 rounded-xl bg-[#ECE7E2]/90 dark:bg-[#15171D] border border-[#141414]/10 dark:border-white/10 self-start sm:self-auto">
                         {TRENDING_TABS.map((tab) => (
                           <button
                             key={tab.id}
                             type="button"
                             onClick={() => setTrendingTab(tab.id)}
-                            className={`h-8 px-3.5 rounded-lg text-[12.5px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                            className={`h-8 px-3 sm:px-3.5 rounded-lg text-[12px] sm:text-[12.5px] font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                               trendingTab === tab.id
                                 ? 'bg-[#141414] text-[#F5F2EE] dark:bg-[#F3F4F6] dark:text-[#111318]'
                                 : 'text-[#4E4A45] dark:text-[#9CA3AF] hover:text-[#141414] dark:hover:text-white'
@@ -2284,7 +2462,7 @@ export function DashboardPage({
                     </div>
 
                     {trendingLoading ? (
-                      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-5 gap-y-8 lg:gap-x-7 lg:gap-y-10">
+                      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-3.5 gap-y-6 sm:gap-x-5 sm:gap-y-8 lg:gap-x-7 lg:gap-y-10">
                         {Array.from({ length: 8 }).map((_, idx) => (
                           <div key={`tr-skel-${idx}`} className="space-y-3 animate-pulse">
                             <div className="w-full aspect-[0.68] bg-[#CFC8BF] dark:bg-[#1E2129]" />
@@ -2294,7 +2472,7 @@ export function DashboardPage({
                         ))}
                       </div>
                     ) : (
-                      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-5 gap-y-8 lg:gap-x-7 lg:gap-y-10">
+                      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-3.5 gap-y-6 sm:gap-x-5 sm:gap-y-8 lg:gap-x-7 lg:gap-y-10">
                         {trendingBooks.map((book, idx) =>
                           renderBookGridCard(book, `tr-${trendingTab}-${book.id}`, idx, idx + 1)
                         )}
@@ -2341,7 +2519,7 @@ export function DashboardPage({
                         </button>
                       </div>
                     ) : (
-                      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-5 gap-y-8 lg:gap-x-7 lg:gap-y-10">
+                      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-3.5 gap-y-6 sm:gap-x-5 sm:gap-y-8 lg:gap-x-7 lg:gap-y-10">
                         {savedBooks.map((book, idx) =>
                           renderBookGridCard(book, `lib-${book.id}`, idx)
                         )}
@@ -2408,13 +2586,13 @@ export function DashboardPage({
                           <div
                             key={`hist-${bookId}`}
                             onMouseEnter={() => warmBookForReader(book)}
-                            className="rounded-2xl border border-[#141414]/10 dark:border-white/10 bg-[#ECE7E2]/80 dark:bg-[#15171D] hover:border-[#141414]/35 dark:hover:border-white/25 transition-colors p-4 sm:p-5 flex items-center gap-5"
+                            className="rounded-2xl border border-[#141414]/10 dark:border-white/10 bg-[#ECE7E2]/80 dark:bg-[#15171D] hover:border-[#141414]/35 dark:hover:border-white/25 transition-colors p-3.5 sm:p-5 flex items-center gap-3.5 sm:gap-5"
                           >
                             <TiltBookCard
                               ariaLabel={`Inspect ${book.title}`}
                               onClick={() => handleOpenBookDetail(book)}
                               tiltIntensity={6}
-                              className="w-[96px] sm:w-[112px] aspect-[0.68] shrink-0"
+                              className="w-[78px] sm:w-[112px] aspect-[0.68] shrink-0"
                             >
                               <BookCoverArt
                                 id={book.id}
@@ -2511,6 +2689,25 @@ export function DashboardPage({
                       dailyPageGoal={dailyPageGoal}
                       onOpenBook={handleOpenBookDetail}
                       onReadBook={onReadBook}
+                      onBrowseBooks={() => selectSection('all-books')}
+                    />
+                  </motion.div>
+                ) : activeSection === 'downloads' ? (
+                  /* DOWNLOADS VIEW */
+                  <motion.div
+                    key="dash-downloads"
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    transition={{
+                      duration: isMobileViewport ? 0.11 : 0.18,
+                      ease: GPU_EASE,
+                    }}
+                    className="transform-gpu"
+                  >
+                    <DownloadsView
+                      onOpenBook={handleOpenBookDetail}
+                      onReadBook={(bookId) => onReadBook(bookId, 'epub')}
                       onBrowseBooks={() => selectSection('all-books')}
                     />
                   </motion.div>
@@ -2737,25 +2934,27 @@ export function DashboardPage({
           onOpenBook={onSelectBook}
         />
 
-        {/* Compact Mobile Bottom App Navigation Bar */}
+        {/* Mobile Bottom Navigation Bar (Locked Fixed Bottom Dock) */}
         <nav
           aria-label="Mobile Navigation"
-          className="lg:hidden fixed bottom-0 inset-x-0 z-30 border-t border-[#141414]/12 dark:border-white/10 bg-[#DFD9D3]/98 dark:bg-[#0D0E11]/98 shadow-[0_-4px_16px_-6px_rgba(0,0,0,0.12)] pb-[env(safe-area-inset-bottom)]"
+          className="lg:hidden fixed bottom-0 left-0 right-0 z-40 transform-gpu touch-manipulation overscroll-none select-none border-t border-[#141414]/12 dark:border-white/10 bg-[#DFD9D3] dark:bg-[#0D0E11] shadow-[0_-4px_16px_-6px_rgba(0,0,0,0.14)] pb-[env(safe-area-inset-bottom)]"
         >
-          <div className="grid grid-cols-5 h-[56px]">
-            {MOBILE_BOTTOM_ITEMS.map((itemId) => {
-              const item = SIDEBAR_ITEMS.find((s) => s.id === itemId)!;
+          <div className="grid grid-cols-9 w-full h-[56px]">
+            {SIDEBAR_ITEMS.map((item) => {
               const Icon = item.icon;
               const active = activeSection === item.id;
+              const badgeCount =
+                item.id === 'my-library'
+                  ? savedIds.length
+                  : item.id === 'history'
+                  ? readingHistoryItems.length
+                  : 0;
               return (
                 <button
                   key={`mob-tab-${item.id}`}
                   type="button"
-                  onClick={() => {
-                    selectSection(item.id);
-                    setMobileNavOpen(false);
-                  }}
-                  className={`relative flex flex-col items-center justify-center gap-1 text-[10.5px] font-semibold transition-colors cursor-pointer ${
+                  onClick={() => selectSection(item.id)}
+                  className={`relative min-w-0 px-0.5 flex flex-col items-center justify-center gap-1 text-[9px] sm:text-[10.5px] leading-none font-semibold tracking-[-0.02em] transition-colors cursor-pointer ${
                     active
                       ? 'text-[#141414] dark:text-[#F9FAFB]'
                       : 'text-[#615C56] dark:text-[#9CA3AF]'
@@ -2764,18 +2963,18 @@ export function DashboardPage({
                   {active && (
                     <span
                       aria-hidden="true"
-                      className="absolute top-0 left-3 right-3 h-[2px] bg-[#141414] dark:bg-[#00A9B5]"
+                      className="absolute top-0 left-1.5 right-1.5 h-[2px] bg-[#141414] dark:bg-[#00A9B5]"
                     />
                   )}
                   <div className="relative">
-                    <Icon className="w-[18px] h-[18px]" strokeWidth={active ? 2.2 : 1.8} />
-                    {item.id === 'my-library' && savedIds.length > 0 && (
-                      <span className="absolute -top-1.5 -right-2.5 min-w-[15px] h-[15px] px-1 rounded-full bg-[#141414] dark:bg-[#00A9B5] text-[#F7E300] dark:text-white text-[9px] font-extrabold leading-none flex items-center justify-center tabular-nums">
-                        {savedIds.length > 99 ? '99+' : savedIds.length}
+                    <Icon className="w-[17px] h-[17px] sm:w-[18px] sm:h-[18px]" strokeWidth={active ? 2.2 : 1.8} />
+                    {badgeCount > 0 && (
+                      <span className="absolute -top-1.5 -right-2 min-w-[14px] h-[14px] px-0.5 rounded-full bg-[#141414] dark:bg-[#00A9B5] text-[#F7E300] dark:text-white text-[8.5px] font-extrabold leading-none flex items-center justify-center tabular-nums">
+                        {badgeCount > 99 ? '99+' : badgeCount}
                       </span>
                     )}
                   </div>
-                  <span className="truncate max-w-full px-1">{item.shortLabel}</span>
+                  <span className="truncate max-w-full">{item.shortLabel}</span>
                 </button>
               );
             })}

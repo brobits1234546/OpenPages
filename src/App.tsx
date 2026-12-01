@@ -66,6 +66,9 @@ export default function App() {
   ]);
   const [selectedBookId, setSelectedBookId] = useState<BookCoverId | null>(null);
   const [readingBookId, setReadingBookId] = useState<BookCoverId | null>(null);
+  const [readingInitialMode, setReadingInitialMode] = useState<
+    'text' | 'epub' | undefined
+  >(undefined);
   const [pendingReadBookId, setPendingReadBookId] = useState<BookCoverId | null>(null);
   const [pendingListenBookId, setPendingListenBookId] = useState<BookCoverId | null>(null);
   const [syncedPrefs, setSyncedPrefs] = useState<UserPreferencesPayload | null>(null);
@@ -183,7 +186,7 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, [currentRoute, signedInUser, selectedBookId, readingBookId]);
 
-  const handleRequestReadBook = (id: BookCoverId) => {
+  const handleRequestReadBook = (id: BookCoverId, mode?: 'text' | 'epub') => {
     if (!signedInUser) {
       setPendingReadBookId(id);
       setPendingListenBookId(null);
@@ -191,6 +194,7 @@ export default function App() {
       setCurrentRoute('login');
       return;
     }
+    setReadingInitialMode(mode);
     setReadingBookId(id);
   };
 
@@ -348,7 +352,11 @@ export default function App() {
               <BookReaderPage
                 book={readingBook}
                 isSaved={savedIds.includes(readingBook.id)}
-                onBack={() => setReadingBookId(null)}
+                initialViewMode={readingInitialMode}
+                onBack={() => {
+                  setReadingBookId(null);
+                  setReadingInitialMode(undefined);
+                }}
                 onToggleSave={handleToggleSave}
               />
             </motion.div>
@@ -371,7 +379,7 @@ export default function App() {
                 onSelectBook={setSelectedBookId}
                 onCloseBook={() => setSelectedBookId(null)}
                 onToggleSave={handleToggleSave}
-                onReadBook={setReadingBookId}
+                onReadBook={(id, mode) => handleRequestReadBook(id, mode)}
                 onListenNow={handleRequestListenBook}
                 onAddToQueue={handleAddBookToQueue}
                 onRegisterBooks={registerBooks}
@@ -399,7 +407,7 @@ export default function App() {
                       animate={{ opacity: 1, y: 0 }}
                       exit={{ opacity: 0, y: -8 }}
                       transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
-                      className="max-w-[1440px] mx-auto px-5 sm:px-8 lg:px-14 py-8 sm:py-12 transform-gpu"
+                      className="max-w-[1440px] mx-auto px-4 sm:px-8 lg:px-14 py-5 sm:py-12 transform-gpu"
                     >
                       <BookDetailPage
                         book={selectedBook}

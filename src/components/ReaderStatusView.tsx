@@ -4,7 +4,7 @@ import {
   CheckCircle2,
   Clock,
   Search,
-  Sparkles,
+  X,
 } from 'lucide-react';
 import type { CatalogBook } from '../data/books';
 import type { SavedReadingState } from '../services/archiveReaderApi';
@@ -118,115 +118,111 @@ export function ReaderStatusView({
 
   return (
     <div className="space-y-7">
-      {/* Header & Status Filter Controls */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-5 border-b border-[#141414]/10 dark:border-white/8">
+      {/* Header & Search */}
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
-          <h1 className="font-display font-bold text-[25px] sm:text-[32px] tracking-[-0.02em] text-[#141414] dark:text-[#F9FAFB]">
+          <h1 className="font-display font-bold text-[26px] sm:text-[32px] tracking-[-0.02em] text-[#141414] dark:text-[#F9FAFB]">
             Reader Status
           </h1>
           <p className="text-[14px] text-[#55514C] dark:text-[#9CA3AF] mt-1 tabular-nums">
-            {entries.length}{' '}
-            {entries.length === 1 ? 'book tracked' : 'books tracked'} · Daily target{' '}
-            {dailyPageGoal} pages
+            {entries.length} {entries.length === 1 ? 'book tracked' : 'books tracked'}
+            {' · '}Daily goal {dailyPageGoal} pages
             {metrics.lastUpdatedAt
               ? ` · Updated ${formatTimestamp(metrics.lastUpdatedAt)}`
               : ''}
           </p>
         </div>
 
-        {/* Segmented Filter Tabs */}
-        <div className="inline-flex items-center gap-1 p-1 rounded-xl border border-[#141414]/12 dark:border-white/10 bg-[#ECE7E2]/70 dark:bg-[#15171D] self-start sm:self-auto">
-          {(
-            [
-              { id: 'all', label: `All (${entries.length})` },
-              { id: 'reading', label: `In Progress (${metrics.activeCount})` },
-              { id: 'completed', label: `Completed (${metrics.completedCount})` },
-            ] as const
-          ).map((tab) => {
-            const active = filter === tab.id;
-            return (
+        {entries.length > 2 && (
+          <div className="flex items-center h-10 px-3 rounded-xl border border-[#141414]/15 dark:border-white/12 bg-[#ECE7E2]/90 dark:bg-[#15171D] focus-within:border-[#141414]/45 dark:focus-within:border-[#00A9B5] w-full sm:w-[260px]">
+            <Search className="w-3.5 h-3.5 text-[#6A655F] dark:text-[#9CA3AF] mr-2 shrink-0" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Filter by title or chapter..."
+              aria-label="Filter tracked books"
+              className="w-full min-w-0 bg-transparent text-[13px] text-[#141414] dark:text-[#F3F4F6] placeholder:text-[#8E8983] dark:placeholder:text-[#6B7280] focus:outline-none"
+            />
+            {searchQuery && (
               <button
-                key={tab.id}
                 type="button"
-                onClick={() => setFilter(tab.id)}
-                className={`h-8 px-3 rounded-lg text-[12.5px] font-semibold transition-colors cursor-pointer whitespace-nowrap tabular-nums ${
-                  active
-                    ? 'bg-[#141414] text-[#F5F2EE] dark:bg-[#F3F4F6] dark:text-[#111318]'
-                    : 'text-[#4E4A45] dark:text-[#9CA3AF] hover:text-[#141414] dark:hover:text-white'
-                }`}
+                onClick={() => setSearchQuery('')}
+                aria-label="Clear filter"
+                className="text-[#5A5651] dark:text-[#9CA3AF] hover:text-[#141414] dark:hover:text-white cursor-pointer"
               >
-                {tab.label}
+                <X className="w-3.5 h-3.5" />
               </button>
-            );
-          })}
-        </div>
+            )}
+          </div>
+        )}
       </div>
 
-      {/* 4-Column Single-Elevation KPI Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-4">
-        <div className="rounded-xl border border-[#141414]/12 dark:border-white/10 bg-[#ECE7E2]/75 dark:bg-[#15171D] p-4 sm:p-5">
+      {/* Unified Editorial Summary Band (Hairline Dividers, No Floating Stat Boxes) */}
+      <div className="border-y border-[#141414]/12 dark:border-white/10 py-4 sm:py-5 grid grid-cols-2 lg:grid-cols-4 gap-y-5 lg:gap-y-0 lg:divide-x divide-[#141414]/10 dark:divide-white/10">
+        <div className="pr-4 lg:pr-6">
           <div className="text-[12px] font-medium text-[#5A5651] dark:text-[#9CA3AF]">
             Currently Reading
           </div>
-          <div className="mt-1.5 font-display font-bold text-[26px] sm:text-[30px] leading-none text-[#141414] dark:text-[#F9FAFB] tabular-nums">
+          <div className="mt-1 font-display font-bold text-[26px] sm:text-[30px] leading-none text-[#141414] dark:text-[#F9FAFB] tabular-nums">
             {metrics.activeCount}
           </div>
-          <div className="mt-2 text-[12px] text-[#5E5A54] dark:text-[#9CA3AF]">
-            Active titles in progress
+          <div className="mt-1.5 text-[12px] text-[#6A655F] dark:text-[#9CA3AF]">
+            {metrics.activeCount === 1 ? 'Open title' : 'Open titles'}
           </div>
         </div>
 
-        <div className="rounded-xl border border-[#141414]/12 dark:border-white/10 bg-[#ECE7E2]/75 dark:bg-[#15171D] p-4 sm:p-5">
+        <div className="pl-4 lg:px-6">
           <div className="text-[12px] font-medium text-[#5A5651] dark:text-[#9CA3AF]">
-            Completed Books
+            Completed
           </div>
-          <div className="mt-1.5 font-display font-bold text-[26px] sm:text-[30px] leading-none text-[#16A34A] dark:text-[#22C55E] tabular-nums">
+          <div className="mt-1 font-display font-bold text-[26px] sm:text-[30px] leading-none text-[#16A34A] dark:text-[#22C55E] tabular-nums">
             {metrics.completedCount}
           </div>
-          <div className="mt-2 text-[12px] text-[#5E5A54] dark:text-[#9CA3AF]">
+          <div className="mt-1.5 text-[12px] text-[#6A655F] dark:text-[#9CA3AF]">
             Finished cover to cover
           </div>
         </div>
 
-        <div className="rounded-xl border border-[#141414]/12 dark:border-white/10 bg-[#ECE7E2]/75 dark:bg-[#15171D] p-4 sm:p-5">
+        <div className="pr-4 lg:px-6">
           <div className="text-[12px] font-medium text-[#5A5651] dark:text-[#9CA3AF]">
-            Pages Reached
+            Pages Read
           </div>
-          <div className="mt-1.5 font-display font-bold text-[26px] sm:text-[30px] leading-none text-[#141414] dark:text-[#F9FAFB] tabular-nums">
+          <div className="mt-1 font-display font-bold text-[26px] sm:text-[30px] leading-none text-[#141414] dark:text-[#F9FAFB] tabular-nums">
             {metrics.totalPagesReached.toLocaleString()}
           </div>
-          <div className="mt-2 text-[12px] text-[#5E5A54] dark:text-[#9CA3AF] tabular-nums">
-            Across {metrics.totalTrackedPages.toLocaleString()} indexed pages
+          <div className="mt-1.5 text-[12px] text-[#6A655F] dark:text-[#9CA3AF] tabular-nums">
+            of {metrics.totalTrackedPages.toLocaleString()} indexed pages
           </div>
         </div>
 
-        <div className="rounded-xl border border-[#141414]/12 dark:border-white/10 bg-[#ECE7E2]/75 dark:bg-[#15171D] p-4 sm:p-5">
+        <div className="pl-4 lg:pl-6">
           <div className="text-[12px] font-medium text-[#5A5651] dark:text-[#9CA3AF]">
-            Saved Shelf &amp; Goal
+            Saved Library
           </div>
-          <div className="mt-1.5 font-display font-bold text-[26px] sm:text-[30px] leading-none text-[#00A9B5] tabular-nums">
+          <div className="mt-1 font-display font-bold text-[26px] sm:text-[30px] leading-none text-[#008C96] dark:text-[#00A9B5] tabular-nums">
             {savedCount}
           </div>
-          <div className="mt-2 text-[12px] text-[#5E5A54] dark:text-[#9CA3AF] tabular-nums">
+          <div className="mt-1.5 text-[12px] text-[#6A655F] dark:text-[#9CA3AF] tabular-nums">
             Goal: {dailyPageGoal} pages / day
           </div>
         </div>
       </div>
 
-      {/* Aggregate Reading Completion & Subject Focus */}
+      {/* Overall Completion & Subject Focus */}
       {entries.length > 0 && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-          <div className="lg:col-span-7 rounded-xl border border-[#141414]/12 dark:border-white/10 bg-[#ECE7E2]/75 dark:bg-[#15171D] p-5 flex flex-col justify-between gap-4">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-10 pb-6 border-b border-[#141414]/10 dark:border-white/8">
+          <div className="lg:col-span-7 flex flex-col justify-between gap-4">
             <div className="flex items-baseline justify-between gap-3">
               <div>
-                <h2 className="font-display font-bold text-[15.5px] text-[#141414] dark:text-[#F9FAFB]">
-                  Overall Reading Completion
+                <h2 className="font-display font-bold text-[16px] text-[#141414] dark:text-[#F9FAFB]">
+                  Overall Completion
                 </h2>
-                <p className="text-[12.5px] text-[#5A5651] dark:text-[#9CA3AF] mt-0.5">
-                  Combined page progress across every book you have opened
+                <p className="text-[13px] text-[#5A5651] dark:text-[#9CA3AF] mt-0.5">
+                  Combined progress across every book you have started
                 </p>
               </div>
-              <span className="font-display font-bold text-[22px] text-[#141414] dark:text-[#F9FAFB] tabular-nums">
+              <span className="font-display font-bold text-[24px] text-[#141414] dark:text-[#F9FAFB] tabular-nums">
                 {metrics.overallPct}%
               </span>
             </div>
@@ -239,17 +235,17 @@ export function ReaderStatusView({
                 />
               </div>
               <div className="flex items-center justify-between text-[12px] text-[#5A5651] dark:text-[#9CA3AF] tabular-nums">
-                <span>{metrics.totalPagesReached} pages read</span>
+                <span>{metrics.totalPagesReached.toLocaleString()} pages read</span>
                 <span>
-                  {Math.max(0, metrics.totalTrackedPages - metrics.totalPagesReached)}{' '}
+                  {Math.max(0, metrics.totalTrackedPages - metrics.totalPagesReached).toLocaleString()}{' '}
                   pages remaining
                 </span>
               </div>
             </div>
           </div>
 
-          <div className="lg:col-span-5 rounded-xl border border-[#141414]/12 dark:border-white/10 bg-[#ECE7E2]/75 dark:bg-[#15171D] p-5 space-y-3">
-            <h2 className="font-display font-bold text-[15.5px] text-[#141414] dark:text-[#F9FAFB]">
+          <div className="lg:col-span-5 lg:border-l lg:border-[#141414]/10 lg:dark:border-white/10 lg:pl-8 space-y-3">
+            <h2 className="font-display font-bold text-[16px] text-[#141414] dark:text-[#F9FAFB]">
               Subjects Tracked
             </h2>
             <div className="space-y-2.5">
@@ -279,52 +275,63 @@ export function ReaderStatusView({
         </div>
       )}
 
-      {/* Book-by-Book Progress Ledger */}
+      {/* Book-by-Book Reading Ledger */}
       {entries.length === 0 ? (
-        <div className="py-16 text-center space-y-4 rounded-xl bg-[#ECE7E2]/65 dark:bg-[#15171D] border border-[#141414]/10 dark:border-white/10 px-6">
-          <div className="w-11 h-11 rounded-full border border-[#141414]/15 dark:border-white/15 inline-flex items-center justify-center text-[#00A9B5]">
-            <Sparkles className="w-5 h-5" />
+        <div className="py-16 text-center space-y-4 rounded-2xl bg-[#ECE7E2]/65 dark:bg-[#15171D] border border-[#141414]/10 dark:border-white/10 px-6">
+          <div className="w-11 h-11 rounded-full bg-[#141414]/8 dark:bg-white/8 inline-flex items-center justify-center text-[#141414] dark:text-[#F3F4F6]">
+            <BookOpen className="w-5 h-5" />
           </div>
           <div className="space-y-1.5">
             <h2 className="font-display font-bold text-[19px] text-[#141414] dark:text-[#F9FAFB]">
-              No reader progress recorded yet
+              No reading progress recorded yet
             </h2>
             <p className="text-[14.5px] text-[#55514C] dark:text-[#9CA3AF] max-w-[420px] mx-auto">
-              Open any book in the reader and turn a few pages to track your reading status, completion rate, and current chapter here.
+              Open any book in the reader and turn a few pages to track your progress, current chapter, and completion rate here.
             </p>
           </div>
           <button
             type="button"
             onClick={onBrowseBooks}
-            className="h-10 px-6 rounded-xl bg-[#141414] dark:bg-[#F3F4F6] text-[#F5F2EE] dark:text-[#111318] text-[13.5px] font-semibold cursor-pointer hover:opacity-90 transition-opacity"
+            className="h-10 px-6 rounded-xl bg-[#141414] dark:bg-[#F3F4F6] text-[#F5F2EE] dark:text-[#111318] text-[13.5px] font-semibold cursor-pointer hover:bg-[#00A9B5] dark:hover:bg-[#00A9B5] dark:hover:text-white transition-colors"
           >
             Browse Books
           </button>
         </div>
       ) : (
-        <div className="rounded-xl border border-[#141414]/12 dark:border-white/10 bg-[#ECE7E2]/75 dark:bg-[#15171D] overflow-hidden">
-          <div className="px-4 sm:px-5 py-3.5 border-b border-[#141414]/10 dark:border-white/8 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <h2 className="font-display font-bold text-[15.5px] text-[#141414] dark:text-[#F9FAFB]">
-              Reading Progress Breakdown
-            </h2>
-
-            {entries.length > 2 && (
-              <div className="flex items-center h-9 px-3 rounded-lg border border-[#141414]/15 dark:border-white/12 bg-white/80 dark:bg-[#0F1116] w-full sm:w-[250px]">
-                <Search className="w-3.5 h-3.5 text-[#6A655F] dark:text-[#9CA3AF] mr-2 shrink-0" />
-                <input
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Filter by title or chapter..."
-                  className="w-full min-w-0 bg-transparent text-[13px] text-[#141414] dark:text-[#F3F4F6] placeholder:text-[#8E8983] dark:placeholder:text-[#6B7280] focus:outline-none"
-                />
-              </div>
-            )}
+        <div className="space-y-4">
+          {/* Underlined Filter Tabs */}
+          <div className="flex items-center justify-between gap-4 border-b border-[#141414]/10 dark:border-white/10">
+            <div className="flex items-center gap-6 overflow-x-auto no-scrollbar">
+              {(
+                [
+                  { id: 'all', label: 'All Books', count: entries.length },
+                  { id: 'reading', label: 'In Progress', count: metrics.activeCount },
+                  { id: 'completed', label: 'Completed', count: metrics.completedCount },
+                ] as const
+              ).map((tab) => {
+                const active = filter === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setFilter(tab.id)}
+                    className={`pb-3 text-[13.5px] font-semibold whitespace-nowrap border-b-2 transition-colors cursor-pointer inline-flex items-center gap-2 ${
+                      active
+                        ? 'border-[#141414] dark:border-[#00A9B5] text-[#141414] dark:text-[#F9FAFB]'
+                        : 'border-transparent text-[#6A655F] dark:text-[#9CA3AF] hover:text-[#141414] dark:hover:text-white'
+                    }`}
+                  >
+                    <span>{tab.label}</span>
+                    <span className="text-[12px] tabular-nums opacity-75">{tab.count}</span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
           {filteredEntries.length === 0 ? (
-            <div className="py-12 text-center text-[14px] text-[#55514C] dark:text-[#9CA3AF]">
-              No matching books in this status view.
+            <div className="py-12 text-center text-[14px] text-[#55514C] dark:text-[#9CA3AF] rounded-xl bg-[#ECE7E2]/50 dark:bg-[#15171D] border border-[#141414]/10 dark:border-white/10">
+              No matching books in this view.
             </div>
           ) : (
             <div className="divide-y divide-[#141414]/10 dark:divide-white/8">
@@ -334,20 +341,21 @@ export function ReaderStatusView({
                 return (
                   <div
                     key={`status-row-${bookId}`}
-                    className="px-4 sm:px-5 py-3.5 flex flex-col md:flex-row md:items-center justify-between gap-4 hover:bg-black/[0.02] dark:hover:bg-white/[0.02] transition-colors"
+                    className="py-4 flex flex-col md:flex-row md:items-center justify-between gap-4 hover:bg-black/[0.015] dark:hover:bg-white/[0.015] transition-colors"
                   >
                     {/* Book Identity */}
-                    <div className="flex items-center gap-3.5 min-w-0 md:w-[34%]">
+                    <div className="flex items-center gap-3.5 min-w-0 md:w-[36%]">
                       <button
                         type="button"
                         onClick={() => onOpenBook(book)}
-                        className="w-10 h-14 rounded-[5px] overflow-hidden shrink-0 border border-black/15 cursor-pointer"
+                        className="w-11 h-16 rounded-md overflow-hidden shrink-0 border border-black/15 dark:border-white/10 cursor-pointer"
                         style={{ backgroundColor: book.accentHex || '#141414' }}
                       >
                         {book.coverUrl ? (
                           <img
                             src={book.coverUrl}
                             alt={book.title}
+                            referrerPolicy="no-referrer"
                             className="w-full h-full object-cover"
                           />
                         ) : (
@@ -361,7 +369,7 @@ export function ReaderStatusView({
                         <button
                           type="button"
                           onClick={() => onOpenBook(book)}
-                          className="text-left font-display font-bold text-[14.5px] leading-snug text-[#141414] dark:text-[#F9FAFB] hover:text-[#00A9B5] truncate block max-w-full cursor-pointer"
+                          className="text-left font-display font-bold text-[15px] leading-snug text-[#141414] dark:text-[#F9FAFB] hover:text-[#008C96] dark:hover:text-[#00A9B5] truncate block max-w-full cursor-pointer"
                           title={book.title}
                         >
                           {book.title}
@@ -378,7 +386,7 @@ export function ReaderStatusView({
                     </div>
 
                     {/* Progress Meter & Page Ratio */}
-                    <div className="md:w-[28%] space-y-1.5">
+                    <div className="md:w-[27%] space-y-1.5">
                       <div className="flex items-center justify-between text-[12px] tabular-nums">
                         <span className="text-[#5A5651] dark:text-[#9CA3AF]">
                           Page {state.pageIndex + 1} of {state.totalPages}
@@ -397,8 +405,8 @@ export function ReaderStatusView({
                       </div>
                     </div>
 
-                    {/* Explicit Status & Timestamp */}
-                    <div className="flex items-center justify-between md:justify-end gap-4 md:w-[38%]">
+                    {/* Explicit Status, Timestamp & Action */}
+                    <div className="flex items-center justify-between md:justify-end gap-4 md:w-[37%]">
                       <div className="flex flex-col md:items-end gap-0.5">
                         <span
                           className={`inline-flex items-center gap-1.5 text-[12.5px] font-semibold ${
@@ -423,7 +431,7 @@ export function ReaderStatusView({
                       <button
                         type="button"
                         onClick={() => onReadBook(bookId)}
-                        className="h-9 px-3.5 rounded-lg bg-[#141414] dark:bg-[#F3F4F6] text-[#F5F2EE] dark:text-[#111318] hover:bg-[#00A9B5] dark:hover:bg-[#00A9B5] dark:hover:text-white text-[12.5px] font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                        className="h-9 px-3.5 rounded-xl bg-[#141414] dark:bg-[#F3F4F6] text-[#F5F2EE] dark:text-[#111318] hover:bg-[#00A9B5] dark:hover:bg-[#00A9B5] dark:hover:text-white text-[12.5px] font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
                       >
                         <BookOpen className="w-3.5 h-3.5 shrink-0" />
                         <span>{isCompleted ? 'Read Again' : 'Resume'}</span>

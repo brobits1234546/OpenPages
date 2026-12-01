@@ -1308,6 +1308,126 @@ export function createApiApp(): express.Express {
     }
   });
 
+  // Safe Archive.org EPUB streaming proxy with Range support (strictly scoped to archive.org)
+  app.get('/api/archive-epub', async (req, res) => {
+    const rawId = typeof req.query.identifier === 'string' ? req.query.identifier.trim() : '';
+    const rawFile = typeof req.query.file === 'string' ? req.query.file.trim() : '';
+
+    if (!/^[a-zA-Z0-9._-]{2,120}$/.test(rawId)) {
+      res.status(400).json({ error: 'Invalid archive identifier.' });
+      return;
+    }
+    if (
+      !rawFile ||
+      rawFile.length > 260 ||
+      rawFile.includes('..') ||
+      rawFile.startsWith('/') ||
+      !rawFile.toLowerCase().endsWith('.epub')
+    ) {
+      res.status(400).json({ error: 'Invalid EPUB filename.' });
+      return;
+    }
+
+    const encodedFile = rawFile
+      .split('/')
+      .filter(Boolean)
+      .map((seg) => encodeURIComponent(seg))
+      .join('/');
+    const targetUrl = `https://archive.org/download/${encodeURIComponent(rawId)}/${encodedFile}`;
+
+    const controller = new AbortController();
+    let inactivityTimer: ReturnType<typeof setTimeout> | null = null;
+    const resetInactivityTimer = () => {
+      if (inactivityTimer) clearTimeout(inactivityTimer);
+      inactivityTimer = setTimeout(() => controller.abort(), 20000);
+    };
+    resetInactivityTimer();
+
+    req.on('close', () => {
+      if (inactivityTimer) clearTimeout(inactivityTimer);
+      controller.abort();
+    });
+
+    try {
+      const upstreamHeaders: Record<string, string> = {
+        'User-Agent': 'OpenPagesReader/1.0',
+      };
+      const rangeHeader = req.headers.range;
+      if (typeof rangeHeader === 'string' && /^bytes=\d+-\d*$/.test(rangeHeader.trim())) {
+        upstreamHeaders.Range = rangeHeader.trim();
+      }
+
+      const upstream = await fetch(targetUrl, {
+        signal: controller.signal,
+        redirect: 'follow',
+        headers: upstreamHeaders,
+      });
+
+      if (!upstream.ok && upstream.status !== 206) {
+        res.status(upstream.status).json({ error: `Upstream returned ${upstream.status}` });
+        return;
+      }
+
+      const contentType = upstream.headers.get('content-type') || '';
+      if (contentType.toLowerCase().includes('text/html')) {
+        res.status(502).json({ error: 'Upstream returned HTML instead of EPUB binary.' });
+        return;
+      }
+
+      const contentLength = upstream.headers.get('content-length');
+      if (contentLength && Number(contentLength) > 65 * 1024 * 1024) {
+        res.status(413).json({ error: 'EPUB file exceeds size limit.' });
+        return;
+      }
+
+      res.status(upstream.status === 206 ? 206 : 200);
+      res.setHeader('Content-Type', 'application/epub+zip');
+      res.setHeader('Accept-Ranges', 'bytes');
+      if (contentLength) {
+        res.setHeader('Content-Length', contentLength);
+      }
+      const contentRange = upstream.headers.get('content-range');
+      if (contentRange) {
+        res.setHeader('Content-Range', contentRange);
+      }
+      res.setHeader('Cache-Control', 'public, max-age=86400');
+
+      if (!upstream.body) {
+        const arrayBuf = await upstream.arrayBuffer();
+        res.send(Buffer.from(arrayBuf));
+        return;
+      }
+
+      const reader = upstream.body.getReader();
+      let streamedBytes = 0;
+      while (true) {
+        resetInactivityTimer();
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value) {
+          streamedBytes += value.byteLength;
+          if (streamedBytes > 65 * 1024 * 1024) {
+            controller.abort();
+            break;
+          }
+          res.write(Buffer.from(value));
+        }
+      }
+      res.end();
+    } catch (err) {
+      if (!controller.signal.aborted) {
+        console.error('[archive-epub GET]', err);
+      }
+      if (!res.headersSent) {
+        res.status(502).json({ error: 'Failed to fetch EPUB from Internet Archive.' });
+      } else {
+        res.end();
+      }
+    } finally {
+      if (inactivityTimer) clearTimeout(inactivityTimer);
+    }
+  });
+
   // Explicit JSON 404 for unknown /api/* endpoints
   app.all('/api/*', (_req, res) => {
     res.status(404).json({ error: 'API endpoint not found.' });

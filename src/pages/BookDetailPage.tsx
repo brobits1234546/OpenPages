@@ -4,6 +4,8 @@ import {
   ArrowLeft,
   BookOpen,
   Bookmark,
+  CheckCircle2,
+  Download,
   ExternalLink,
   Headphones,
   ListPlus,
@@ -22,8 +24,13 @@ import {
   getSavedReadingState,
   prefetchBookForReader,
 } from '../services/archiveReaderApi';
+import {
+  getDownloadedBooksMetadataSync,
+  subscribeDownloads,
+} from '../services/downloadService';
 import { BookCoverArt } from '../components/BookCoverArt';
 import { TiltBookCard } from '../components/TiltBookCard';
+import { SelectEditionDownloadModal } from '../components/SelectEditionDownloadModal';
 
 interface BookDetailPageProps {
   book: CatalogBook;
@@ -38,6 +45,7 @@ interface BookDetailPageProps {
   onToggleSave: (id: BookCoverId) => void;
   onSelectBook: (id: BookCoverId) => void;
   onRegisterBooks: (books: CatalogBook[]) => void;
+  onOpenDownloads?: () => void;
 }
 
 const GPU_EASE: [number, number, number, number] = [0.22, 1, 0.36, 1];
@@ -56,6 +64,7 @@ export function BookDetailPage({
   onToggleSave,
   onSelectBook,
   onRegisterBooks,
+  onOpenDownloads,
 }: BookDetailPageProps) {
   const [details, setDetails] = useState<FullBookDetails>(() => ({
     book,
@@ -89,6 +98,20 @@ export function BookDetailPage({
   const [activeCoverIndex, setActiveCoverIndex] = useState(0);
   const [authorPhotoFailed, setAuthorPhotoFailed] = useState(false);
   const [relatedBooks, setRelatedBooks] = useState<CatalogBook[]>([]);
+  const [downloadModalOpen, setDownloadModalOpen] = useState(false);
+  const [isDownloaded, setIsDownloaded] = useState<boolean>(() =>
+    getDownloadedBooksMetadataSync().some((item) => item.bookId === book.id)
+  );
+
+  useEffect(() => {
+    const syncStatus = () => {
+      setIsDownloaded(
+        getDownloadedBooksMetadataSync().some((item) => item.bookId === book.id)
+      );
+    };
+    syncStatus();
+    return subscribeDownloads(syncStatus);
+  }, [book.id]);
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -162,26 +185,26 @@ export function BookDetailPage({
       className="space-y-8 sm:space-y-10 transform-gpu"
     >
       {/* Top Action Navigation Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[#141414]/12 dark:border-white/10">
+      <div className="flex flex-wrap items-center justify-between gap-2.5 pb-3.5 sm:pb-4 border-b border-[#141414]/12 dark:border-white/10">
         <button
           type="button"
           onClick={onBack}
-          className="h-9 sm:h-10 px-4 rounded-xl border border-[#141414]/15 dark:border-white/15 bg-[#ECE7E2] dark:bg-[#15171D] text-[#141414] dark:text-[#F3F4F6] hover:bg-[#141414] hover:text-[#F5F2EE] dark:hover:bg-[#F3F4F6] dark:hover:text-[#111318] text-[13px] font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          className="h-9 sm:h-10 px-3 sm:px-4 rounded-xl border border-[#141414]/15 dark:border-white/15 bg-[#ECE7E2] dark:bg-[#15171D] text-[#141414] dark:text-[#F3F4F6] hover:bg-[#141414] hover:text-[#F5F2EE] dark:hover:bg-[#F3F4F6] dark:hover:text-[#111318] text-[13px] font-semibold inline-flex items-center gap-1.5 sm:gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
         >
           <ArrowLeft className="w-4 h-4" strokeWidth={2.1} />
           <span>Back</span>
         </button>
 
-        <div className="flex items-center gap-2.5 shrink-0">
+        <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
           {loading && (
             <span className="hidden sm:inline text-[12.5px] font-medium text-[#5A5651] dark:text-[#9CA3AF]">
-              Syncing full edition details...
+              Loading edition details...
             </span>
           )}
           <button
             type="button"
             onClick={() => onToggleSave(book.id)}
-            className={`h-9 sm:h-10 px-4 rounded-xl border text-[13px] font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap cursor-pointer ${
+            className={`h-9 sm:h-10 px-3 sm:px-4 rounded-xl border text-[13px] font-semibold inline-flex items-center gap-1.5 sm:gap-2 transition-colors whitespace-nowrap cursor-pointer ${
               isSaved
                 ? 'border-[#F7E300] bg-[#F7E300] text-[#141414]'
                 : 'border-[#141414]/18 dark:border-white/15 bg-[#ECE7E2] dark:bg-[#15171D] text-[#141414] dark:text-[#F3F4F6] hover:border-[#141414] dark:hover:border-white/40'
@@ -196,7 +219,7 @@ export function BookDetailPage({
             onMouseEnter={warmReader}
             onFocus={warmReader}
             onClick={() => onReadNow(book.id)}
-            className="h-9 sm:h-10 px-5 rounded-xl bg-[#141414] dark:bg-[#F3F4F6] text-[#F5F2EE] dark:text-[#111318] hover:bg-[#00A9B5] dark:hover:bg-[#00A9B5] dark:hover:text-white text-[13px] font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
+            className="h-9 sm:h-10 px-3.5 sm:px-5 rounded-xl bg-[#141414] dark:bg-[#F3F4F6] text-[#F5F2EE] dark:text-[#111318] hover:bg-[#00A9B5] dark:hover:bg-[#00A9B5] dark:hover:text-white text-[13px] font-semibold inline-flex items-center gap-1.5 sm:gap-2 transition-colors whitespace-nowrap cursor-pointer"
           >
             <BookOpen className="w-4 h-4" />
             <span>{isAuthenticated ? 'Read Now' : 'Sign In to Read'}</span>
@@ -227,17 +250,17 @@ export function BookDetailPage({
           <div className="hidden dark:block absolute inset-0 bg-gradient-to-t from-[#15171D]/90 via-[#15171D]/45 to-transparent" />
         </div>
 
-        <div className="relative z-10 p-6 sm:p-9 lg:p-12 grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-start">
+        <div className="relative z-10 p-4 sm:p-9 lg:p-12 grid grid-cols-1 lg:grid-cols-12 gap-6 sm:gap-8 lg:gap-12 items-start">
           {/* Left Column: BIG Book Cover + Multi-Edition Cover Switcher */}
           <div
             onMouseEnter={warmReader}
-            className="lg:col-span-5 xl:col-span-4 flex flex-col items-center gap-5"
+            className="lg:col-span-5 xl:col-span-4 flex flex-col items-center gap-4 sm:gap-5"
           >
             <TiltBookCard
               ariaLabel={`Read ${details.book.title}`}
               onClick={() => onReadNow(book.id)}
               tiltIntensity={7}
-              className="w-[220px] sm:w-[280px] lg:w-[310px] xl:w-[330px] aspect-[0.68] shadow-[0_26px_60px_-14px_rgba(0,0,0,0.45)]"
+              className="w-[176px] sm:w-[280px] lg:w-[310px] xl:w-[330px] aspect-[0.68] shadow-[0_26px_60px_-14px_rgba(0,0,0,0.45)]"
             >
               <BookCoverArt
                 id={details.book.id}
@@ -298,23 +321,23 @@ export function BookDetailPage({
                 )}
               </div>
 
-              <h1 className="font-display font-bold text-[28px] sm:text-[40px] lg:text-[44px] leading-[1.08] tracking-[-0.025em] text-[#141414] dark:text-[#F9FAFB] [text-wrap:balance]">
+              <h1 className="font-display font-bold text-[24px] sm:text-[40px] lg:text-[44px] leading-[1.08] tracking-[-0.025em] text-[#141414] dark:text-[#F9FAFB] [text-wrap:balance]">
                 {details.book.title}
               </h1>
 
               {details.subtitle && (
-                <p className="font-serif italic text-[17px] sm:text-[20px] leading-[1.4] text-[#474440] dark:text-[#D1D5DB]">
+                <p className="font-serif italic text-[16px] sm:text-[20px] leading-[1.4] text-[#474440] dark:text-[#D1D5DB]">
                   {details.subtitle}
                 </p>
               )}
 
-              <div className="text-[15.5px] sm:text-[16.5px] font-medium text-[#2E2C29] dark:text-[#E5E7EB]">
+              <div className="text-[15px] sm:text-[16.5px] font-medium text-[#2E2C29] dark:text-[#E5E7EB]">
                 By {details.authors.join(', ')}
               </div>
             </div>
 
             {/* Clean Typographic Stat Row (No Nested Cards) */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-5 py-4 border-y border-[#141414]/12 dark:border-white/10">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5 sm:gap-5 py-3.5 sm:py-4 border-y border-[#141414]/12 dark:border-white/10">
               <div>
                 <div className="text-[12px] font-medium text-[#5A5651] dark:text-[#9CA3AF]">
                   Length
@@ -359,14 +382,14 @@ export function BookDetailPage({
             </div>
 
             {/* Primary Read & Listen CTAs */}
-            <div className="flex flex-wrap items-center gap-3">
+            <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
               <motion.button
                 type="button"
                 whileTap={{ scale: 0.97 }}
                 onMouseEnter={warmReader}
                 onFocus={warmReader}
                 onClick={() => onReadNow(book.id)}
-                className="h-12 px-7 rounded-xl bg-[#141414] dark:bg-[#F3F4F6] text-[#F5F2EE] dark:text-[#111318] hover:bg-[#00A9B5] dark:hover:bg-[#00A9B5] dark:hover:text-white text-[14.5px] font-semibold inline-flex items-center gap-2.5 transition-colors cursor-pointer transform-gpu whitespace-nowrap"
+                className="w-full sm:w-auto justify-center h-11 sm:h-12 px-6 sm:px-7 rounded-xl bg-[#141414] dark:bg-[#F3F4F6] text-[#F5F2EE] dark:text-[#111318] hover:bg-[#00A9B5] dark:hover:bg-[#00A9B5] dark:hover:text-white text-[14.5px] font-semibold inline-flex items-center gap-2.5 transition-colors cursor-pointer transform-gpu whitespace-nowrap"
               >
                 <BookOpen className="w-4 h-4 shrink-0" />
                 <span>
@@ -383,7 +406,7 @@ export function BookDetailPage({
                   type="button"
                   whileTap={{ scale: 0.97 }}
                   onClick={() => onListenNow(book.id)}
-                  className={`h-12 px-6 rounded-xl border text-[14.5px] font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer transform-gpu whitespace-nowrap ${
+                  className={`flex-1 sm:flex-initial justify-center h-11 sm:h-12 px-4 sm:px-6 rounded-xl border text-[14px] sm:text-[14.5px] font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer transform-gpu whitespace-nowrap ${
                     isListeningBook
                       ? 'border-[#00A9B5] bg-[#00A9B5] text-white'
                       : 'border-[#141414]/25 dark:border-white/20 bg-white/85 dark:bg-[#1A1D25] text-[#141414] dark:text-[#F3F4F6] hover:border-[#00A9B5] dark:hover:border-[#00A9B5]'
@@ -413,7 +436,7 @@ export function BookDetailPage({
                   type="button"
                   onClick={() => onAddToQueue(details.book)}
                   title="Add audiobook to sidebar queue"
-                  className="h-12 px-4 rounded-xl border border-[#141414]/20 dark:border-white/15 bg-white/75 dark:bg-white/5 text-[#141414] dark:text-[#F3F4F6] hover:border-[#141414] dark:hover:border-white/40 text-[13.5px] font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer whitespace-nowrap"
+                  className="flex-1 sm:flex-initial justify-center h-11 sm:h-12 px-4 rounded-xl border border-[#141414]/20 dark:border-white/15 bg-white/75 dark:bg-white/5 text-[#141414] dark:text-[#F3F4F6] hover:border-[#141414] dark:hover:border-white/40 text-[13.5px] font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer whitespace-nowrap"
                 >
                   <ListPlus className="w-4 h-4 shrink-0" />
                   <span>Add to Queue</span>
@@ -423,7 +446,7 @@ export function BookDetailPage({
               <button
                 type="button"
                 onClick={() => onToggleSave(book.id)}
-                className={`h-12 px-5 rounded-xl border text-[14px] font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer whitespace-nowrap ${
+                className={`w-full sm:w-auto justify-center h-11 sm:h-12 px-5 rounded-xl border text-[14px] font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer whitespace-nowrap ${
                   isSaved
                     ? 'border-[#F7E300] bg-[#F7E300] text-[#141414]'
                     : 'border-[#141414]/20 dark:border-white/15 bg-white/75 dark:bg-white/5 text-[#141414] dark:text-[#F3F4F6] hover:border-[#141414] dark:hover:border-white/40'
@@ -431,6 +454,23 @@ export function BookDetailPage({
               >
                 <Bookmark className={`w-4 h-4 shrink-0 ${isSaved ? 'fill-current' : ''}`} />
                 <span>{isSaved ? 'Saved in My Library' : 'Save to My Library'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setDownloadModalOpen(true)}
+                className={`w-full sm:w-auto justify-center h-11 sm:h-12 px-5 rounded-xl border text-[14px] font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer whitespace-nowrap ${
+                  isDownloaded
+                    ? 'border-[#00A9B5]/60 bg-[#00A9B5]/12 text-[#008C96] dark:text-[#00A9B5] hover:border-[#00A9B5]'
+                    : 'border-[#141414]/20 dark:border-white/15 bg-white/75 dark:bg-white/5 text-[#141414] dark:text-[#F3F4F6] hover:border-[#00A9B5] dark:hover:border-[#00A9B5]'
+                }`}
+              >
+                {isDownloaded ? (
+                  <CheckCircle2 className="w-4 h-4 shrink-0" />
+                ) : (
+                  <Download className="w-4 h-4 shrink-0" />
+                )}
+                <span>Download Book</span>
               </button>
             </div>
 
@@ -449,7 +489,7 @@ export function BookDetailPage({
 
       {/* Excerpts & Opening Lines */}
       {details.excerpts.length > 0 && (
-        <section className="rounded-2xl border border-[#141414]/12 dark:border-white/10 bg-[#ECE7E2]/70 dark:bg-[#15171D] p-6 sm:p-8 space-y-4">
+        <section className="rounded-2xl border border-[#141414]/12 dark:border-white/10 bg-[#ECE7E2]/70 dark:bg-[#15171D] p-4 sm:p-8 space-y-4">
           <h2 className="font-display font-bold text-[18px] text-[#141414] dark:text-[#F9FAFB]">
             Excerpts &amp; Opening Passage
           </h2>
@@ -475,7 +515,7 @@ export function BookDetailPage({
         <section className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           {hasRatingsData && (
             <div
-              className={`rounded-2xl border border-[#141414]/12 dark:border-white/10 bg-[#ECE7E2]/70 dark:bg-[#15171D] p-6 sm:p-8 ${
+              className={`rounded-2xl border border-[#141414]/12 dark:border-white/10 bg-[#ECE7E2]/70 dark:bg-[#15171D] p-4 sm:p-8 ${
                 hasBookshelves ? 'lg:col-span-7' : 'lg:col-span-12'
               } space-y-5`}
             >
@@ -532,7 +572,7 @@ export function BookDetailPage({
 
           {hasBookshelves && (
             <div
-              className={`rounded-2xl border border-[#141414]/12 dark:border-white/10 bg-[#ECE7E2]/70 dark:bg-[#15171D] p-6 sm:p-8 ${
+              className={`rounded-2xl border border-[#141414]/12 dark:border-white/10 bg-[#ECE7E2]/70 dark:bg-[#15171D] p-4 sm:p-8 ${
                 hasRatingsData ? 'lg:col-span-5' : 'lg:col-span-12'
               } space-y-5`}
             >
@@ -542,28 +582,28 @@ export function BookDetailPage({
                 </h2>
               </div>
 
-              <div className="grid grid-cols-3 gap-4 pt-2">
+              <div className="grid grid-cols-3 gap-2.5 sm:gap-4 pt-2">
                 <div>
-                  <div className="font-display font-bold text-[22px] sm:text-[26px] text-[#141414] dark:text-[#F9FAFB] tabular-nums">
+                  <div className="font-display font-bold text-[19px] sm:text-[26px] text-[#141414] dark:text-[#F9FAFB] tabular-nums">
                     {details.bookshelves.wantToRead.toLocaleString()}
                   </div>
-                  <div className="mt-1 text-[12px] font-medium text-[#5A5651] dark:text-[#9CA3AF]">
+                  <div className="mt-1 text-[11.5px] sm:text-[12px] font-medium text-[#5A5651] dark:text-[#9CA3AF]">
                     Want to Read
                   </div>
                 </div>
                 <div>
-                  <div className="font-display font-bold text-[22px] sm:text-[26px] text-[#00A9B5] tabular-nums">
+                  <div className="font-display font-bold text-[19px] sm:text-[26px] text-[#00A9B5] tabular-nums">
                     {details.bookshelves.currentlyReading.toLocaleString()}
                   </div>
-                  <div className="mt-1 text-[12px] font-medium text-[#5A5651] dark:text-[#9CA3AF]">
+                  <div className="mt-1 text-[11.5px] sm:text-[12px] font-medium text-[#5A5651] dark:text-[#9CA3AF]">
                     Reading Now
                   </div>
                 </div>
                 <div>
-                  <div className="font-display font-bold text-[22px] sm:text-[26px] text-[#141414] dark:text-[#F9FAFB] tabular-nums">
+                  <div className="font-display font-bold text-[19px] sm:text-[26px] text-[#141414] dark:text-[#F9FAFB] tabular-nums">
                     {details.bookshelves.alreadyRead.toLocaleString()}
                   </div>
-                  <div className="mt-1 text-[12px] font-medium text-[#5A5651] dark:text-[#9CA3AF]">
+                  <div className="mt-1 text-[11.5px] sm:text-[12px] font-medium text-[#5A5651] dark:text-[#9CA3AF]">
                     Completed
                   </div>
                 </div>
@@ -575,7 +615,7 @@ export function BookDetailPage({
 
       {/* Author Profile */}
       {details.authorDetails && (
-        <section className="rounded-2xl border border-[#141414]/12 dark:border-white/10 bg-[#ECE7E2]/70 dark:bg-[#15171D] p-6 sm:p-8 space-y-5">
+        <section className="rounded-2xl border border-[#141414]/12 dark:border-white/10 bg-[#ECE7E2]/70 dark:bg-[#15171D] p-4 sm:p-8 space-y-5">
           <div className="pb-3 border-b border-[#141414]/10 dark:border-white/8">
             <h2 className="font-display font-bold text-[18px] text-[#141414] dark:text-[#F9FAFB]">
               About the Author
@@ -632,7 +672,7 @@ export function BookDetailPage({
       )}
 
       {/* Full Catalog Metadata, Taxonomy, Classification & Links */}
-      <section className="rounded-2xl border border-[#141414]/12 dark:border-white/10 bg-[#ECE7E2]/70 dark:bg-[#15171D] p-6 sm:p-8 space-y-6">
+      <section className="rounded-2xl border border-[#141414]/12 dark:border-white/10 bg-[#ECE7E2]/70 dark:bg-[#15171D] p-4 sm:p-8 space-y-6">
         <div className="pb-3 border-b border-[#141414]/10 dark:border-white/8">
           <h2 className="font-display font-bold text-[18px] text-[#141414] dark:text-[#F9FAFB]">
             Catalog Metadata &amp; Classification
@@ -764,7 +804,7 @@ export function BookDetailPage({
 
       {/* Published Editions Table */}
       {details.editions.length > 0 && (
-        <section className="rounded-2xl border border-[#141414]/12 dark:border-white/10 bg-[#ECE7E2]/70 dark:bg-[#15171D] p-6 sm:p-8 space-y-4">
+        <section className="rounded-2xl border border-[#141414]/12 dark:border-white/10 bg-[#ECE7E2]/70 dark:bg-[#15171D] p-4 sm:p-8 space-y-4">
           <div className="flex items-baseline justify-between pb-3 border-b border-[#141414]/10 dark:border-white/8">
             <h2 className="font-display font-bold text-[18px] text-[#141414] dark:text-[#F9FAFB]">
               Published Editions
@@ -774,7 +814,7 @@ export function BookDetailPage({
             </span>
           </div>
 
-          <div className="overflow-x-auto">
+          <div className="overflow-x-auto -mx-4 px-4 sm:mx-0 sm:px-0">
             <table className="w-full text-left border-collapse text-[13px]">
               <thead>
                 <tr className="border-b border-[#141414]/15 dark:border-white/10 text-[12px] font-semibold text-[#5A5651] dark:text-[#9CA3AF]">
@@ -819,7 +859,7 @@ export function BookDetailPage({
             </h2>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-x-5 gap-y-7">
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-x-3.5 sm:gap-x-5 gap-y-6 sm:gap-y-7">
             {relatedBooks.map((item) => (
               <article key={item.id} className="group flex flex-col">
                 <TiltBookCard
@@ -851,6 +891,13 @@ export function BookDetailPage({
           </div>
         </section>
       )}
+      {/* Select Edition EPUB Download Modal */}
+      <SelectEditionDownloadModal
+        open={downloadModalOpen}
+        details={details}
+        onClose={() => setDownloadModalOpen(false)}
+        onOpenDownloads={onOpenDownloads}
+      />
     </motion.div>
   );
 }

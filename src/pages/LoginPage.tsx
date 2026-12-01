@@ -502,14 +502,14 @@ export function LoginPage({
   return (
     <section
       aria-label="Reader Sign In and Account Creation"
-      className="relative w-full px-6 sm:px-10 lg:px-14 pt-8 pb-20 lg:pb-24"
+      className="relative w-full px-4 sm:px-10 lg:px-14 pt-5 sm:pt-8 pb-16 lg:pb-24"
     >
       {/* Clean Editorial Return Link */}
       <motion.div
         initial={{ opacity: 0, x: -10 }}
         animate={{ opacity: 1, x: 0 }}
         transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
-        className="mb-8"
+        className="mb-5 sm:mb-8"
       >
         <button
           type="button"
@@ -521,9 +521,9 @@ export function LoginPage({
         </button>
       </motion.div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-y-12 lg:gap-x-12 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-y-8 sm:gap-y-12 lg:gap-x-12 items-start">
         {/* Left Editorial Column matching the main page typography & book showcase */}
-        <div className="lg:col-span-6 space-y-8 pt-1">
+        <div className="order-2 lg:order-1 lg:col-span-6 space-y-6 sm:space-y-8 pt-1">
           <div>
             <AnimatePresence mode="wait">
               <motion.h1
@@ -532,7 +532,7 @@ export function LoginPage({
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -10 }}
                 transition={{ duration: 0.42, ease: [0.16, 1, 0.3, 1] }}
-                className="font-display font-black uppercase text-[#141414] tracking-[-0.032em] leading-[0.96] text-[clamp(2.65rem,4.6vw,4.35rem)]"
+                className="font-display font-black uppercase text-[#141414] tracking-[-0.032em] leading-[0.96] text-[clamp(2.1rem,8vw,4.35rem)]"
               >
                 {step === 'otp' ? (
                   <>
@@ -642,9 +642,9 @@ export function LoginPage({
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.56, delay: 0.08, ease: [0.16, 1, 0.3, 1] }}
-          className="lg:col-span-6"
+          className="order-1 lg:order-2 lg:col-span-6"
         >
-          <div className="bg-[#ECE7E2]/90 border-[1.5px] border-[#141414] p-7 sm:p-10 shadow-[0_22px_48px_-18px_rgba(20,18,16,0.2)]">
+          <div className="bg-[#ECE7E2]/90 border-[1.5px] border-[#141414] p-5 sm:p-10 shadow-[0_22px_48px_-18px_rgba(20,18,16,0.2)]">
             {authNotice && (
               <div className="mb-5 px-3.5 py-2.5 bg-white border border-[#141414]/25 text-[13px] font-medium text-[#141414]">
                 {authNotice}
@@ -652,7 +652,7 @@ export function LoginPage({
             )}
 
             {/* Mode Tabs: Sign In | Create Account */}
-            <div className="flex items-center gap-8 border-b border-[#B9B2AA] pb-3 mb-6">
+            <div className="flex items-center gap-6 sm:gap-8 border-b border-[#B9B2AA] pb-3 mb-5 sm:mb-6">
               {(
                 [
                   { id: 'login', label: 'Sign In' },
@@ -708,12 +708,12 @@ export function LoginPage({
             {/* WorkOS Google & Microsoft Sign-In / Sign-Up Buttons */}
             {step === 'credentials' && mode !== 'reset' && (
               <div className="mb-6 space-y-3">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-3">
                   <button
                     type="button"
                     disabled={busy}
                     onClick={() => void handleSocialAuth('Google')}
-                    className="h-[48px] px-4 bg-white border-[1.5px] border-[#141414] text-[#141414] text-[13.5px] font-semibold inline-flex items-center justify-center gap-2.5 hover:bg-[#FAF8F5] active:scale-[0.99] disabled:opacity-55 transition-all cursor-pointer whitespace-nowrap"
+                    className="h-[46px] sm:h-[48px] px-3 sm:px-4 bg-white border-[1.5px] border-[#141414] text-[#141414] text-[13.5px] font-semibold inline-flex items-center justify-center gap-2.5 hover:bg-[#FAF8F5] active:scale-[0.99] disabled:opacity-55 transition-all cursor-pointer whitespace-nowrap"
                   >
                     {oauthProviderLoading === 'Google' ? (
                       <Loader2 className="w-4 h-4 animate-spin shrink-0" />
@@ -727,7 +727,7 @@ export function LoginPage({
                     type="button"
                     disabled={busy}
                     onClick={() => void handleSocialAuth('Microsoft')}
-                    className="h-[48px] px-4 bg-white border-[1.5px] border-[#141414] text-[#141414] text-[13.5px] font-semibold inline-flex items-center justify-center gap-2.5 hover:bg-[#FAF8F5] active:scale-[0.99] disabled:opacity-55 transition-all cursor-pointer whitespace-nowrap"
+                    className="h-[46px] sm:h-[48px] px-3 sm:px-4 bg-white border-[1.5px] border-[#141414] text-[#141414] text-[13.5px] font-semibold inline-flex items-center justify-center gap-2.5 hover:bg-[#FAF8F5] active:scale-[0.99] disabled:opacity-55 transition-all cursor-pointer whitespace-nowrap"
                   >
                     {oauthProviderLoading === 'Microsoft' ? (
                       <Loader2 className="w-4 h-4 animate-spin shrink-0" />
@@ -777,7 +777,7 @@ export function LoginPage({
                           onChange={(e) => setFullName(e.target.value)}
                           placeholder="Elena Vance"
                           autoComplete="name"
-                          className="w-full h-[48px] bg-white px-4 text-[14.5px] text-[#141414] placeholder:text-[#8E8983] border border-[#141414]/20 focus:border-[#141414] focus:outline-none transition-colors"
+                          className="w-full h-[48px] bg-white px-4 text-[16px] sm:text-[14.5px] text-[#141414] placeholder:text-[#8E8983] border border-[#141414]/20 focus:border-[#141414] focus:outline-none transition-colors"
                         />
                       </div>
                     </motion.div>
@@ -798,7 +798,7 @@ export function LoginPage({
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="reader@openpages.org"
                     autoComplete="email"
-                    className="w-full h-[48px] bg-white px-4 text-[14.5px] text-[#141414] placeholder:text-[#8E8983] border border-[#141414]/20 focus:border-[#141414] focus:outline-none transition-colors"
+                    className="w-full h-[48px] bg-white px-4 text-[16px] sm:text-[14.5px] text-[#141414] placeholder:text-[#8E8983] border border-[#141414]/20 focus:border-[#141414] focus:outline-none transition-colors"
                   />
                 </div>
 
@@ -835,7 +835,7 @@ export function LoginPage({
                         autoComplete={
                           mode === 'login' ? 'current-password' : 'new-password'
                         }
-                        className="w-full h-[48px] bg-transparent px-4 pr-12 text-[14.5px] text-[#141414] placeholder:text-[#8E8983] focus:outline-none"
+                        className="w-full h-[48px] bg-transparent px-4 pr-12 text-[16px] sm:text-[14.5px] text-[#141414] placeholder:text-[#8E8983] focus:outline-none"
                       />
                       <button
                         type="button"
@@ -935,7 +935,7 @@ export function LoginPage({
                   </p>
                 </div>
 
-                <div className="grid grid-cols-6 gap-2 sm:gap-2.5">
+                <div className="grid grid-cols-6 gap-1.5 sm:gap-2.5">
                   {otpDigits.map((digit, idx) => (
                     <input
                       key={idx}
@@ -951,7 +951,7 @@ export function LoginPage({
                       onKeyDown={(e) => handleDigitKeyDown(idx, e)}
                       onPaste={handleDigitPaste}
                       aria-label={`Verification digit ${idx + 1}`}
-                      className="h-[54px] bg-white border-[1.5px] border-[#141414]/25 focus:border-[#141414] text-center font-display font-bold text-[22px] text-[#141414] tabular-nums focus:outline-none transition-colors"
+                      className="h-[48px] sm:h-[54px] bg-white border-[1.5px] border-[#141414]/25 focus:border-[#141414] text-center font-display font-bold text-[20px] sm:text-[22px] text-[#141414] tabular-nums focus:outline-none transition-colors"
                     />
                   ))}
                 </div>
@@ -971,7 +971,7 @@ export function LoginPage({
                       onChange={(e) => setNewPassword(e.target.value)}
                       placeholder="Minimum 8 characters"
                       autoComplete="new-password"
-                      className="w-full h-[48px] bg-white px-4 text-[14.5px] text-[#141414] placeholder:text-[#8E8983] border border-[#141414]/20 focus:border-[#141414] focus:outline-none transition-colors"
+                      className="w-full h-[48px] bg-white px-4 text-[16px] sm:text-[14.5px] text-[#141414] placeholder:text-[#8E8983] border border-[#141414]/20 focus:border-[#141414] focus:outline-none transition-colors"
                     />
                   </div>
                 )}

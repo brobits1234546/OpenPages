@@ -10,6 +10,10 @@ import {
   type EpubCandidate,
   type EpubTocItem,
 } from '../services/epubService';
+import {
+  getLocalDownloadRecord,
+  listLocalDownloads,
+} from '../services/downloadService';
 
 export interface EpubReaderStyles {
   root: string;
@@ -276,13 +280,24 @@ export function EpubReaderView({
         setActiveCandidate(candidate);
         setDownloadPercent(0);
         try {
-          const buffer = await fetchEpubArrayBuffer(
-            candidate,
-            (pct) => {
-              if (!signal?.aborted) setDownloadPercent(pct);
-            },
-            signal
-          );
+          let buffer: ArrayBuffer;
+          if (candidate.source?.startsWith('local-download::')) {
+            const localId = candidate.source.slice('local-download::'.length);
+            const record = await getLocalDownloadRecord(localId);
+            if (!record?.buffer) {
+              throw new Error('Local EPUB file not found');
+            }
+            buffer = record.buffer;
+            if (!signal?.aborted) setDownloadPercent(100);
+          } else {
+            buffer = await fetchEpubArrayBuffer(
+              candidate,
+              (pct) => {
+                if (!signal?.aborted) setDownloadPercent(pct);
+              },
+              signal
+            );
+          }
           if (signal?.aborted) return;
           setStatus('opening');
           setLoadedBuffer(buffer);
@@ -303,7 +318,7 @@ export function EpubReaderView({
     [onCandidatesReady, onProgressChange]
   );
 
-  // Discover EPUB editions when entering EPUB mode for this book
+  // Discover EPUB editions (checking locally saved downloads first) when entering EPUB mode for this book
   useEffect(() => {
     const controller = new AbortController();
     setStatus('searching');
@@ -311,13 +326,36 @@ export function EpubReaderView({
     setLoadedBuffer(null);
     setCustomQuery(`${bookTitle} ${bookAuthor}`);
 
-    findEpubCandidates(
-      bookTitle,
-      bookAuthor,
-      preferredEditionsRef.current,
-      controller.signal
-    ).then((found) => {
+    Promise.all([
+      listLocalDownloads().catch(() => []),
+      findEpubCandidates(
+        bookTitle,
+        bookAuthor,
+        preferredEditionsRef.current,
+        controller.signal
+      ).catch(() => [] as EpubCandidate[]),
+    ]).then(([localList, remoteFound]) => {
       if (controller.signal.aborted) return;
+
+      const matchingLocal = localList.filter((item) => item.bookId === bookId);
+      const localCandidates: EpubCandidate[] = matchingLocal.map((item) => ({
+        identifier: item.identifier,
+        title: `${item.editionTitle} (Saved Locally)`,
+        creator: item.creator,
+        year: item.year,
+        fileName: item.fileName,
+        fileSize: item.fileSize,
+        downloadUrl: '',
+        fallbackUrl: '',
+        source: `local-download::${item.id}`,
+      }));
+
+      const seen = new Set(localCandidates.map((c) => c.identifier));
+      const found = [
+        ...localCandidates,
+        ...remoteFound.filter((c) => !seen.has(c.identifier)),
+      ];
+
       if (found.length === 0) {
         onCandidatesReady([], null, () => {});
         setStatus('empty');
@@ -693,7 +731,7 @@ export function EpubReaderView({
                 value={customQuery}
                 onChange={(e) => setCustomQuery(e.target.value)}
                 placeholder="Search EPUB by title or author..."
-                className="w-full bg-transparent text-[14px] focus:outline-none"
+                className="w-full bg-transparent text-[16px] sm:text-[14px] focus:outline-none"
               />
             </div>
             <button
@@ -723,7 +761,7 @@ export function EpubReaderView({
       {/* Main EPUB Stage with Left/Right Hover Page-Turn Arrows */}
       <div
         className={`group/epub relative flex-1 min-h-0 flex items-center justify-center overflow-hidden ${
-          focusMode ? 'p-3 sm:p-6 pb-16' : 'p-2.5 sm:p-5 lg:px-7 lg:py-4'
+          focusMode ? 'p-1.5 sm:p-6 pb-14 sm:pb-16' : 'p-1.5 sm:p-5 lg:px-7 lg:py-4'
         }`}
       >
         {/* Left Hover Page-Turn Arrow */}
@@ -740,7 +778,7 @@ export function EpubReaderView({
         )}
 
         <div
-          className={`relative w-full h-full p-1.5 sm:p-2 border rounded-[10px] transition-colors ${
+          className={`relative w-full h-full p-1 sm:p-2 border rounded-[8px] sm:rounded-[10px] transition-colors ${
             styles.bookOuter || styles.panel
           }`}
         >
@@ -749,10 +787,10 @@ export function EpubReaderView({
           >
             {/* Running EPUB Book Header */}
             <div
-              className={`shrink-0 px-5 sm:px-8 h-9 border-b flex items-center justify-between gap-4 text-[11px] font-medium tracking-[0.02em] ${styles.border} ${styles.muted}`}
+              className={`shrink-0 px-3.5 sm:px-8 h-8 sm:h-9 border-b flex items-center justify-between gap-4 text-[11px] font-medium tracking-[0.02em] ${styles.border} ${styles.muted}`}
             >
               <span className="truncate">{bookTitle}</span>
-              <span className="truncate italic font-serif text-[12px] shrink-0 max-w-[46%]">
+              <span className="truncate italic font-serif text-[11.5px] sm:text-[12px] shrink-0 max-w-[46%]">
                 {chapterLabel || bookAuthor}
               </span>
             </div>
@@ -781,7 +819,7 @@ export function EpubReaderView({
             )}
 
             {/* epub.js Mount Container */}
-            <div className="relative flex-1 min-h-0 w-full overflow-hidden px-4 sm:px-9 py-3">
+            <div className="relative flex-1 min-h-0 w-full overflow-hidden px-2.5 sm:px-9 py-2 sm:py-3">
               <div ref={viewerRef} className="w-full h-full" />
 
               {/* Loading Overlay */}
@@ -837,19 +875,19 @@ export function EpubReaderView({
         <footer
           className={`shrink-0 z-20 border-t pb-[env(safe-area-inset-bottom)] transition-colors ${styles.bar}`}
         >
-          <div className="w-full max-w-[920px] mx-auto px-3 sm:px-6 h-[56px] flex items-center justify-between gap-3">
+          <div className="w-full max-w-[920px] mx-auto px-2.5 sm:px-6 h-[52px] sm:h-[56px] flex items-center justify-between gap-2 sm:gap-3">
             <button
               type="button"
               disabled={status !== 'ready' || atStart}
               onClick={handlePrev}
               aria-label="Previous EPUB page"
-              className={`h-9 px-3.5 sm:px-4 border text-[13px] font-semibold inline-flex items-center gap-1.5 disabled:opacity-35 disabled:cursor-default transition-colors cursor-pointer shrink-0 ${styles.button}`}
+              className={`h-9 px-2.5 sm:px-4 border text-[13px] font-semibold inline-flex items-center gap-1 sm:gap-1.5 disabled:opacity-35 disabled:cursor-default transition-colors cursor-pointer shrink-0 ${styles.button}`}
             >
               <ChevronLeft className="w-4 h-4" />
               <span>Previous</span>
             </button>
 
-            <div className="flex-1 flex items-center justify-center gap-3 max-w-[340px]">
+            <div className="flex-1 flex items-center justify-center gap-2 sm:gap-3 max-w-[340px]">
               <input
                 type="range"
                 min={0}
@@ -862,7 +900,7 @@ export function EpubReaderView({
               />
               <span
                 title={pageInfoLabel}
-                className={`text-[12.5px] font-medium tabular-nums whitespace-nowrap ${styles.muted}`}
+                className={`text-[12px] sm:text-[12.5px] font-medium tabular-nums whitespace-nowrap ${styles.muted}`}
               >
                 {compactLabel}
               </span>
@@ -873,7 +911,7 @@ export function EpubReaderView({
               disabled={status !== 'ready' || atEnd}
               onClick={handleNext}
               aria-label="Next EPUB page"
-              className={`h-9 px-3.5 sm:px-4 border text-[13px] font-semibold inline-flex items-center gap-1.5 disabled:opacity-35 disabled:cursor-default transition-colors cursor-pointer shrink-0 ${styles.button}`}
+              className={`h-9 px-2.5 sm:px-4 border text-[13px] font-semibold inline-flex items-center gap-1 sm:gap-1.5 disabled:opacity-35 disabled:cursor-default transition-colors cursor-pointer shrink-0 ${styles.button}`}
             >
               <span>Next</span>
               <ChevronRight className="w-4 h-4" />

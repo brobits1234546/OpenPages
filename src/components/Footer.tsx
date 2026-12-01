@@ -7,8 +7,8 @@ interface FooterProps {
 
 export function Footer({ onNavigate }: FooterProps) {
   return (
-    <footer className="relative w-full px-6 sm:px-10 lg:px-14 pt-6 pb-14">
-      <div className="border-t border-[#B9B2AA] pt-12 grid grid-cols-1 md:grid-cols-12 gap-10 items-start justify-between">
+    <footer className="relative w-full px-4 sm:px-10 lg:px-14 pt-4 sm:pt-6 pb-10 sm:pb-14">
+      <div className="border-t border-[#B9B2AA] pt-10 sm:pt-12 grid grid-cols-1 md:grid-cols-12 gap-8 sm:gap-10 items-start justify-between">
         {/* Brand Statement */}
         <div className="md:col-span-7 space-y-4">
           <button
@@ -25,18 +25,18 @@ export function Footer({ onNavigate }: FooterProps) {
 
         {/* Account Callout */}
         <div className="md:col-span-5 md:justify-self-end space-y-4 max-w-[360px]">
-          <div className="text-[12px] font-bold uppercase tracking-[0.14em] text-[#141414]">
-            Sync Your Shelf
+          <div className="text-[13px] font-bold text-[#141414]">
+            Your Reading Shelf
           </div>
           <p className="text-[14px] leading-[1.55] text-[#474440]">
-            Sign in with your email and 6-digit verification code to sync your library, reading progress, and preferences across devices.
+            Sign in with your email, Google, or Microsoft account to save your library, reading progress, and preferences across devices.
           </p>
           <button
             type="button"
             onClick={() => onNavigate('login')}
             className="inline-flex items-center gap-2 text-[14px] font-semibold text-[#141414] border-b-[1.5px] border-[#141414] pb-0.5 hover:opacity-70 transition-opacity cursor-pointer"
           >
-            <span>Sign In or Create Account</span>
+            <span>Sign In or Join</span>
             <ArrowUpRight className="w-4 h-4" strokeWidth={2.2} />
           </button>
         </div>
