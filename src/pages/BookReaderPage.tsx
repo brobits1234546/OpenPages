@@ -11,21 +11,23 @@ import { AnimatePresence, motion } from 'motion/react';
 import {
   ArrowLeft,
   BookMarked,
+  BookOpen,
   Bookmark,
-  ChevronDown,
   ChevronLeft,
   ChevronRight,
   FileText,
   Info,
   Layers,
+  List,
   Maximize2,
   Minimize2,
+  Minus,
+  Plus,
+  RotateCcw,
   Search,
+  SlidersHorizontal,
   Trash2,
-  Type,
   X,
-  ZoomIn,
-  ZoomOut,
 } from 'lucide-react';
 import type { BookCoverId, CatalogBook } from '../data/books';
 import { BookCoverArt } from '../components/BookCoverArt';
@@ -74,6 +76,12 @@ interface BookSearchHit {
 
 const GPU_EASE: [number, number, number, number] = [0.22, 1, 0.36, 1];
 const FONT_SIZE_ORDER: ReaderSize[] = ['sm', 'md', 'lg', 'xl'];
+const FONT_SIZE_PX_LABEL: Record<ReaderSize, string> = {
+  sm: '14px',
+  md: '16px',
+  lg: '18px',
+  xl: '20px',
+};
 
 const THEME_STYLES: Record<
   ReaderTheme,
@@ -82,6 +90,8 @@ const THEME_STYLES: Record<
     bar: string;
     panel: string;
     sheet: string;
+    bookOuter: string;
+    spineShadow: string;
     border: string;
     rule: string;
     text: string;
@@ -93,97 +103,119 @@ const THEME_STYLES: Record<
     swatch: string;
     label: string;
     quoteBg: string;
+    progressTrack: string;
+    progressFill: string;
   }
 > = {
   paper: {
-    root: 'bg-[#F8F8F8] text-[#111827]',
-    bar: 'bg-[#F8F8F8]/95 border-[#E5E7EB]',
-    panel: 'bg-white border-[#E5E7EB]',
+    root: 'bg-[#DFD9D3] text-[#141414]',
+    bar: 'bg-[#ECE7E2]/95 border-[#B9B2AA]',
+    panel: 'bg-[#F4F0EC] border-[#141414]/18',
     sheet:
-      'bg-white border-[#E5E7EB] shadow-[0_2px_18px_-4px_rgba(0,0,0,0.06)]',
-    border: 'border-[#E5E7EB]',
-    rule: 'bg-[#111827]/20',
-    text: 'text-[#1F2937]',
-    heading: 'text-[#111827]',
-    muted: 'text-[#6B7280]',
+      'bg-[#FFFEFC] border-[#B9B2AA] shadow-[0_24px_54px_-24px_rgba(20,18,16,0.3)]',
+    bookOuter: 'bg-[#E5DFD7] border-[#B9B2AA]',
+    spineShadow:
+      'bg-gradient-to-r from-black/[0.06] via-black/[0.02] to-transparent',
+    border: 'border-[#B9B2AA]',
+    rule: 'bg-[#141414]/20',
+    text: 'text-[#24211E]',
+    heading: 'text-[#141414]',
+    muted: 'text-[#5C5751]',
     button:
-      'border-[#E5E7EB] bg-white text-[#111827] hover:bg-[#F3F4F6] hover:border-[#D1D5DB]',
-    buttonActive: 'border-[#111827] bg-[#111827] text-white',
-    segmentBg: 'bg-[#EDEDED]',
+      'border-[#141414]/18 bg-white text-[#141414] hover:bg-[#FAF7F4] hover:border-[#141414]',
+    buttonActive: 'border-[#141414] bg-[#141414] text-[#F4F0EC]',
+    segmentBg: 'bg-[#E2DDD6]',
     swatch: '#FFFFFF',
-    label: 'Clean',
-    quoteBg: 'bg-[#F9FAFB] border-[#E5E7EB]',
+    label: 'Light',
+    quoteBg: 'bg-[#F7F4F0] border-[#D8D1C7]',
+    progressTrack: 'bg-[#D2CBC2]',
+    progressFill: 'bg-[#00A9B5]',
   },
   cream: {
-    root: 'bg-[#F4ECE0] text-[#1B1815]',
-    bar: 'bg-[#F4ECE0]/95 border-[#DDD2C3]',
-    panel: 'bg-[#FCF7EC] border-[#DDD2C3]',
+    root: 'bg-[#E8DFCE] text-[#1B1815]',
+    bar: 'bg-[#EFE7D8]/95 border-[#CFC2AC]',
+    panel: 'bg-[#F6EFE2] border-[#CFC2AC]',
     sheet:
-      'bg-[#FCF7EC] border-[#DDD2C3] shadow-[0_4px_20px_-6px_rgba(33,24,14,0.12)]',
-    border: 'border-[#DDD2C3]',
+      'bg-[#FCF7EC] border-[#CFC2AC] shadow-[0_24px_54px_-24px_rgba(33,24,14,0.22)]',
+    bookOuter: 'bg-[#E3D8C3] border-[#C9B99F]',
+    spineShadow:
+      'bg-gradient-to-r from-[#3B2B14]/[0.08] via-[#3B2B14]/[0.02] to-transparent',
+    border: 'border-[#CFC2AC]',
     rule: 'bg-[#1B1815]/20',
-    text: 'text-[#231E17]',
+    text: 'text-[#262018]',
     heading: 'text-[#14100C]',
     muted: 'text-[#6A6055]',
     button:
-      'border-[#DDD2C3] bg-[#FFFDF8] text-[#1B1815] hover:bg-[#F3E9D8]',
+      'border-[#CFC2AC] bg-[#FFFDF8] text-[#1B1815] hover:bg-[#F3E9D8] hover:border-[#8C7B65]',
     buttonActive: 'border-[#1B1815] bg-[#1B1815] text-[#FAF6F0]',
-    segmentBg: 'bg-[#E7DEC9]',
+    segmentBg: 'bg-[#E2D6C1]',
     swatch: '#FCF7EC',
     label: 'Sepia',
     quoteBg: 'bg-[#F5EEDB] border-[#DDD2C3]',
+    progressTrack: 'bg-[#D6C9B4]',
+    progressFill: 'bg-[#008C96]',
   },
   sage: {
-    root: 'bg-[#E4EBE4] text-[#162018]',
-    bar: 'bg-[#E4EBE4]/95 border-[#C5D1C5]',
-    panel: 'bg-[#EEF3ED] border-[#C5D1C5]',
+    root: 'bg-[#DCE4DC] text-[#162018]',
+    bar: 'bg-[#E6EDE5]/95 border-[#BDCBBF]',
+    panel: 'bg-[#EEF4ED] border-[#BDCBBF]',
     sheet:
-      'bg-[#F4F8F3] border-[#C5D1C5] shadow-[0_4px_20px_-6px_rgba(22,32,24,0.1)]',
-    border: 'border-[#C5D1C5]',
+      'bg-[#F7FAF6] border-[#BDCBBF] shadow-[0_24px_54px_-24px_rgba(22,32,24,0.18)]',
+    bookOuter: 'bg-[#D4DFD4] border-[#B4C5B6]',
+    spineShadow:
+      'bg-gradient-to-r from-[#162018]/[0.07] via-[#162018]/[0.02] to-transparent',
+    border: 'border-[#BDCBBF]',
     rule: 'bg-[#162018]/20',
     text: 'text-[#19221A]',
     heading: 'text-[#0F1710]',
     muted: 'text-[#4D5C50]',
     button:
-      'border-[#C5D1C5] bg-white/90 text-[#162018] hover:bg-[#E1EAE0]',
+      'border-[#BDCBBF] bg-white/95 text-[#162018] hover:bg-[#E1EAE0] hover:border-[#4D5C50]',
     buttonActive: 'border-[#162018] bg-[#162018] text-[#EEF3ED]',
-    segmentBg: 'bg-[#D5E0D5]',
-    swatch: '#F4F8F3',
+    segmentBg: 'bg-[#D2DDD2]',
+    swatch: '#EEF4ED',
     label: 'Sage',
     quoteBg: 'bg-[#E6EFE5] border-[#C5D1C5]',
+    progressTrack: 'bg-[#C4D2C5]',
+    progressFill: 'bg-[#008C96]',
   },
   night: {
-    root: 'bg-[#111110] text-[#EDE8E1]',
-    bar: 'bg-[#141413]/95 border-white/12',
-    panel: 'bg-[#1C1B19] border-white/14',
+    root: 'bg-[#121110] text-[#EDE8E1]',
+    bar: 'bg-[#191816]/95 border-white/12',
+    panel: 'bg-[#1B1A18] border-white/14',
     sheet:
-      'bg-[#181715] border-white/12 shadow-[0_18px_46px_-22px_rgba(0,0,0,0.85)]',
+      'bg-[#171614] border-white/14 shadow-[0_24px_54px_-20px_rgba(0,0,0,0.85)]',
+    bookOuter: 'bg-[#1E1D1B] border-white/14',
+    spineShadow:
+      'bg-gradient-to-r from-black/45 via-black/15 to-transparent',
     border: 'border-white/12',
     rule: 'bg-white/25',
     text: 'text-[#E7E2DA]',
     heading: 'text-[#FAF6F0]',
-    muted: 'text-[#9A948C]',
+    muted: 'text-[#A09990]',
     button:
-      'border-white/15 bg-white/[0.06] text-[#EDE8E1] hover:bg-white/10 hover:border-white/30',
-    buttonActive: 'border-[#F7E300] bg-[#F7E300] text-[#141414]',
+      'border-white/15 bg-white/[0.06] text-[#EDE8E1] hover:bg-white/12 hover:border-white/30',
+    buttonActive: 'border-[#00A9B5] bg-[#00A9B5] text-[#141414]',
     segmentBg: 'bg-white/[0.08]',
     swatch: '#181715',
-    label: 'Night',
+    label: 'Dark',
     quoteBg: 'bg-white/[0.04] border-white/12',
+    progressTrack: 'bg-white/12',
+    progressFill: 'bg-[#00A9B5]',
   },
 };
 
 const FONT_SIZE_BASE: Record<ReaderSize, string> = {
-  sm: 'text-[14.5px]',
-  md: 'text-[16px]',
-  lg: 'text-[18px]',
-  xl: 'text-[20px]',
+  sm: 'text-[14px]',
+  md: 'text-[15.5px]',
+  lg: 'text-[17.5px]',
+  xl: 'text-[19.5px]',
 };
 
 const LINE_HEIGHT_CLASS: Record<ReaderLineHeight, string> = {
-  compact: 'leading-[1.6]',
-  balanced: 'leading-[1.78]',
-  airy: 'leading-[1.95]',
+  compact: 'leading-[1.58]',
+  balanced: 'leading-[1.76]',
+  airy: 'leading-[1.94]',
 };
 
 const READER_FONT_CLASS: Record<ReaderFont, string> = {
@@ -208,7 +240,12 @@ function loadSavedReaderFont(): ReaderFont {
     if (raw) {
       const parsed = JSON.parse(raw);
       const val = parsed?.readerFont;
-      if (val === 'literata' || val === 'merriweather' || val === 'lora' || val === 'georgia') {
+      if (
+        val === 'literata' ||
+        val === 'merriweather' ||
+        val === 'lora' ||
+        val === 'georgia'
+      ) {
         return val;
       }
     }
@@ -236,6 +273,7 @@ function TitlePageCoverArt({
   coverUrl,
   fallbackCoverUrl,
   borderClass,
+  compact = false,
 }: {
   bookId: BookCoverId;
   title: string;
@@ -244,6 +282,7 @@ function TitlePageCoverArt({
   coverUrl?: string;
   fallbackCoverUrl?: string;
   borderClass: string;
+  compact?: boolean;
 }) {
   const sources = [coverUrl, fallbackCoverUrl].filter(
     (src, idx, arr): src is string => Boolean(src) && arr.indexOf(src) === idx
@@ -258,12 +297,17 @@ function TitlePageCoverArt({
 
   return (
     <div
-      className={`w-[210px] sm:w-[250px] lg:w-[290px] aspect-[0.68] rounded-xl border overflow-hidden shadow-[0_18px_42px_-12px_rgba(0,0,0,0.38)] shrink-0 ${borderClass}`}
+      className={`${
+        compact
+          ? 'w-[170px] sm:w-[215px]'
+          : 'w-[195px] sm:w-[235px] lg:w-[255px]'
+      } aspect-[0.68] rounded-lg border overflow-hidden shadow-[0_18px_38px_-14px_rgba(0,0,0,0.34)] shrink-0 ${borderClass}`}
     >
       {activeSrc ? (
         <img
           src={activeSrc}
           alt={`${title} book cover`}
+          referrerPolicy="no-referrer"
           onError={() => setSourceIndex((prev) => prev + 1)}
           onLoad={(e) => {
             if (
@@ -305,19 +349,26 @@ export function BookReaderPage({
   const [pageDirection, setPageDirection] = useState(1);
 
   const [viewMode, setViewMode] = useState<ReaderViewMode>('text');
-  const layoutMode: ReaderLayoutMode = 'landscape';
+  const [layoutMode, setLayoutMode] = useState<ReaderLayoutMode>('single');
   const [isWideViewport, setIsWideViewport] = useState<boolean>(() =>
-    typeof window !== 'undefined' ? window.innerWidth >= 820 : true
+    typeof window !== 'undefined' ? window.innerWidth >= 1024 : true
   );
   const [theme, setTheme] = useState<ReaderTheme>('paper');
   const [fontFamily, setFontFamily] = useState<ReaderFont>(() => loadSavedReaderFont());
   const [fontSize, setFontSize] = useState<ReaderSize>('md');
   const [lineHeight, setLineHeight] = useState<ReaderLineHeight>('balanced');
+  const [showReadingProgress, setShowReadingProgress] = useState(true);
   const [focusMode, setFocusMode] = useState(false);
 
-  // Panels & Popovers
+  // Side Reading Tools box (open on desktop by default, toggleable anytime; drawer on mobile)
+  const [toolsPanelOpen, setToolsPanelOpen] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 1024 : true
+  );
+  const [mobileToolsOpen, setMobileToolsOpen] = useState(false);
+  const [headerCoverError, setHeaderCoverError] = useState(false);
+
+  // Drawers & Popovers
   const [tocOpen, setTocOpen] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState(false);
   const [infoOpen, setInfoOpen] = useState(false);
   const [inBookSearchOpen, setInBookSearchOpen] = useState(false);
   const [tocTab, setTocTab] = useState<ContentsTab>('chapters');
@@ -330,7 +381,8 @@ export function BookReaderPage({
     getPageBookmarks(book.id)
   );
 
-  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const leftLeafScrollRef = useRef<HTMLDivElement | null>(null);
+  const rightLeafScrollRef = useRef<HTMLDivElement | null>(null);
   const inBookSearchInputRef = useRef<HTMLInputElement | null>(null);
   const userNavigatedRef = useRef(false);
   const swipeTouchRef = useRef<{ x: number; y: number } | null>(null);
@@ -387,14 +439,14 @@ export function BookReaderPage({
 
   const enterPresentationMode = useCallback(() => {
     setFocusMode(true);
-    setSettingsOpen(false);
+    setMobileToolsOpen(false);
     setTocOpen(false);
     setInfoOpen(false);
     setInBookSearchOpen(false);
     const rootEl = document.documentElement;
     if (rootEl?.requestFullscreen && !document.fullscreenElement) {
       void rootEl.requestFullscreen().catch(() => {
-        // Fallback smoothly to in-viewport full-screen presentation layout
+        // Fallback smoothly to in-viewport presentation layout
       });
     }
   }, []);
@@ -416,7 +468,7 @@ export function BookReaderPage({
       setFocusMode((prev) => {
         const target = !prev;
         if (target) {
-          setSettingsOpen(false);
+          setMobileToolsOpen(false);
           setTocOpen(false);
           setInfoOpen(false);
           setInBookSearchOpen(false);
@@ -449,7 +501,7 @@ export function BookReaderPage({
   }, []);
 
   useEffect(() => {
-    const mq = window.matchMedia('(min-width: 820px)');
+    const mq = window.matchMedia('(min-width: 1024px)');
     const onChange = () => setIsWideViewport(mq.matches);
     onChange();
     mq.addEventListener('change', onChange);
@@ -469,6 +521,7 @@ export function BookReaderPage({
 
   useEffect(() => {
     setPageBookmarks(getPageBookmarks(book.id));
+    setHeaderCoverError(false);
   }, [book.id]);
 
   const styles = THEME_STYLES[theme];
@@ -597,10 +650,20 @@ export function BookReaderPage({
 
   const totalPages = content?.pages.length ?? 0;
 
-  // Strictly one single full-width landscape slide at a time
-  const isShowingTwoPageSpread = false;
-  const leftPageIdx = pageIndex;
-  const rightPageIdx: number | null = null;
+  // Open-book 2-page spread on desktop landscape, single leaf on mobile/single-page mode
+  const isShowingTwoPageSpread =
+    viewMode === 'text' &&
+    isWideViewport &&
+    layoutMode === 'landscape' &&
+    totalPages > 1;
+
+  const leftPageIdx = isShowingTwoPageSpread
+    ? pageIndex - (pageIndex % 2)
+    : pageIndex;
+  const rightPageIdx =
+    isShowingTwoPageSpread && leftPageIdx + 1 < totalPages
+      ? leftPageIdx + 1
+      : null;
 
   useEffect(() => {
     setPageInputText(String(leftPageIdx + 1));
@@ -622,7 +685,7 @@ export function BookReaderPage({
     [content]
   );
 
-  const activeEndPageIdx = leftPageIdx;
+  const activeEndPageIdx = rightPageIdx ?? leftPageIdx;
   const currentChapterTitle = useMemo(
     () => getChapterTitleForPage(activeEndPageIdx),
     [getChapterTitleForPage, activeEndPageIdx]
@@ -660,25 +723,28 @@ export function BookReaderPage({
       const clamped = Math.min(Math.max(0, next), totalPages - 1);
       setPageDirection(clamped >= pageIndex ? 1 : -1);
       setPageIndex(clamped);
-      if (scrollContainerRef.current) {
-        scrollContainerRef.current.scrollTop = 0;
-      }
+      if (leftLeafScrollRef.current) leftLeafScrollRef.current.scrollTop = 0;
+      if (rightLeafScrollRef.current) rightLeafScrollRef.current.scrollTop = 0;
     },
     [pageIndex, totalPages]
   );
 
   const handleNextPage = useCallback(() => {
     if (totalPages <= 0) return;
-    goToPage(pageIndex + 1);
-  }, [goToPage, pageIndex, totalPages]);
+    const step = isShowingTwoPageSpread ? 2 : 1;
+    const base = isShowingTwoPageSpread ? leftPageIdx : pageIndex;
+    goToPage(base + step);
+  }, [goToPage, isShowingTwoPageSpread, leftPageIdx, pageIndex, totalPages]);
 
   const handlePrevPage = useCallback(() => {
     if (totalPages <= 0) return;
-    goToPage(pageIndex - 1);
-  }, [goToPage, pageIndex, totalPages]);
+    const step = isShowingTwoPageSpread ? 2 : 1;
+    const base = isShowingTwoPageSpread ? leftPageIdx : pageIndex;
+    goToPage(base - step);
+  }, [goToPage, isShowingTwoPageSpread, leftPageIdx, pageIndex, totalPages]);
 
   const canGoPrev = leftPageIdx > 0;
-  const canGoNext = leftPageIdx < totalPages - 1;
+  const canGoNext = (rightPageIdx ?? leftPageIdx) < totalPages - 1;
 
   const handleZoomOut = () => {
     const idx = FONT_SIZE_ORDER.indexOf(fontSize);
@@ -688,6 +754,15 @@ export function BookReaderPage({
   const handleZoomIn = () => {
     const idx = FONT_SIZE_ORDER.indexOf(fontSize);
     if (idx < FONT_SIZE_ORDER.length - 1) setFontSize(FONT_SIZE_ORDER[idx + 1]);
+  };
+
+  const handleResetSettings = () => {
+    setTheme('paper');
+    setFontFamily('literata');
+    setFontSize('md');
+    setLineHeight('balanced');
+    setLayoutMode('single');
+    setShowReadingProgress(true);
   };
 
   const handlePageInputSubmit = (e: FormEvent) => {
@@ -828,7 +903,7 @@ export function BookReaderPage({
       }
       if (e.key === 'Escape') {
         setTocOpen(false);
-        setSettingsOpen(false);
+        setMobileToolsOpen(false);
         setInfoOpen(false);
         setInBookSearchOpen(false);
         exitPresentationMode();
@@ -842,7 +917,6 @@ export function BookReaderPage({
       if (status === 'ready' && (e.key === 'c' || e.key === 'C')) {
         e.preventDefault();
         setTocOpen((prev) => !prev);
-        setSettingsOpen(false);
         setInfoOpen(false);
         setInBookSearchOpen(false);
         return;
@@ -851,7 +925,6 @@ export function BookReaderPage({
         if (e.key === '/') {
           e.preventDefault();
           setInBookSearchOpen((prev) => !prev);
-          setSettingsOpen(false);
           setTocOpen(false);
           setInfoOpen(false);
           window.setTimeout(() => inBookSearchInputRef.current?.focus(), 60);
@@ -899,11 +972,18 @@ export function BookReaderPage({
   };
 
   const progressPercent =
-    totalPages > 0 ? Math.round(((activeEndPageIdx + 1) / totalPages) * 100) : 0;
+    viewMode === 'epub'
+      ? Math.round(epubProgress.percentage || 0)
+      : totalPages > 0
+      ? Math.round(((activeEndPageIdx + 1) / totalPages) * 100)
+      : 0;
 
   const estimatedMinutesLeft = useMemo(() => {
     if (!content || totalPages <= 0 || content.wordCount <= 0) return null;
-    const remainingRatio = Math.max(0, (totalPages - (activeEndPageIdx + 1)) / totalPages);
+    const remainingRatio = Math.max(
+      0,
+      (totalPages - (activeEndPageIdx + 1)) / totalPages
+    );
     const wordsRemaining = Math.round(content.wordCount * remainingRatio);
     const mins = Math.max(1, Math.round(wordsRemaining / 235));
     if (activeEndPageIdx + 1 >= totalPages) return 0;
@@ -911,42 +991,379 @@ export function BookReaderPage({
   }, [content, totalPages, activeEndPageIdx]);
 
   const leftBlocks = content?.pages[leftPageIdx] ?? [];
+  const rightBlocks =
+    rightPageIdx !== null ? content?.pages[rightPageIdx] ?? [] : [];
 
   const bodyFontClass = READER_FONT_CLASS[fontFamily] ?? READER_FONT_CLASS.literata;
 
-  const activeDropdownLabel =
+  const activeChapterLabel =
     viewMode === 'epub'
-      ? epubProgress.chapterLabel || 'Contents'
-      : currentChapterTitle || 'Contents';
+      ? epubProgress.chapterLabel || 'Chapters'
+      : currentChapterTitle || 'Chapters';
+
+  const topProgressLabel =
+    viewMode === 'epub'
+      ? epubProgress.compactLabel || `${progressPercent}%`
+      : totalPages > 0
+      ? rightPageIdx !== null
+        ? `Pages ${leftPageIdx + 1}–${rightPageIdx + 1} of ${totalPages}`
+        : `Page ${leftPageIdx + 1} of ${totalPages}`
+      : 'Loading edition...';
+
+  const renderReadingToolsContent = (isDrawer = false) => (
+    <div className="flex flex-col h-full min-h-0">
+      {/* Side Box Header */}
+      <div
+        className={`px-4 py-3.5 border-b flex items-center justify-between gap-2 shrink-0 ${styles.border}`}
+      >
+        <div className="flex items-center gap-2 min-w-0">
+          <SlidersHorizontal className="w-4 h-4 text-[#00A9B5] shrink-0" />
+          <h2 className="font-display font-bold text-[13.5px] uppercase tracking-[0.06em] truncate">
+            Reading Tools
+          </h2>
+        </div>
+        <button
+          type="button"
+          onClick={() => {
+            if (isDrawer) setMobileToolsOpen(false);
+            else setToolsPanelOpen(false);
+          }}
+          aria-label="Close reading tools"
+          className={`w-7 h-7 rounded-md border inline-flex items-center justify-center transition-colors cursor-pointer ${styles.button}`}
+        >
+          <X className="w-3.5 h-3.5" />
+        </button>
+      </div>
+
+      {/* Scrollable Tool Controls */}
+      <div className="flex-1 overflow-y-auto p-4 space-y-5">
+        {/* Paper Theme */}
+        <div className="space-y-2">
+          <div className="flex items-center justify-between">
+            <span className={`text-[11px] font-semibold uppercase tracking-[0.08em] ${styles.muted}`}>
+              Theme
+            </span>
+            <span className="text-[11px] font-medium opacity-75">
+              {styles.label}
+            </span>
+          </div>
+          <div className="grid grid-cols-4 gap-1.5">
+            {(['paper', 'cream', 'sage', 'night'] as const).map((id) => {
+              const item = THEME_STYLES[id];
+              const active = theme === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setTheme(id)}
+                  className={`py-2 px-1 border flex flex-col items-center gap-1.5 text-[11px] font-semibold transition-colors cursor-pointer ${
+                    active ? styles.buttonActive : styles.button
+                  }`}
+                >
+                  <span
+                    className={`w-4 h-4 rounded-full border ${
+                      id === 'night' ? 'border-white/30' : 'border-[#141414]/25'
+                    }`}
+                    style={{ backgroundColor: item.swatch }}
+                  />
+                  <span>{item.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Font Size Stepper */}
+        {(viewMode === 'text' || viewMode === 'epub') && (
+          <div className="space-y-2">
+            <span className={`block text-[11px] font-semibold uppercase tracking-[0.08em] ${styles.muted}`}>
+              Font Size
+            </span>
+            <div
+              className={`h-10 border flex items-center justify-between px-1.5 ${styles.panel}`}
+            >
+              <button
+                type="button"
+                onClick={handleZoomOut}
+                disabled={fontSize === FONT_SIZE_ORDER[0]}
+                aria-label="Decrease font size"
+                className={`w-8 h-7 border inline-flex items-center justify-center disabled:opacity-35 disabled:cursor-default transition-colors cursor-pointer ${styles.button}`}
+              >
+                <Minus className="w-3.5 h-3.5" />
+              </button>
+              <span className="text-[13px] font-semibold tabular-nums">
+                {FONT_SIZE_PX_LABEL[fontSize]}
+              </span>
+              <button
+                type="button"
+                onClick={handleZoomIn}
+                disabled={fontSize === FONT_SIZE_ORDER[FONT_SIZE_ORDER.length - 1]}
+                aria-label="Increase font size"
+                className={`w-8 h-7 border inline-flex items-center justify-center disabled:opacity-35 disabled:cursor-default transition-colors cursor-pointer ${styles.button}`}
+              >
+                <Plus className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Font Family */}
+        {(viewMode === 'text' || viewMode === 'epub') && (
+          <div className="space-y-2">
+            <label
+              htmlFor={isDrawer ? 'reader-font-select-mobile' : 'reader-font-select'}
+              className={`block text-[11px] font-semibold uppercase tracking-[0.08em] ${styles.muted}`}
+            >
+              Font Family
+            </label>
+            <select
+              id={isDrawer ? 'reader-font-select-mobile' : 'reader-font-select'}
+              value={fontFamily}
+              onChange={(e) => setFontFamily(e.target.value as ReaderFont)}
+              className={`w-full h-10 px-3 border text-[13px] font-medium cursor-pointer focus:outline-none ${styles.button}`}
+            >
+              {READER_FONT_OPTIONS.map((opt) => (
+                <option
+                  key={opt.id}
+                  value={opt.id}
+                  className={
+                    theme === 'night'
+                      ? 'bg-[#1C1B19] text-[#EDE8E1]'
+                      : 'bg-white text-[#141414]'
+                  }
+                >
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+
+        {/* Line Spacing */}
+        {(viewMode === 'text' || viewMode === 'epub') && (
+          <div className="space-y-2">
+            <span className={`block text-[11px] font-semibold uppercase tracking-[0.08em] ${styles.muted}`}>
+              Line Spacing
+            </span>
+            <div className="grid grid-cols-3 gap-1.5">
+              {(['compact', 'balanced', 'airy'] as const).map((lh) => (
+                <button
+                  key={lh}
+                  type="button"
+                  onClick={() => setLineHeight(lh)}
+                  className={`h-8.5 border text-[11.5px] font-semibold capitalize transition-colors cursor-pointer ${
+                    lineHeight === lh ? styles.buttonActive : styles.button
+                  }`}
+                >
+                  {lh}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Format Switcher (Reader | EPUB) */}
+        <div className="space-y-2">
+          <span className={`block text-[11px] font-semibold uppercase tracking-[0.08em] ${styles.muted}`}>
+            Book Format
+          </span>
+          <div className="grid grid-cols-2 gap-1.5">
+            <button
+              type="button"
+              disabled={!content?.hasReadableText}
+              onClick={() => setViewMode('text')}
+              className={`h-9 px-2 border text-[11.5px] font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-40 transition-colors cursor-pointer ${
+                viewMode === 'text' ? styles.buttonActive : styles.button
+              }`}
+            >
+              <FileText className="w-3.5 h-3.5 shrink-0" />
+              <span>Reader</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setInBookSearchOpen(false);
+                setInfoOpen(false);
+                setViewMode('epub');
+              }}
+              className={`h-9 px-2 border text-[11.5px] font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                viewMode === 'epub' ? styles.buttonActive : styles.button
+              }`}
+            >
+              <BookMarked className="w-3.5 h-3.5 shrink-0" />
+              <span>EPUB</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Page Layout Toggle on Desktop */}
+        {viewMode === 'text' && isWideViewport && totalPages > 1 && (
+          <div className="space-y-2">
+            <span className={`block text-[11px] font-semibold uppercase tracking-[0.08em] ${styles.muted}`}>
+              Page Layout
+            </span>
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                onClick={() => setLayoutMode('single')}
+                className={`h-8.5 border text-[11.5px] font-semibold transition-colors cursor-pointer ${
+                  layoutMode === 'single' ? styles.buttonActive : styles.button
+                }`}
+              >
+                Single Page
+              </button>
+              <button
+                type="button"
+                onClick={() => setLayoutMode('landscape')}
+                className={`h-8.5 border text-[11.5px] font-semibold transition-colors cursor-pointer ${
+                  layoutMode === 'landscape' ? styles.buttonActive : styles.button
+                }`}
+              >
+                Book Spread
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Quick Toggles */}
+        <div className={`pt-3 border-t space-y-3 ${styles.border}`}>
+          <div className="flex items-center justify-between gap-3">
+            <span className="text-[13px] font-medium">Reading Progress</span>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={showReadingProgress}
+              onClick={() => setShowReadingProgress((prev) => !prev)}
+              className={`relative w-10 h-5.5 rounded-full transition-colors cursor-pointer shrink-0 ${
+                showReadingProgress
+                  ? 'bg-[#00A9B5]'
+                  : theme === 'night'
+                  ? 'bg-white/20'
+                  : 'bg-[#C7C0B7]'
+              }`}
+            >
+              <span
+                className={`block w-4 h-4 rounded-full bg-white shadow transition-transform ${
+                  showReadingProgress ? 'translate-x-5' : 'translate-x-0.5'
+                }`}
+              />
+            </button>
+          </div>
+
+          <div className="flex items-center justify-between gap-3">
+            <span className="text-[13px] font-medium">Saved in Shelf</span>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={isSaved}
+              onClick={() => onToggleSave(book.id)}
+              className={`relative w-10 h-5.5 rounded-full transition-colors cursor-pointer shrink-0 ${
+                isSaved
+                  ? 'bg-[#00A9B5]'
+                  : theme === 'night'
+                  ? 'bg-white/20'
+                  : 'bg-[#C7C0B7]'
+              }`}
+            >
+              <span
+                className={`block w-4 h-4 rounded-full bg-white shadow transition-transform ${
+                  isSaved ? 'translate-x-5' : 'translate-x-0.5'
+                }`}
+              />
+            </button>
+          </div>
+        </div>
+
+        {/* Existing Reader Navigation & Search Actions */}
+        {status === 'ready' && (
+          <div className={`pt-3 border-t space-y-2 ${styles.border}`}>
+            <button
+              type="button"
+              onClick={() => {
+                setTocOpen(true);
+                setMobileToolsOpen(false);
+                setInfoOpen(false);
+                setInBookSearchOpen(false);
+              }}
+              className={`w-full h-9.5 px-3 border text-[12.5px] font-semibold flex items-center justify-between gap-2 transition-colors cursor-pointer ${styles.button}`}
+            >
+              <span className="inline-flex items-center gap-2 min-w-0">
+                <List className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">{activeChapterLabel}</span>
+              </span>
+              <span className="text-[11px] opacity-70 tabular-nums shrink-0">
+                {viewMode === 'epub'
+                  ? `${epubToc.length} ch`
+                  : `${content?.chapters.length ?? 0} ch · ${pageBookmarks.length} bm`}
+              </span>
+            </button>
+
+            {viewMode === 'text' && content?.hasReadableText && (
+              <button
+                type="button"
+                onClick={() => {
+                  setInBookSearchOpen(true);
+                  setMobileToolsOpen(false);
+                  setTocOpen(false);
+                  setInfoOpen(false);
+                  window.setTimeout(() => inBookSearchInputRef.current?.focus(), 60);
+                }}
+                className={`w-full h-9.5 px-3 border text-[12.5px] font-semibold flex items-center justify-between gap-2 transition-colors cursor-pointer ${styles.button}`}
+              >
+                <span className="inline-flex items-center gap-2">
+                  <Search className="w-3.5 h-3.5 shrink-0" />
+                  <span>Find Inside Book</span>
+                </span>
+                <span className="text-[11px] opacity-60 font-mono">/</span>
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Side Box Footer: Reset Settings */}
+      <div className={`p-4 border-t shrink-0 ${styles.border}`}>
+        <button
+          type="button"
+          onClick={handleResetSettings}
+          className={`w-full h-9.5 px-3 border text-[12.5px] font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer ${styles.button}`}
+        >
+          <RotateCcw className="w-3.5 h-3.5" />
+          <span>Reset Settings</span>
+        </button>
+      </div>
+    </div>
+  );
 
   return (
     <div
       className={`h-dvh w-full flex flex-col overflow-hidden transition-colors duration-200 ${styles.root}`}
     >
-      {/* Clean Aligned Reading Top Toolbar */}
+      {/* Clean Aligned OpenPages Reading Top Bar */}
       {!focusMode && (
-        <header className={`shrink-0 z-30 border-b ${styles.border}`}>
-          {/* Desktop Single-Row 3-Zone Aligned Toolbar */}
-          <div className="hidden lg:grid lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-4 px-5 xl:px-7 h-[62px]">
-            {/* Zone 1 (Left): Back + Cover + Title + Info + Author/Year */}
-            <div className="flex items-center gap-3 min-w-0">
+        <header className={`shrink-0 z-30 border-b ${styles.bar}`}>
+          <div className="px-3 sm:px-6 lg:px-8 h-[64px] flex items-center justify-between gap-3 sm:gap-5">
+            {/* Left Zone: Back + Cover + Title + Info + Author */}
+            <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 lg:w-[290px] xl:w-[320px] shrink-0">
               <button
                 type="button"
                 onClick={onBack}
                 aria-label="Back to library"
-                className={`w-9 h-9 rounded-lg border inline-flex items-center justify-center shrink-0 transition-colors cursor-pointer ${styles.button}`}
+                className={`w-9 h-9 border inline-flex items-center justify-center shrink-0 transition-colors cursor-pointer ${styles.button}`}
               >
                 <ArrowLeft className="w-4 h-4" />
               </button>
 
               <div
-                className="w-8 h-10 rounded-[5px] border border-black/10 overflow-hidden shrink-0 shadow-2xs flex items-center justify-center text-[10px] font-bold text-white"
-                style={{ backgroundColor: book.accentHex || '#111827' }}
+                className="hidden sm:flex w-8 h-10 border border-black/15 overflow-hidden shrink-0 items-center justify-center text-[10px] font-bold text-white"
+                style={{ backgroundColor: book.accentHex || '#141414' }}
               >
-                {book.coverUrl ? (
+                {book.coverUrl && !headerCoverError ? (
                   <img
                     src={book.coverUrl}
                     alt={book.title}
+                    referrerPolicy="no-referrer"
+                    onError={() => setHeaderCoverError(true)}
                     className="w-full h-full object-cover"
                   />
                 ) : (
@@ -956,7 +1373,7 @@ export function BookReaderPage({
 
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5 min-w-0">
-                  <h1 className="font-semibold text-[15px] leading-tight truncate">
+                  <h1 className="font-display font-bold text-[14.5px] sm:text-[15px] tracking-[-0.015em] leading-tight truncate">
                     {book.title}
                   </h1>
                   <button
@@ -964,426 +1381,64 @@ export function BookReaderPage({
                     onClick={() => {
                       setInfoOpen((prev) => !prev);
                       setTocOpen(false);
-                      setSettingsOpen(false);
                       setInBookSearchOpen(false);
                     }}
                     aria-label="Book details and reading stats"
-                    className={`p-0.5 rounded-full hover:opacity-100 opacity-60 transition-opacity shrink-0 cursor-pointer ${styles.muted}`}
+                    className={`p-0.5 rounded-full hover:opacity-100 opacity-65 transition-opacity shrink-0 cursor-pointer ${styles.muted}`}
                   >
                     <Info className="w-3.5 h-3.5" />
                   </button>
                 </div>
-                <div className={`text-[12px] leading-tight truncate ${styles.muted}`}>
-                  by {book.author} · {selectedEdition?.year || book.year}
+                <div className={`text-[11.5px] leading-tight truncate ${styles.muted}`}>
+                  by {book.author}
+                  {selectedEdition?.year || book.year
+                    ? ` · ${selectedEdition?.year || book.year}`
+                    : ''}
                 </div>
               </div>
             </div>
 
-            {/* Zone 2 (Center): Chapter / Contents Dropdown */}
-            <div className="flex justify-center">
-              {status === 'ready' && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setTocOpen((prev) => !prev);
-                    setSettingsOpen(false);
-                    setInfoOpen(false);
-                    setInBookSearchOpen(false);
-                  }}
-                  className={`h-9 px-4 max-w-[290px] rounded-lg border text-[13px] font-medium inline-flex items-center gap-2 transition-colors cursor-pointer whitespace-nowrap ${
-                    tocOpen ? styles.buttonActive : styles.button
-                  }`}
-                >
-                  <span className="truncate">{activeDropdownLabel}</span>
-                  <ChevronDown className="w-3.5 h-3.5 shrink-0 opacity-70" />
-                </button>
-              )}
-            </div>
-
-            {/* Zone 3 (Right): Mode | Typography | Tools */}
-            <div className="flex items-center justify-end gap-2 shrink-0">
-              {/* Reading Mode Switchers */}
-              <div className="flex items-center gap-1.5">
-                {status === 'ready' && content && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (viewMode === 'pages' && content.hasReadableText) {
-                        setViewMode('text');
-                      } else {
-                        setViewMode('pages');
-                      }
-                    }}
-                    className={`h-9 px-3 rounded-lg border text-[12.5px] font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
-                      viewMode === 'pages' ? styles.buttonActive : styles.button
-                    }`}
-                  >
-                    {viewMode === 'pages' && content.hasReadableText ? (
-                      <>
-                        <FileText className="w-3.5 h-3.5" />
-                        <span>Reader</span>
-                      </>
-                    ) : (
-                      <>
-                        <Layers className="w-3.5 h-3.5" />
-                        <span>Pages</span>
-                      </>
-                    )}
-                  </button>
-                )}
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setInBookSearchOpen(false);
-                    setInfoOpen(false);
-                    setViewMode((prev) =>
-                      prev === 'epub'
-                        ? content?.hasReadableText
-                          ? 'text'
-                          : content
-                          ? 'pages'
-                          : 'text'
-                        : 'epub'
-                    );
-                  }}
-                  aria-pressed={viewMode === 'epub'}
-                  title={viewMode === 'epub' ? 'Exit EPUB Mode' : 'Switch to EPUB Mode'}
-                  className={`h-9 px-3 rounded-lg border text-[12.5px] font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
-                    viewMode === 'epub' ? styles.buttonActive : styles.button
-                  }`}
-                >
-                  <BookMarked className="w-3.5 h-3.5" />
-                  <span>EPUB</span>
-                </button>
-              </div>
-
-              {(viewMode === 'text' || viewMode === 'epub') && (
-                <>
-                  <div aria-hidden="true" className={`w-px h-5 ${styles.border} border-l`} />
-                  {/* Typography Controls */}
-                  <div className="flex items-center gap-1.5">
-                    {status === 'ready' && (
-                      <>
-                        <button
-                          type="button"
-                          onClick={handleZoomOut}
-                          disabled={fontSize === FONT_SIZE_ORDER[0]}
-                          aria-label="Decrease font size"
-                          title="Smaller text"
-                          className={`w-9 h-9 rounded-lg border inline-flex items-center justify-center disabled:opacity-40 disabled:cursor-default transition-colors cursor-pointer ${styles.button}`}
-                        >
-                          <ZoomOut className="w-4 h-4" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={handleZoomIn}
-                          disabled={fontSize === FONT_SIZE_ORDER[FONT_SIZE_ORDER.length - 1]}
-                          aria-label="Increase font size"
-                          title="Larger text"
-                          className={`w-9 h-9 rounded-lg border inline-flex items-center justify-center disabled:opacity-40 disabled:cursor-default transition-colors cursor-pointer ${styles.button}`}
-                        >
-                          <ZoomIn className="w-4 h-4" />
-                        </button>
-                      </>
-                    )}
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSettingsOpen((prev) => !prev);
-                        setTocOpen(false);
-                        setInfoOpen(false);
-                        setInBookSearchOpen(false);
-                      }}
-                      aria-label="Display settings"
-                      title="Theme & Typeface"
-                      className={`w-9 h-9 rounded-lg border inline-flex items-center justify-center transition-colors cursor-pointer ${
-                        settingsOpen ? styles.buttonActive : styles.button
-                      }`}
-                    >
-                      <Type className="w-4 h-4" />
-                    </button>
-                  </div>
-                </>
-              )}
-
-              {status === 'ready' && (
-                <>
-                  <div aria-hidden="true" className={`w-px h-5 ${styles.border} border-l`} />
-                  {/* Utility Controls: Search, Bookmark, Presentation */}
-                  <div className="flex items-center gap-1.5">
-                    {viewMode === 'text' && content?.hasReadableText && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setInBookSearchOpen((prev) => !prev);
-                          setSettingsOpen(false);
-                          setTocOpen(false);
-                          setInfoOpen(false);
-                          window.setTimeout(() => inBookSearchInputRef.current?.focus(), 60);
-                        }}
-                        aria-label="Search inside book"
-                        title="Find inside book (/)"
-                        className={`w-9 h-9 rounded-lg border inline-flex items-center justify-center transition-colors cursor-pointer ${
-                          inBookSearchOpen ? styles.buttonActive : styles.button
-                        }`}
-                      >
-                        <Search className="w-4 h-4" />
-                      </button>
-                    )}
-
-                    <button
-                      type="button"
-                      onClick={
-                        viewMode === 'text' && content?.hasReadableText
-                          ? handleToggleCurrentPageBookmark
-                          : () => onToggleSave(book.id)
-                      }
-                      aria-label={
-                        viewMode === 'text' && content?.hasReadableText
-                          ? isCurrentPageBookmarked
-                            ? 'Remove page bookmark'
-                            : 'Bookmark this page'
-                          : isSaved
-                          ? 'Remove book from shelf'
-                          : 'Save book to shelf'
-                      }
-                      title={
-                        viewMode === 'text' && content?.hasReadableText
-                          ? 'Bookmark page (B)'
-                          : 'Save book'
-                      }
-                      className={`w-9 h-9 rounded-lg border inline-flex items-center justify-center transition-colors cursor-pointer ${
-                        (viewMode === 'text' ? isCurrentPageBookmarked : isSaved)
-                          ? styles.buttonActive
-                          : styles.button
-                      }`}
-                    >
-                      <Bookmark
-                        className={`w-4 h-4 ${
-                          (viewMode === 'text' ? isCurrentPageBookmarked : isSaved)
-                            ? 'fill-current'
-                            : ''
-                        }`}
-                      />
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={enterPresentationMode}
-                      aria-label="Presentation mode"
-                      title="Presentation Mode (F)"
-                      className={`w-9 h-9 rounded-lg border inline-flex items-center justify-center transition-colors cursor-pointer ${styles.button}`}
-                    >
-                      <Maximize2 className="w-4 h-4" />
-                    </button>
-                  </div>
-                </>
-              )}
-            </div>
-          </div>
-
-          {/* Mobile & Tablet Clean 2-Row Aligned Toolbar */}
-          <div className="lg:hidden">
-            <div className="px-3 sm:px-5 h-[56px] flex items-center justify-between gap-2.5">
-              <div className="flex items-center gap-2 min-w-0">
-                <button
-                  type="button"
-                  onClick={onBack}
-                  aria-label="Back to library"
-                  className={`w-9 h-9 rounded-lg border inline-flex items-center justify-center shrink-0 transition-colors cursor-pointer ${styles.button}`}
-                >
-                  <ArrowLeft className="w-4 h-4" />
-                </button>
-
+            {/* Center Zone: Reading Progress Indicator Bar (matches screenshot) */}
+            {showReadingProgress && status === 'ready' ? (
+              <div className="hidden md:flex flex-col flex-1 max-w-[460px] mx-auto px-2 min-w-0">
+                <div className="flex items-center justify-between gap-3 text-[12px] font-medium tabular-nums mb-1.5">
+                  <span className="truncate">{topProgressLabel}</span>
+                  <span className="font-semibold shrink-0">{progressPercent}%</span>
+                </div>
                 <div
-                  className="w-7 h-9 rounded-[4px] border border-black/10 overflow-hidden shrink-0 flex items-center justify-center text-[9px] font-bold text-white"
-                  style={{ backgroundColor: book.accentHex || '#111827' }}
+                  className={`w-full h-1.5 rounded-full overflow-hidden ${styles.progressTrack}`}
                 >
-                  {book.coverUrl ? (
-                    <img
-                      src={book.coverUrl}
-                      alt={book.title}
-                      className="w-full h-full object-cover"
-                    />
-                  ) : (
-                    <span>{book.title.slice(0, 2).toUpperCase()}</span>
-                  )}
-                </div>
-
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1 min-w-0">
-                    <h1 className="font-semibold text-[14px] leading-tight truncate">
-                      {book.title}
-                    </h1>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setInfoOpen((prev) => !prev);
-                        setTocOpen(false);
-                        setSettingsOpen(false);
-                        setInBookSearchOpen(false);
-                      }}
-                      aria-label="Book details and reading stats"
-                      className={`p-0.5 rounded-full opacity-60 hover:opacity-100 shrink-0 cursor-pointer ${styles.muted}`}
-                    >
-                      <Info className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                  <div className={`text-[11px] truncate ${styles.muted}`}>
-                    {book.author} · {selectedEdition?.year || book.year}
-                  </div>
+                  <div
+                    className={`h-full rounded-full transition-[width] duration-300 ${styles.progressFill}`}
+                    style={{ width: `${Math.max(2, Math.min(100, progressPercent))}%` }}
+                  />
                 </div>
               </div>
+            ) : (
+              <div className="hidden md:flex flex-1" />
+            )}
 
-              <div className="flex items-center gap-1.5 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setInBookSearchOpen(false);
-                    setInfoOpen(false);
-                    setViewMode((prev) =>
-                      prev === 'epub'
-                        ? content?.hasReadableText
-                          ? 'text'
-                          : content
-                          ? 'pages'
-                          : 'text'
-                        : 'epub'
-                    );
-                  }}
-                  aria-pressed={viewMode === 'epub'}
-                  className={`h-9 px-2.5 rounded-lg border text-[12px] font-medium inline-flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap ${
-                    viewMode === 'epub' ? styles.buttonActive : styles.button
-                  }`}
-                >
-                  <BookMarked className="w-3.5 h-3.5" />
-                  <span>EPUB</span>
-                </button>
-
-                {(viewMode === 'text' || viewMode === 'epub') && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSettingsOpen((prev) => !prev);
-                      setTocOpen(false);
-                      setInfoOpen(false);
-                      setInBookSearchOpen(false);
-                    }}
-                    aria-label="Display settings"
-                    className={`w-9 h-9 rounded-lg border inline-flex items-center justify-center transition-colors cursor-pointer ${
-                      settingsOpen ? styles.buttonActive : styles.button
-                    }`}
-                  >
-                    <Type className="w-4 h-4" />
-                  </button>
-                )}
-
-                {status === 'ready' && (
-                  <button
-                    type="button"
-                    onClick={enterPresentationMode}
-                    aria-label="Presentation mode"
-                    className={`w-9 h-9 rounded-lg border inline-flex items-center justify-center transition-colors cursor-pointer ${styles.button}`}
-                  >
-                    <Maximize2 className="w-4 h-4" />
-                  </button>
-                )}
-              </div>
-            </div>
-
-            {status === 'ready' && (
-              <div className="px-3 sm:px-5 pb-2.5 pt-1 flex items-center justify-between gap-2">
-                <div className="shrink-0">
-                  {content && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (viewMode === 'pages' && content.hasReadableText) {
-                          setViewMode('text');
-                        } else {
-                          setViewMode('pages');
-                        }
-                      }}
-                      className={`h-9 px-2.5 rounded-lg border text-[12px] font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
-                        viewMode === 'pages' ? styles.buttonActive : styles.button
-                      }`}
-                    >
-                      {viewMode === 'pages' && content.hasReadableText ? (
-                        <>
-                          <FileText className="w-3.5 h-3.5" />
-                          <span>Reader</span>
-                        </>
-                      ) : (
-                        <>
-                          <Layers className="w-3.5 h-3.5" />
-                          <span>Pages</span>
-                        </>
-                      )}
-                    </button>
-                  )}
-                </div>
-
-                <div className="min-w-0 flex-1 flex justify-center">
+            {/* Right Zone: Bookmark · Chapters · Fullscreen · Quick Theme · Reading Tools */}
+            <div className="flex items-center justify-end gap-1.5 sm:gap-2 shrink-0">
+              {status === 'ready' && (
+                <>
                   <button
                     type="button"
                     onClick={() => {
                       setTocOpen((prev) => !prev);
-                      setSettingsOpen(false);
                       setInfoOpen(false);
                       setInBookSearchOpen(false);
                     }}
-                    className={`h-9 px-3 max-w-full rounded-lg border text-[12.5px] font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                    aria-label="Chapters and bookmarks"
+                    title="Chapters & Bookmarks (C)"
+                    className={`h-9 px-2.5 sm:px-3 border text-[12px] font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
                       tocOpen ? styles.buttonActive : styles.button
                     }`}
                   >
-                    <span className="truncate">{activeDropdownLabel}</span>
-                    <ChevronDown className="w-3.5 h-3.5 shrink-0 opacity-70" />
+                    <List className="w-3.5 h-3.5" />
+                    <span className="hidden sm:inline">Contents</span>
                   </button>
-                </div>
 
-                <div className="flex items-center gap-1.5 shrink-0">
-                  {viewMode === 'text' && content?.hasReadableText && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setInBookSearchOpen((prev) => !prev);
-                        setSettingsOpen(false);
-                        setTocOpen(false);
-                        setInfoOpen(false);
-                        window.setTimeout(() => inBookSearchInputRef.current?.focus(), 60);
-                      }}
-                      aria-label="Search inside book"
-                      className={`w-9 h-9 rounded-lg border inline-flex items-center justify-center transition-colors cursor-pointer ${
-                        inBookSearchOpen ? styles.buttonActive : styles.button
-                      }`}
-                    >
-                      <Search className="w-4 h-4" />
-                    </button>
-                  )}
-                  {(viewMode === 'text' || viewMode === 'epub') && (
-                    <>
-                      <button
-                        type="button"
-                        onClick={handleZoomOut}
-                        disabled={fontSize === FONT_SIZE_ORDER[0]}
-                        aria-label="Decrease font size"
-                        className={`w-9 h-9 rounded-lg border inline-flex items-center justify-center disabled:opacity-40 disabled:cursor-default transition-colors cursor-pointer ${styles.button}`}
-                      >
-                        <ZoomOut className="w-4 h-4" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={handleZoomIn}
-                        disabled={fontSize === FONT_SIZE_ORDER[FONT_SIZE_ORDER.length - 1]}
-                        aria-label="Increase font size"
-                        className={`w-9 h-9 rounded-lg border inline-flex items-center justify-center disabled:opacity-40 disabled:cursor-default transition-colors cursor-pointer ${styles.button}`}
-                      >
-                        <ZoomIn className="w-4 h-4" />
-                      </button>
-                    </>
-                  )}
                   <button
                     type="button"
                     onClick={
@@ -1391,8 +1446,21 @@ export function BookReaderPage({
                         ? handleToggleCurrentPageBookmark
                         : () => onToggleSave(book.id)
                     }
-                    aria-label="Bookmark"
-                    className={`w-9 h-9 rounded-lg border inline-flex items-center justify-center transition-colors cursor-pointer ${
+                    aria-label={
+                      viewMode === 'text' && content?.hasReadableText
+                        ? isCurrentPageBookmarked
+                          ? 'Remove page bookmark'
+                          : 'Bookmark this page'
+                        : isSaved
+                        ? 'Remove book from shelf'
+                        : 'Save book to shelf'
+                    }
+                    title={
+                      viewMode === 'text' && content?.hasReadableText
+                        ? 'Bookmark page (B)'
+                        : 'Save book'
+                    }
+                    className={`w-9 h-9 border inline-flex items-center justify-center transition-colors cursor-pointer ${
                       (viewMode === 'text' ? isCurrentPageBookmarked : isSaved)
                         ? styles.buttonActive
                         : styles.button
@@ -1406,77 +1474,122 @@ export function BookReaderPage({
                       }`}
                     />
                   </button>
-                </div>
-              </div>
-            )}
+
+                  <button
+                    type="button"
+                    onClick={enterPresentationMode}
+                    aria-label="Fullscreen focus mode"
+                    title="Fullscreen Mode (F)"
+                    className={`hidden sm:inline-flex w-9 h-9 border items-center justify-center transition-colors cursor-pointer ${styles.button}`}
+                  >
+                    <Maximize2 className="w-4 h-4" />
+                  </button>
+                </>
+              )}
+
+              {/* Desktop / Mobile Toggle for the Reading Tools Side Box */}
+              <button
+                type="button"
+                onClick={() => {
+                  if (isWideViewport) {
+                    setToolsPanelOpen((prev) => !prev);
+                  } else {
+                    setMobileToolsOpen((prev) => !prev);
+                  }
+                }}
+                aria-label="Toggle reading tools"
+                title="Reading Tools"
+                className={`h-9 px-2.5 sm:px-3 border text-[12px] font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+                  (isWideViewport ? toolsPanelOpen : mobileToolsOpen)
+                    ? styles.buttonActive
+                    : styles.button
+                }`}
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5" />
+                <span className="hidden xl:inline">Tools</span>
+              </button>
+            </div>
           </div>
+
+          {/* Mobile compact progress strip */}
+          {showReadingProgress && status === 'ready' && (
+            <div className="md:hidden px-3 pb-2 flex items-center gap-2.5 text-[11px] font-medium tabular-nums">
+              <span className="truncate shrink-0">{topProgressLabel}</span>
+              <div
+                className={`flex-1 h-1.5 rounded-full overflow-hidden ${styles.progressTrack}`}
+              >
+                <div
+                  className={`h-full rounded-full transition-[width] duration-300 ${styles.progressFill}`}
+                  style={{ width: `${Math.max(2, Math.min(100, progressPercent))}%` }}
+                />
+              </div>
+              <span className="font-semibold shrink-0">{progressPercent}%</span>
+            </div>
+          )}
         </header>
       )}
 
-      {/* Floating Presentation Mode Exit & Mobile Bar */}
+      {/* Floating Presentation Mode Exit & Page Bar */}
       <AnimatePresence>
         {focusMode && (
-          <>
-
-            <motion.div
-              initial={{ opacity: 0, y: 12 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: 12 }}
-              transition={{ duration: 0.2, ease: GPU_EASE }}
-              className="fixed bottom-4 left-1/2 -translate-x-1/2 z-40"
+          <motion.div
+            initial={{ opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 12 }}
+            transition={{ duration: 0.2, ease: GPU_EASE }}
+            className="fixed bottom-4 left-1/2 -translate-x-1/2 z-40"
+          >
+            <div
+              className={`h-10 px-2.5 rounded-full border flex items-center gap-2 text-[12px] font-medium tabular-nums shadow-lg backdrop-blur-md ${styles.panel}`}
             >
-              <div
-                className={`h-10 px-2.5 rounded-full border flex items-center gap-2 text-[12px] font-medium tabular-nums shadow-lg backdrop-blur-md ${styles.panel}`}
-              >
-                {viewMode !== 'pages' && (
-                  <button
-                    type="button"
-                    disabled={viewMode === 'epub' ? !epubNavControls.canPrev : !canGoPrev}
-                    onClick={viewMode === 'epub' ? epubNavControls.prev : handlePrevPage}
-                    aria-label="Previous page"
-                    className={`w-7 h-7 rounded-full border inline-flex items-center justify-center disabled:opacity-30 disabled:cursor-default cursor-pointer ${styles.button}`}
-                  >
-                    <ChevronLeft className="w-3.5 h-3.5" />
-                  </button>
-                )}
-
-                <span className="px-2 whitespace-nowrap">
-                  {viewMode === 'epub'
-                    ? epubProgress.compactLabel
-                    : viewMode === 'pages'
-                    ? book.title
-                    : rightPageIdx !== null
-                    ? `Pages ${leftPageIdx + 1}–${rightPageIdx + 1} of ${totalPages}`
-                    : `Page ${leftPageIdx + 1} of ${totalPages}`}
-                </span>
-
-                {viewMode !== 'pages' && (
-                  <button
-                    type="button"
-                    disabled={viewMode === 'epub' ? !epubNavControls.canNext : !canGoNext}
-                    onClick={viewMode === 'epub' ? epubNavControls.next : handleNextPage}
-                    aria-label="Next page"
-                    className={`w-7 h-7 rounded-full border inline-flex items-center justify-center disabled:opacity-30 disabled:cursor-default cursor-pointer ${styles.button}`}
-                  >
-                    <ChevronRight className="w-3.5 h-3.5" />
-                  </button>
-                )}
-
+              {viewMode !== 'pages' && (
                 <button
                   type="button"
-                  onClick={exitPresentationMode}
-                  className={`h-7 px-3 ml-1 rounded-full border text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer ${styles.buttonActive}`}
+                  disabled={viewMode === 'epub' ? !epubNavControls.canPrev : !canGoPrev}
+                  onClick={viewMode === 'epub' ? epubNavControls.prev : handlePrevPage}
+                  aria-label="Previous page"
+                  className={`w-7 h-7 rounded-full border inline-flex items-center justify-center disabled:opacity-30 disabled:cursor-default cursor-pointer ${styles.button}`}
                 >
-                  <Minimize2 className="w-3 h-3" />
-                  <span>Exit</span>
+                  <ChevronLeft className="w-3.5 h-3.5" />
                 </button>
-              </div>
-            </motion.div>
-          </>
+              )}
+
+              <span className="px-2 whitespace-nowrap">
+                {viewMode === 'epub'
+                  ? epubProgress.compactLabel
+                  : viewMode === 'pages'
+                  ? book.title
+                  : rightPageIdx !== null
+                  ? `Pages ${leftPageIdx + 1}–${rightPageIdx + 1} of ${totalPages}`
+                  : `Page ${leftPageIdx + 1} of ${totalPages}`}
+              </span>
+
+              {viewMode !== 'pages' && (
+                <button
+                  type="button"
+                  disabled={viewMode === 'epub' ? !epubNavControls.canNext : !canGoNext}
+                  onClick={viewMode === 'epub' ? epubNavControls.next : handleNextPage}
+                  aria-label="Next page"
+                  className={`w-7 h-7 rounded-full border inline-flex items-center justify-center disabled:opacity-30 disabled:cursor-default cursor-pointer ${styles.button}`}
+                >
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={exitPresentationMode}
+                className={`h-7 px-3 ml-1 rounded-full border text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer ${styles.buttonActive}`}
+              >
+                <Minimize2 className="w-3 h-3" />
+                <span>Exit</span>
+              </button>
+            </div>
+          </motion.div>
         )}
       </AnimatePresence>
 
-      {/* Book Info & Reading Stats Popover (Triggered by `(i)` icon next to title) */}
+      {/* Book Info & Reading Stats Popover */}
       <AnimatePresence>
         {infoOpen && (
           <>
@@ -1490,7 +1603,7 @@ export function BookReaderPage({
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -6 }}
               transition={{ duration: 0.18, ease: GPU_EASE }}
-              className={`fixed left-3 right-3 sm:left-16 sm:right-auto top-[68px] z-40 sm:w-[340px] rounded-xl border p-4 shadow-xl space-y-3 transform-gpu ${styles.panel}`}
+              className={`fixed left-3 right-3 sm:left-16 sm:right-auto top-[68px] z-40 sm:w-[340px] border p-4 shadow-xl space-y-3 transform-gpu ${styles.panel}`}
             >
               <div className="flex items-start justify-between gap-2">
                 <div>
@@ -1527,7 +1640,7 @@ export function BookReaderPage({
                 <button
                   type="button"
                   onClick={() => onToggleSave(book.id)}
-                  className={`h-7 px-2.5 rounded-md border text-[11.5px] font-medium inline-flex items-center gap-1 cursor-pointer ${
+                  className={`h-7 px-2.5 border text-[11.5px] font-medium inline-flex items-center gap-1 cursor-pointer ${
                     isSaved ? styles.buttonActive : styles.button
                   }`}
                 >
@@ -1554,10 +1667,10 @@ export function BookReaderPage({
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -6 }}
               transition={{ duration: 0.18, ease: GPU_EASE }}
-              className={`fixed left-3 right-3 sm:left-auto sm:right-8 top-[64px] z-40 sm:w-[390px] rounded-xl border p-4 shadow-xl space-y-3 transform-gpu ${styles.panel}`}
+              className={`fixed left-3 right-3 sm:left-auto sm:right-8 top-[68px] z-40 sm:w-[390px] border p-4 shadow-xl space-y-3 transform-gpu ${styles.panel}`}
             >
               <div className="flex items-center justify-between gap-2">
-                <span className="text-[12px] font-semibold tracking-[0.02em]">
+                <span className="text-[12px] font-semibold uppercase tracking-[0.06em]">
                   Search Inside Book
                 </span>
                 <button
@@ -1570,8 +1683,8 @@ export function BookReaderPage({
                 </button>
               </div>
 
-              <div className="flex items-center bg-[#F9FAFB] text-[#111827] border border-[#E5E7EB] focus-within:border-[#111827] rounded-lg h-10 px-3">
-                <Search className="w-3.5 h-3.5 mr-2 shrink-0 text-[#6B7280]" />
+              <div className="flex items-center bg-white text-[#141414] border border-[#141414]/20 focus-within:border-[#141414] h-10 px-3">
+                <Search className="w-3.5 h-3.5 mr-2 shrink-0 text-[#5C5751]" />
                 <input
                   ref={inBookSearchInputRef}
                   type="text"
@@ -1585,7 +1698,7 @@ export function BookReaderPage({
                     type="button"
                     onClick={() => setBookSearchQuery('')}
                     aria-label="Clear search"
-                    className="p-1 text-[#6B7280] hover:text-[#111827] cursor-pointer"
+                    className="p-1 text-[#5C5751] hover:text-[#141414] cursor-pointer"
                   >
                     <X className="w-3.5 h-3.5" />
                   </button>
@@ -1607,7 +1720,7 @@ export function BookReaderPage({
                           goToPage(hit.pageIndex);
                           setInBookSearchOpen(false);
                         }}
-                        className={`w-full p-2.5 rounded-lg border text-left space-y-1 transition-colors cursor-pointer ${styles.button}`}
+                        className={`w-full p-2.5 border text-left space-y-1 transition-colors cursor-pointer ${styles.button}`}
                       >
                         <div className="flex items-center justify-between gap-2 text-[11px] font-semibold">
                           <span className="truncate opacity-80">
@@ -1630,124 +1743,32 @@ export function BookReaderPage({
         )}
       </AnimatePresence>
 
-      {/* Display Studio Popover */}
+      {/* Mobile Reading Tools Drawer */}
       <AnimatePresence>
-        {settingsOpen && (
+        {!focusMode && mobileToolsOpen && (
           <>
-            <div
-              onClick={() => setSettingsOpen(false)}
-              className="fixed inset-0 z-30"
-              aria-hidden="true"
-            />
             <motion.div
-              initial={{ opacity: 0, y: -6 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -6 }}
-              transition={{ duration: 0.18, ease: GPU_EASE }}
-              className={`fixed left-3 right-3 sm:left-auto sm:right-8 top-[64px] z-40 sm:w-[320px] rounded-xl border p-4 shadow-xl space-y-4 transform-gpu ${styles.panel}`}
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.16 }}
+              onClick={() => setMobileToolsOpen(false)}
+              className="lg:hidden fixed inset-0 z-40 bg-black/40"
+            />
+            <motion.aside
+              initial={{ x: '100%' }}
+              animate={{ x: 0 }}
+              exit={{ x: '100%' }}
+              transition={{ duration: 0.2, ease: GPU_EASE }}
+              className={`lg:hidden fixed top-0 right-0 bottom-0 z-50 w-full max-w-[320px] border-l shadow-2xl transform-gpu will-change-transform ${styles.panel}`}
             >
-              <div className="flex items-center justify-between">
-                <span className="text-[12.5px] font-semibold">Reading Display</span>
-                <button
-                  type="button"
-                  onClick={() => setSettingsOpen(false)}
-                  className="p-1 cursor-pointer opacity-70 hover:opacity-100"
-                  aria-label="Close display settings"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              <div className="space-y-1.5">
-                <div className={`text-[11px] font-medium ${styles.muted}`}>
-                  Paper Theme
-                </div>
-                <div className="grid grid-cols-4 gap-2">
-                  {(['paper', 'cream', 'sage', 'night'] as const).map((id) => {
-                    const item = THEME_STYLES[id];
-                    return (
-                      <button
-                        key={id}
-                        type="button"
-                        onClick={() => setTheme(id)}
-                        className={`py-2 px-1 rounded-lg border flex flex-col items-center gap-1.5 text-[11px] font-medium cursor-pointer ${
-                          theme === id ? styles.buttonActive : styles.button
-                        }`}
-                      >
-                        <span
-                          className="w-4 h-4 rounded-full border border-black/20"
-                          style={{ backgroundColor: item.swatch }}
-                        />
-                        <span>{item.label}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="reader-font-select"
-                  className={`block text-[11px] font-medium ${styles.muted}`}
-                >
-                  Reading Font
-                </label>
-                <select
-                  id="reader-font-select"
-                  value={fontFamily}
-                  onChange={(e) => setFontFamily(e.target.value as ReaderFont)}
-                  className={`w-full h-9 px-3 rounded-lg border text-[13px] font-medium cursor-pointer focus:outline-none ${styles.button}`}
-                >
-                  {READER_FONT_OPTIONS.map((opt) => (
-                    <option
-                      key={opt.id}
-                      value={opt.id}
-                      className={
-                        theme === 'night'
-                          ? 'bg-[#1C1B19] text-[#EDE8E1]'
-                          : 'bg-white text-[#111827]'
-                      }
-                    >
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="space-y-1.5">
-                <div className={`text-[11px] font-medium ${styles.muted}`}>
-                  Line Spacing
-                </div>
-                <div className="grid grid-cols-3 gap-1.5">
-                  {(['compact', 'balanced', 'airy'] as const).map((lh) => (
-                    <button
-                      key={lh}
-                      type="button"
-                      onClick={() => setLineHeight(lh)}
-                      className={`h-8 rounded-lg border text-[11.5px] font-medium capitalize cursor-pointer ${
-                        lineHeight === lh ? styles.buttonActive : styles.button
-                      }`}
-                    >
-                      {lh}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div
-                className={`pt-2.5 border-t text-[11px] flex flex-wrap gap-x-3 gap-y-1 ${styles.border} ${styles.muted}`}
-              >
-                <span>← → Turn</span>
-                <span>F Focus</span>
-                <span>/ Find</span>
-                <span>B Bookmark</span>
-              </div>
-            </motion.div>
+              {renderReadingToolsContent(true)}
+            </motion.aside>
           </>
         )}
       </AnimatePresence>
 
-      {/* Chapters, Bookmarks & Editions Slide-Over Drawer (Triggered by `Chapter X ⌄` dropdown) */}
+      {/* Chapters, Bookmarks & Editions Slide-Over Drawer */}
       <AnimatePresence>
         {tocOpen && (
           <>
@@ -1757,7 +1778,7 @@ export function BookReaderPage({
               exit={{ opacity: 0 }}
               transition={{ duration: 0.16 }}
               onClick={() => setTocOpen(false)}
-              className="fixed inset-0 z-40 bg-black/35 md:bg-black/25 md:backdrop-blur-[1px]"
+              className="fixed inset-0 z-40 bg-black/35 md:bg-black/25"
             />
             <motion.aside
               initial={{ x: '100%' }}
@@ -1773,7 +1794,7 @@ export function BookReaderPage({
                   <button
                     type="button"
                     onClick={() => setTocTab('chapters')}
-                    className={`h-8 px-3 rounded-lg border text-[12px] font-medium cursor-pointer whitespace-nowrap ${
+                    className={`h-8 px-3 border text-[12px] font-semibold cursor-pointer whitespace-nowrap ${
                       tocTab === 'chapters' ? styles.buttonActive : styles.button
                     }`}
                   >
@@ -1787,7 +1808,7 @@ export function BookReaderPage({
                     <button
                       type="button"
                       onClick={() => setTocTab('bookmarks')}
-                      className={`h-8 px-3 rounded-lg border text-[12px] font-medium cursor-pointer whitespace-nowrap ${
+                      className={`h-8 px-3 border text-[12px] font-semibold cursor-pointer whitespace-nowrap ${
                         tocTab === 'bookmarks' ? styles.buttonActive : styles.button
                       }`}
                     >
@@ -1797,7 +1818,7 @@ export function BookReaderPage({
                   <button
                     type="button"
                     onClick={() => setTocTab('editions')}
-                    className={`h-8 px-3 rounded-lg border text-[12px] font-medium inline-flex items-center gap-1 cursor-pointer whitespace-nowrap ${
+                    className={`h-8 px-3 border text-[12px] font-semibold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap ${
                       tocTab === 'editions' ? styles.buttonActive : styles.button
                     }`}
                   >
@@ -1823,8 +1844,8 @@ export function BookReaderPage({
                 ((viewMode === 'epub' && epubToc.length > 6) ||
                   (viewMode !== 'epub' && (content?.chapters.length ?? 0) > 6)) && (
                   <div className={`px-4 py-2.5 border-b ${styles.border}`}>
-                    <div className="flex items-center bg-[#F9FAFB] text-[#111827] border border-[#E5E7EB] rounded-lg h-9 px-2.5">
-                      <Search className="w-3.5 h-3.5 mr-2 text-[#6B7280] shrink-0" />
+                    <div className="flex items-center bg-white text-[#141414] border border-[#141414]/20 h-9 px-2.5">
+                      <Search className="w-3.5 h-3.5 mr-2 text-[#5C5751] shrink-0" />
                       <input
                         type="text"
                         value={chapterFilter}
@@ -1851,7 +1872,7 @@ export function BookReaderPage({
                           style={{
                             paddingLeft: `${14 + Math.min(item.depth, 3) * 14}px`,
                           }}
-                          className={`w-full pr-3.5 py-2.5 rounded-lg border text-left flex items-center justify-between gap-3 transition-colors cursor-pointer ${
+                          className={`w-full pr-3.5 py-2.5 border text-left flex items-center justify-between gap-3 transition-colors cursor-pointer ${
                             epubProgress.chapterLabel &&
                             epubProgress.chapterLabel === item.label
                               ? styles.buttonActive
@@ -1881,7 +1902,7 @@ export function BookReaderPage({
                               setTocOpen(false);
                               epubSelectRef.current(cand);
                             }}
-                            className={`w-full p-3.5 rounded-lg border text-left space-y-1 transition-colors cursor-pointer ${
+                            className={`w-full p-3.5 border text-left space-y-1 transition-colors cursor-pointer ${
                               active ? styles.buttonActive : styles.button
                             }`}
                           >
@@ -1916,7 +1937,7 @@ export function BookReaderPage({
                             goToPage(chapter.pageIndex);
                             setTocOpen(false);
                           }}
-                          className={`w-full px-3.5 py-2.5 rounded-lg border text-left flex items-center justify-between gap-3 transition-colors cursor-pointer ${
+                          className={`w-full px-3.5 py-2.5 border text-left flex items-center justify-between gap-3 transition-colors cursor-pointer ${
                             isActive ? styles.buttonActive : styles.button
                           }`}
                         >
@@ -1944,7 +1965,7 @@ export function BookReaderPage({
                       {pageBookmarks.map((bm) => (
                         <div
                           key={`bm-${bm.pageIndex}`}
-                          className={`rounded-lg border p-3 flex items-start justify-between gap-2.5 ${styles.button}`}
+                          className={`border p-3 flex items-start justify-between gap-2.5 ${styles.button}`}
                         >
                           <button
                             type="button"
@@ -2000,7 +2021,7 @@ export function BookReaderPage({
                             setTocOpen(false);
                             void loadEdition(ed, editions);
                           }}
-                          className={`w-full p-3.5 rounded-lg border text-left space-y-1 transition-colors cursor-pointer ${
+                          className={`w-full p-3.5 border text-left space-y-1 transition-colors cursor-pointer ${
                             active ? styles.buttonActive : styles.button
                           }`}
                         >
@@ -2022,110 +2043,104 @@ export function BookReaderPage({
         )}
       </AnimatePresence>
 
-      {/* Main Centered Reading Viewport */}
-      <main className="flex-1 min-h-0 flex flex-col overflow-hidden">
-        {viewMode === 'epub' ? (
-          <EpubReaderView
-            bookId={book.id}
-            bookTitle={book.title}
-            bookAuthor={book.author}
-            preferredEditions={editions}
-            theme={theme}
-            fontFamily={fontFamily}
-            fontSize={fontSize}
-            lineHeight={lineHeight}
-            layoutMode={layoutMode}
-            isWideViewport={isWideViewport}
-            focusMode={focusMode}
-            styles={styles}
-            onTocReady={handleEpubTocReady}
-            onCandidatesReady={handleEpubCandidatesReady}
-            onProgressChange={handleEpubProgressChange}
-            onControlsReady={setEpubNavControls}
-            onToggleFocusMode={togglePresentationMode}
-            onSwitchToTextMode={() =>
-              setViewMode(content?.hasReadableText ? 'text' : content ? 'pages' : 'text')
-            }
-          />
-        ) : status === 'searching' || status === 'loading' ? (
-          <div className="flex-1 min-h-0 flex flex-col items-center justify-center px-4 sm:px-6 py-6">
-            <div
-              className={`w-full ${
-                isWideViewport && layoutMode === 'landscape'
-                  ? 'max-w-[1040px]'
-                  : 'max-w-[660px]'
-              } rounded-xl border p-8 sm:p-12 space-y-6 ${styles.sheet}`}
-            >
-              <div className="flex items-center justify-between gap-4 pb-4 border-b border-current/10">
-                <div className="space-y-1 min-w-0">
-                  <div className="text-[11px] font-semibold uppercase tracking-[0.12em] opacity-60">
-                    {status === 'searching'
-                      ? 'Finding Readable Edition'
-                      : 'Preparing Book Pages'}
-                  </div>
-                  <h2 className="font-semibold text-[18px] sm:text-[21px] truncate">
-                    {book.title}
-                  </h2>
-                  <p className={`text-[13px] ${styles.muted}`}>{book.author}</p>
-                </div>
-                <div className="w-6 h-6 border-2 border-current border-t-transparent rounded-full animate-spin shrink-0" />
-              </div>
-
-              <div className="space-y-3 animate-pulse">
-                <div className="h-3 w-1/4 bg-current/15 rounded" />
-                <div className="h-3 w-full bg-current/10 rounded" />
-                <div className="h-3 w-11/12 bg-current/10 rounded" />
-                <div className="h-3 w-full bg-current/10 rounded" />
-                <div className="h-3 w-4/5 bg-current/10 rounded" />
-                <div className="h-3 w-9/12 bg-current/10 rounded" />
-              </div>
-            </div>
-          </div>
-        ) : status === 'empty' ? (
-          <div className="flex-1 overflow-y-auto flex flex-col items-center justify-center px-6 py-20 text-center">
-            <div
-              className={`max-w-[500px] w-full rounded-xl border p-7 space-y-5 ${styles.panel}`}
-            >
-              <div className="space-y-2">
-                <h2 className="font-semibold text-[20px]">
-                  No Readable Edition Matched Automatically
-                </h2>
-                <p className={`text-[13.5px] leading-[1.6] ${styles.muted}`}>
-                  Try refining the title or author below to locate an available digital edition of this book.
-                </p>
-              </div>
-
-              <form onSubmit={handleManualLookup} className="flex gap-2">
-                <div className="flex-1 flex items-center bg-[#F9FAFB] border border-[#E5E7EB] rounded-lg px-3 h-10 text-[#111827]">
-                  <Search className="w-4 h-4 mr-2 shrink-0 text-[#6B7280]" />
-                  <input
-                    type="text"
-                    value={customSearch}
-                    onChange={(e) => setCustomSearch(e.target.value)}
-                    placeholder="Enter book title or author..."
-                    className="w-full bg-transparent text-[13.5px] focus:outline-none"
-                  />
-                </div>
-                <button
-                  type="submit"
-                  className="h-10 px-5 rounded-lg bg-[#111827] text-white text-[13px] font-medium cursor-pointer"
-                >
-                  Find
-                </button>
-              </form>
-
-              <button
-                type="button"
-                onClick={onBack}
-                className={`h-9 px-4 rounded-lg border text-[13px] font-medium cursor-pointer ${styles.button}`}
+      {/* Main 2-Column Reading Workspace: Book Spread + Right Reading Tools Side Box */}
+      <main className="flex-1 min-h-0 flex overflow-hidden">
+        <div className="flex-1 min-w-0 flex flex-col overflow-hidden">
+          {viewMode === 'epub' ? (
+            <EpubReaderView
+              bookId={book.id}
+              bookTitle={book.title}
+              bookAuthor={book.author}
+              preferredEditions={editions}
+              theme={theme}
+              fontFamily={fontFamily}
+              fontSize={fontSize}
+              lineHeight={lineHeight}
+              layoutMode={layoutMode}
+              isWideViewport={isWideViewport}
+              focusMode={focusMode}
+              styles={styles}
+              onTocReady={handleEpubTocReady}
+              onCandidatesReady={handleEpubCandidatesReady}
+              onProgressChange={handleEpubProgressChange}
+              onControlsReady={setEpubNavControls}
+              onToggleFocusMode={togglePresentationMode}
+              onSwitchToTextMode={() =>
+                setViewMode(content?.hasReadableText ? 'text' : content ? 'pages' : 'text')
+              }
+            />
+          ) : status === 'searching' || status === 'loading' ? (
+            <div className="flex-1 min-h-0 flex flex-col items-center justify-center px-4 sm:px-8 py-6">
+              <div
+                className={`w-full max-w-[960px] border p-8 sm:p-12 space-y-6 ${styles.sheet}`}
               >
-                Return to Book Details
-              </button>
+                <div className="flex items-center justify-between gap-4 pb-4 border-b border-current/10">
+                  <div className="space-y-1 min-w-0">
+                    <div className="text-[11px] font-semibold uppercase tracking-[0.12em] opacity-60">
+                      {status === 'searching'
+                        ? 'Finding Readable Edition'
+                        : 'Preparing Book Pages'}
+                    </div>
+                    <h2 className="font-display font-bold text-[19px] sm:text-[22px] truncate">
+                      {book.title}
+                    </h2>
+                    <p className={`text-[13px] ${styles.muted}`}>{book.author}</p>
+                  </div>
+                  <div className="w-6 h-6 border-2 border-[#00A9B5] border-t-transparent rounded-full animate-spin shrink-0" />
+                </div>
+
+                <div className="space-y-3 animate-pulse">
+                  <div className="h-3 w-1/4 bg-current/15 rounded" />
+                  <div className="h-3 w-full bg-current/10 rounded" />
+                  <div className="h-3 w-11/12 bg-current/10 rounded" />
+                  <div className="h-3 w-full bg-current/10 rounded" />
+                  <div className="h-3 w-4/5 bg-current/10 rounded" />
+                  <div className="h-3 w-9/12 bg-current/10 rounded" />
+                </div>
+              </div>
             </div>
-          </div>
-        ) : status === 'ready' && content ? (
-          <>
-            {viewMode === 'pages' ? (
+          ) : status === 'empty' ? (
+            <div className="flex-1 overflow-y-auto flex flex-col items-center justify-center px-6 py-20 text-center">
+              <div className={`max-w-[500px] w-full border p-7 space-y-5 ${styles.panel}`}>
+                <div className="space-y-2">
+                  <h2 className="font-display font-bold text-[20px]">
+                    No Readable Edition Matched Automatically
+                  </h2>
+                  <p className={`text-[13.5px] leading-[1.6] ${styles.muted}`}>
+                    Try refining the title or author below to locate an available digital edition of this book.
+                  </p>
+                </div>
+
+                <form onSubmit={handleManualLookup} className="flex gap-2">
+                  <div className="flex-1 flex items-center bg-white border border-[#141414]/20 px-3 h-10 text-[#141414]">
+                    <Search className="w-4 h-4 mr-2 shrink-0 text-[#5C5751]" />
+                    <input
+                      type="text"
+                      value={customSearch}
+                      onChange={(e) => setCustomSearch(e.target.value)}
+                      placeholder="Enter book title or author..."
+                      className="w-full bg-transparent text-[13.5px] focus:outline-none"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    className="h-10 px-5 bg-[#141414] text-[#F4F0EC] text-[13px] font-semibold cursor-pointer"
+                  >
+                    Find
+                  </button>
+                </form>
+
+                <button
+                  type="button"
+                  onClick={onBack}
+                  className={`h-9 px-4 border text-[13px] font-semibold cursor-pointer ${styles.button}`}
+                >
+                  Return to Book Details
+                </button>
+              </div>
+            </div>
+          ) : status === 'ready' && content ? (
+            viewMode === 'pages' ? (
               <div className="flex-1 min-h-0 flex flex-col bg-[#141414]">
                 <iframe
                   src={content.embedUrl}
@@ -2135,428 +2150,477 @@ export function BookReaderPage({
                 />
               </div>
             ) : (
-              /* Clean Full-Width Landscape / Tablet Book Reading UI with Hover Side Arrows */
+              /* Open-Book Stage + Bottom Previous / Page / Next Bar */
               <div className="group/reader relative flex-1 min-h-0 flex flex-col overflow-hidden">
-                {/* Left Side Hover Page-Turn Arrow */}
+                {/* Hover Quick Page-Turn Side Arrows */}
                 <button
                   type="button"
                   disabled={!canGoPrev}
                   onClick={handlePrevPage}
                   aria-label="Previous page"
-                  className={`hidden md:flex absolute left-3 sm:left-5 top-1/2 -translate-y-1/2 z-30 w-11 h-11 rounded-full border items-center justify-center shadow-lg backdrop-blur-md opacity-0 group-hover/reader:opacity-95 focus-visible:opacity-100 hover:scale-105 disabled:opacity-0 disabled:pointer-events-none transition-all duration-200 cursor-pointer ${styles.panel}`}
+                  className={`hidden md:flex absolute left-3 top-1/2 -translate-y-1/2 z-30 w-10 h-10 rounded-full border items-center justify-center shadow-md opacity-0 group-hover/reader:opacity-95 focus-visible:opacity-100 hover:scale-105 disabled:opacity-0 disabled:pointer-events-none transition-all duration-200 cursor-pointer ${styles.panel}`}
                 >
-                  <ChevronLeft className="w-5 h-5" />
+                  <ChevronLeft className="w-4 h-4" />
                 </button>
 
-                {/* Right Side Hover Page-Turn Arrow */}
                 <button
                   type="button"
                   disabled={!canGoNext}
                   onClick={handleNextPage}
                   aria-label="Next page"
-                  className={`hidden md:flex absolute right-3 sm:right-5 top-1/2 -translate-y-1/2 z-30 w-11 h-11 rounded-full border items-center justify-center shadow-lg backdrop-blur-md opacity-0 group-hover/reader:opacity-95 focus-visible:opacity-100 hover:scale-105 disabled:opacity-0 disabled:pointer-events-none transition-all duration-200 cursor-pointer ${styles.panel}`}
+                  className={`hidden md:flex absolute right-3 top-1/2 -translate-y-1/2 z-30 w-10 h-10 rounded-full border items-center justify-center shadow-md opacity-0 group-hover/reader:opacity-95 focus-visible:opacity-100 hover:scale-105 disabled:opacity-0 disabled:pointer-events-none transition-all duration-200 cursor-pointer ${styles.panel}`}
                 >
-                  <ChevronRight className="w-5 h-5" />
+                  <ChevronRight className="w-4 h-4" />
                 </button>
 
+                {/* Open Book Frame */}
                 <div
-                  ref={scrollContainerRef}
-                  className="flex-1 min-h-0 overflow-y-auto overscroll-contain"
+                  onTouchStart={handleBookTouchStart}
+                  onTouchEnd={handleBookTouchEnd}
+                  className={`flex-1 min-h-0 flex items-center justify-center ${
+                    focusMode ? 'p-3 sm:p-6 pb-16' : 'p-2.5 sm:p-5 lg:px-7 lg:py-4'
+                  }`}
                 >
-                  <div
-                    className={`w-full min-h-full flex flex-col items-center justify-center ${
-                      focusMode
-                        ? 'px-2 sm:px-6 pt-3 pb-16 sm:pt-5 sm:pb-20'
-                        : layoutMode === 'landscape'
-                        ? 'px-2 sm:px-5 py-2 sm:py-3'
-                        : 'px-3 sm:px-6 py-2 sm:py-3'
-                    }`}
-                  >
-                    <div className="w-full flex flex-col flex-1 max-w-none">
-                      {(() => {
-                        const renderBlock = (block: ReaderPageBlock, idx: number) => {
-                          switch (block.type) {
-                            case 'title-page':
-                              return (
-                                <div
-                                  key={`title-${idx}`}
-                                  className="flex-1 flex flex-col md:flex-row items-center justify-center gap-7 md:gap-12 lg:gap-16 text-center md:text-left py-4 sm:py-8 px-2 sm:px-6"
-                                >
-                                  <TitlePageCoverArt
-                                    bookId={book.id}
-                                    title={block.title}
-                                    author={block.author}
-                                    accentHex={book.accentHex}
-                                    coverUrl={block.coverUrl || book.coverUrl}
-                                    fallbackCoverUrl={
-                                      block.fallbackCoverUrl ||
-                                      (selectedEdition
-                                        ? `https://archive.org/services/img/${encodeURIComponent(
-                                            selectedEdition.identifier
-                                          )}`
-                                        : undefined)
-                                    }
-                                    borderClass={styles.border}
-                                  />
-                                  <div className="max-w-[600px] flex flex-col items-center md:items-start">
-                                    <h2
-                                      className={`font-serif font-bold tracking-[-0.015em] text-[26px] sm:text-[36px] lg:text-[42px] leading-[1.12] [text-wrap:balance] ${styles.heading}`}
-                                    >
-                                      {block.title}
-                                    </h2>
-                                    {block.subtitle && (
-                                      <p
-                                        className={`font-serif italic text-[16px] sm:text-[19px] leading-[1.45] mt-3 ${styles.muted}`}
-                                      >
-                                        {block.subtitle}
-                                      </p>
-                                    )}
-                                    <div className={`w-16 h-[1.5px] my-6 ${styles.rule}`} />
-                                    <div
-                                      className={`font-sans font-semibold uppercase tracking-[0.16em] text-[13px] ${styles.heading}`}
-                                    >
-                                      {block.author}
-                                    </div>
-                                    {block.year && (
-                                      <div
-                                        className={`mt-2.5 text-[12px] tracking-[0.18em] uppercase tabular-nums ${styles.muted}`}
-                                      >
-                                        {block.year}
-                                      </div>
-                                    )}
-                                  </div>
-                                </div>
-                              );
-
-                            case 'toc-page': {
-                              const hasNumberColumn = block.entries.some(
-                                (e) => !e.isSection && Boolean(e.number)
-                              );
-                              return (
-                                <div
-                                  key={`toc-${idx}`}
-                                  className="w-full py-1 sm:py-3"
-                                >
-                                  <div className="pb-4 mb-5 border-b border-current/12 flex items-baseline justify-between gap-4">
-                                    <h2
-                                      className={`font-sans font-bold text-[20px] sm:text-[24px] tracking-[-0.015em] ${styles.heading}`}
-                                    >
-                                      {block.heading}
-                                    </h2>
-                                    {block.continued && (
-                                      <span className={`text-[12px] italic ${styles.muted}`}>
-                                        (continued)
-                                      </span>
-                                    )}
-                                  </div>
-
-                                  <nav
-                                    aria-label="Table of contents"
-                                    className="grid grid-cols-1 md:grid-cols-2 gap-x-10 lg:gap-x-14 gap-y-1"
-                                  >
-                                    {block.entries.map((entry, eIdx) => {
-                                      const clickable =
-                                        typeof entry.targetPageIndex === 'number';
-                                      if (entry.isSection) {
-                                        return (
-                                          <div
-                                            key={`toc-sec-${eIdx}`}
-                                            className={`md:col-span-2 pb-1 pt-3 font-sans font-semibold uppercase tracking-[0.08em] text-[11px] text-left ${styles.heading}`}
-                                          >
-                                            {clickable ? (
-                                              <button
-                                                type="button"
-                                                onClick={() =>
-                                                  goToPage(entry.targetPageIndex!)
-                                                }
-                                                className="hover:underline underline-offset-4 text-left cursor-pointer"
-                                              >
-                                                {entry.label}
-                                              </button>
-                                            ) : (
-                                              <span>{entry.label}</span>
-                                            )}
-                                          </div>
-                                        );
-                                      }
-
-                                      const rowInner = (
-                                        <span className="w-full flex items-baseline gap-2.5 py-1.5 text-[14.5px] leading-[1.45]">
-                                          {hasNumberColumn && (
-                                            <span
-                                              className={`font-semibold tabular-nums shrink-0 min-w-[2.2rem] text-left ${styles.heading}`}
-                                            >
-                                              {entry.number ?? ''}
-                                            </span>
-                                          )}
-                                          <span className="font-medium text-left">
-                                            {entry.label}
-                                          </span>
-                                          <span
-                                            aria-hidden="true"
-                                            className="flex-1 min-w-[14px] border-b border-dotted border-current opacity-25 mx-1 -translate-y-[3px]"
-                                          />
-                                          <span
-                                            className={`tabular-nums text-[12.5px] font-semibold shrink-0 text-right min-w-[2rem] ${styles.muted}`}
-                                          >
-                                            {entry.pageRef ?? '—'}
-                                          </span>
-                                        </span>
-                                      );
-
-                                      return clickable ? (
-                                        <button
-                                          key={`toc-row-${eIdx}`}
-                                          type="button"
-                                          onClick={() => goToPage(entry.targetPageIndex!)}
-                                          className="w-full block text-left hover:opacity-70 transition-opacity cursor-pointer"
-                                        >
-                                          {rowInner}
-                                        </button>
-                                      ) : (
-                                        <div
-                                          key={`toc-row-${eIdx}`}
-                                          className="w-full opacity-75"
-                                        >
-                                          {rowInner}
-                                        </div>
-                                      );
-                                    })}
-                                  </nav>
-                                </div>
-                              );
-                            }
-
-                            case 'part-heading':
-                              return (
-                                <div
-                                  key={`part-${idx}`}
-                                  className="text-left pb-4 mb-5 border-b border-current/12 space-y-1.5"
-                                >
-                                  {block.eyebrow && (
-                                    <div
-                                      className={`font-sans font-semibold uppercase tracking-[0.12em] text-[12px] ${styles.muted}`}
-                                    >
-                                      {block.eyebrow}
-                                    </div>
-                                  )}
-                                  <h2
-                                    className={`font-sans font-bold text-[22px] sm:text-[28px] leading-[1.18] tracking-[-0.015em] ${styles.heading}`}
-                                  >
-                                    {block.text}
-                                  </h2>
-                                  {block.subtitle && (
-                                    <p className={`font-serif italic text-[15px] ${styles.muted}`}>
-                                      {block.subtitle}
-                                    </p>
-                                  )}
-                                </div>
-                              );
-
-                            case 'chapter-heading':
-                              return (
-                                <header
-                                  key={`ch-${idx}`}
-                                  className="text-left pt-2 pb-4 mb-4 border-b border-current/12 space-y-1"
-                                >
-                                  {block.eyebrow && (
-                                    <div
-                                      className={`font-sans font-semibold uppercase tracking-[0.12em] text-[12px] ${styles.muted}`}
-                                    >
-                                      {block.eyebrow}
-                                    </div>
-                                  )}
-                                  <h2
-                                    className={`font-sans font-bold text-[21px] sm:text-[26px] leading-[1.2] tracking-[-0.015em] ${styles.heading}`}
-                                  >
-                                    {block.text}
-                                  </h2>
-                                </header>
-                              );
-
-                            case 'subheading':
-                              return (
-                                <h3
-                                  key={`sub-${idx}`}
-                                  className={`font-sans font-bold text-[1.08em] leading-[1.35] pt-4 pb-1.5 text-left ${styles.heading}`}
-                                >
-                                  {block.text}
-                                </h3>
-                              );
-
-                            case 'quote':
-                              return (
-                                <blockquote
-                                  key={`q-${idx}`}
-                                  className={`my-4 px-5 py-3.5 rounded-lg border italic text-[0.95em] leading-[1.7] text-left ${styles.quoteBg}`}
-                                >
-                                  <p>{block.text}</p>
-                                  {block.attribution && (
-                                    <footer
-                                      className={`mt-2 not-italic font-medium text-[0.85em] text-right ${styles.muted}`}
-                                    >
-                                      — {block.attribution}
-                                    </footer>
-                                  )}
-                                </blockquote>
-                              );
-
-                            case 'list-item':
-                              return (
-                                <div
-                                  key={`li-${idx}`}
-                                  className="grid grid-cols-[2em_1fr] gap-1 my-2 text-left"
-                                >
-                                  <span
-                                    className={`font-bold select-none ${styles.heading}`}
-                                  >
-                                    {block.marker}
-                                  </span>
-                                  <span>{block.text}</span>
-                                </div>
-                              );
-
-                            case 'divider':
-                              return (
-                                <div
-                                  key={`div-${idx}`}
-                                  aria-hidden="true"
-                                  className={`py-4 text-center tracking-[0.65em] text-[13px] select-none ${styles.muted}`}
-                                >
-                                  * * *
-                                </div>
-                              );
-
-                            case 'dialogue':
-                              return (
-                                <p
-                                  key={`dlg-${idx}`}
-                                  className="mb-[0.65em] text-left"
-                                >
-                                  {block.text}
-                                </p>
-                              );
-
-                            case 'paragraph': {
-                              const showDropCap =
-                                block.isChapterOpener &&
-                                block.text.length >= 110 &&
-                                /^[A-Z]/.test(block.text);
-
-                              if (showDropCap) {
-                                const firstLetter = block.text.charAt(0);
-                                const restOfText = block.text.slice(1);
-                                return (
-                                  <p
-                                    key={`p-${idx}`}
-                                    className="indent-0 mb-[0.7em] text-left"
-                                  >
-                                    <span
-                                      className={`float-left font-sans font-extrabold text-[2.9em] leading-[0.82] pr-2.5 pt-1 select-none ${styles.heading}`}
-                                    >
-                                      {firstLetter}
-                                    </span>
-                                    {restOfText}
-                                  </p>
-                                );
-                              }
-
-                              return (
-                                <p
-                                  key={`p-${idx}`}
-                                  className="indent-0 mb-[0.68em] text-left"
-                                >
-                                  {block.text}
-                                </p>
-                              );
-                            }
-                          }
-                        };
-
-                        const renderBookLeaf = (
-                          blocks: ReaderPageBlock[],
-                          leafPageIdx: number
-                        ) => {
-                          const isLeafBookmarked = pageBookmarks.some(
-                            (bm) => bm.pageIndex === leafPageIdx
-                          );
-
+                  {(() => {
+                    const renderBlock = (block: ReaderPageBlock, idx: number) => {
+                      switch (block.type) {
+                        case 'title-page':
                           return (
-                            <div className="relative flex-1 flex flex-col justify-between px-6 py-6 sm:px-12 sm:py-8 lg:px-16 lg:py-9">
-                              {isLeafBookmarked && (
-                                <span
-                                  aria-label="Bookmarked page"
-                                  className={`absolute top-0 right-6 w-3 h-6 ${
-                                    theme === 'night' ? 'bg-[#F7E300]' : 'bg-[#111827]'
-                                  }`}
-                                  style={{
-                                    clipPath:
-                                      'polygon(0 0, 100% 0, 100% 100%, 50% 72%, 0 100%)',
-                                  }}
-                                />
-                              )}
-
-                              <article
-                                lang="en"
-                                className={`flex-1 flex flex-col w-full max-w-none ${bodyFontClass} ${FONT_SIZE_BASE[fontSize]} ${
-                                  LINE_HEIGHT_CLASS[lineHeight]
-                                } ${styles.text}`}
+                            <div
+                              key={`title-${idx}`}
+                              className={`flex-1 flex flex-col ${
+                                isShowingTwoPageSpread
+                                  ? 'items-center justify-center text-center py-4 px-2 gap-5'
+                                  : 'md:flex-row items-center justify-center gap-7 md:gap-12 text-center md:text-left py-4 px-2 sm:px-6'
+                              }`}
+                            >
+                              <TitlePageCoverArt
+                                bookId={book.id}
+                                title={block.title}
+                                author={block.author}
+                                accentHex={book.accentHex}
+                                coverUrl={block.coverUrl || book.coverUrl}
+                                fallbackCoverUrl={
+                                  block.fallbackCoverUrl ||
+                                  (selectedEdition
+                                    ? `https://archive.org/services/img/${encodeURIComponent(
+                                        selectedEdition.identifier
+                                      )}`
+                                    : undefined)
+                                }
+                                borderClass={styles.border}
+                                compact={isShowingTwoPageSpread}
+                              />
+                              <div
+                                className={`max-w-[520px] flex flex-col ${
+                                  isShowingTwoPageSpread
+                                    ? 'items-center'
+                                    : 'items-center md:items-start'
+                                }`}
                               >
-                                {blocks.map((block, idx) => renderBlock(block, idx))}
-                              </article>
+                                <h2
+                                  className={`font-serif font-bold tracking-[-0.015em] ${
+                                    isShowingTwoPageSpread
+                                      ? 'text-[22px] xl:text-[26px]'
+                                      : 'text-[26px] sm:text-[34px]'
+                                  } leading-[1.15] [text-wrap:balance] ${styles.heading}`}
+                                >
+                                  {block.title}
+                                </h2>
+                                {block.subtitle && (
+                                  <p
+                                    className={`font-serif italic text-[14.5px] sm:text-[16px] leading-[1.45] mt-2 ${styles.muted}`}
+                                  >
+                                    {block.subtitle}
+                                  </p>
+                                )}
+                                <div className={`w-12 h-[1.5px] my-4 ${styles.rule}`} />
+                                <div
+                                  className={`font-sans font-semibold uppercase tracking-[0.15em] text-[12px] ${styles.heading}`}
+                                >
+                                  {block.author}
+                                </div>
+                                {block.year && (
+                                  <div
+                                    className={`mt-1.5 text-[11px] tracking-[0.16em] uppercase tabular-nums ${styles.muted}`}
+                                  >
+                                    {block.year}
+                                  </div>
+                                )}
+                              </div>
                             </div>
                           );
-                        };
 
-                        return (
-                          <div
-                            onTouchStart={handleBookTouchStart}
-                            onTouchEnd={handleBookTouchEnd}
-                            className="flex-1 flex flex-col"
-                          >
-                            <motion.div
-                              key={`slide-${selectedEdition?.identifier}-${leftPageIdx}-${isShowingTwoPageSpread ? '2p' : '1p'}`}
-                              initial={{
-                                opacity: 0,
-                                x: pageDirection * 32,
-                              }}
-                              animate={{
-                                opacity: 1,
-                                x: 0,
-                              }}
-                              transition={{ duration: 0.24, ease: GPU_EASE }}
-                              className={`relative flex-1 flex flex-col rounded-2xl border transition-colors duration-200 will-change-[transform,opacity] ${styles.sheet}`}
+                        case 'toc-page': {
+                          const hasNumberColumn = block.entries.some(
+                            (e) => !e.isSection && Boolean(e.number)
+                          );
+                          return (
+                            <div key={`toc-${idx}`} className="w-full py-1">
+                              <div className="pb-3 mb-4 border-b border-current/12 flex items-baseline justify-between gap-4">
+                                <h2
+                                  className={`font-display font-bold text-[18px] sm:text-[21px] tracking-[-0.015em] ${styles.heading}`}
+                                >
+                                  {block.heading}
+                                </h2>
+                                {block.continued && (
+                                  <span className={`text-[12px] italic ${styles.muted}`}>
+                                    (continued)
+                                  </span>
+                                )}
+                              </div>
+
+                              <nav
+                                aria-label="Table of contents"
+                                className={`grid grid-cols-1 ${
+                                  isShowingTwoPageSpread ? '' : 'md:grid-cols-2 gap-x-10'
+                                } gap-y-1`}
+                              >
+                                {block.entries.map((entry, eIdx) => {
+                                  const clickable =
+                                    typeof entry.targetPageIndex === 'number';
+                                  if (entry.isSection) {
+                                    return (
+                                      <div
+                                        key={`toc-sec-${eIdx}`}
+                                        className={`${
+                                          isShowingTwoPageSpread ? '' : 'md:col-span-2'
+                                        } pb-1 pt-2.5 font-sans font-semibold uppercase tracking-[0.08em] text-[11px] text-left ${styles.heading}`}
+                                      >
+                                        {clickable ? (
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              goToPage(entry.targetPageIndex!)
+                                            }
+                                            className="hover:underline underline-offset-4 text-left cursor-pointer"
+                                          >
+                                            {entry.label}
+                                          </button>
+                                        ) : (
+                                          <span>{entry.label}</span>
+                                        )}
+                                      </div>
+                                    );
+                                  }
+
+                                  const rowInner = (
+                                    <span className="w-full flex items-baseline gap-2 py-1 text-[13.5px] leading-[1.4]">
+                                      {hasNumberColumn && (
+                                        <span
+                                          className={`font-semibold tabular-nums shrink-0 min-w-[2rem] text-left ${styles.heading}`}
+                                        >
+                                          {entry.number ?? ''}
+                                        </span>
+                                      )}
+                                      <span className="font-medium text-left">
+                                        {entry.label}
+                                      </span>
+                                      <span
+                                        aria-hidden="true"
+                                        className="flex-1 min-w-[12px] border-b border-dotted border-current opacity-25 mx-1 -translate-y-[3px]"
+                                      />
+                                      <span
+                                        className={`tabular-nums text-[12px] font-semibold shrink-0 text-right min-w-[1.8rem] ${styles.muted}`}
+                                      >
+                                        {entry.pageRef ?? '—'}
+                                      </span>
+                                    </span>
+                                  );
+
+                                  return clickable ? (
+                                    <button
+                                      key={`toc-row-${eIdx}`}
+                                      type="button"
+                                      onClick={() => goToPage(entry.targetPageIndex!)}
+                                      className="w-full block text-left hover:opacity-70 transition-opacity cursor-pointer"
+                                    >
+                                      {rowInner}
+                                    </button>
+                                  ) : (
+                                    <div
+                                      key={`toc-row-${eIdx}`}
+                                      className="w-full opacity-75"
+                                    >
+                                      {rowInner}
+                                    </div>
+                                  );
+                                })}
+                              </nav>
+                            </div>
+                          );
+                        }
+
+                        case 'part-heading':
+                          return (
+                            <div
+                              key={`part-${idx}`}
+                              className="text-left pb-3.5 mb-4 border-b border-current/12 space-y-1.5"
                             >
-                              {renderBookLeaf(leftBlocks, leftPageIdx)}
-                            </motion.div>
+                              {block.eyebrow && (
+                                <div
+                                  className={`font-sans font-semibold uppercase tracking-[0.12em] text-[11px] ${styles.muted}`}
+                                >
+                                  {block.eyebrow}
+                                </div>
+                              )}
+                              <h2
+                                className={`font-serif font-bold text-[22px] sm:text-[26px] leading-[1.18] tracking-[-0.015em] ${styles.heading}`}
+                              >
+                                {block.text}
+                              </h2>
+                              {block.subtitle && (
+                                <p className={`font-serif italic text-[14.5px] ${styles.muted}`}>
+                                  {block.subtitle}
+                                </p>
+                              )}
+                            </div>
+                          );
+
+                        case 'chapter-heading':
+                          return (
+                            <header
+                              key={`ch-${idx}`}
+                              className="text-center pt-1 pb-4 mb-4 border-b border-current/12 space-y-1.5"
+                            >
+                              {block.eyebrow && (
+                                <div
+                                  className={`font-sans font-semibold uppercase tracking-[0.14em] text-[11px] ${styles.muted}`}
+                                >
+                                  {block.eyebrow}
+                                </div>
+                              )}
+                              <h2
+                                className={`font-serif font-bold text-[22px] sm:text-[25px] leading-[1.2] tracking-[-0.015em] ${styles.heading}`}
+                              >
+                                {block.text}
+                              </h2>
+                            </header>
+                          );
+
+                        case 'subheading':
+                          return (
+                            <h3
+                              key={`sub-${idx}`}
+                              className={`font-serif font-bold text-[1.06em] leading-[1.35] pt-3 pb-1 text-left ${styles.heading}`}
+                            >
+                              {block.text}
+                            </h3>
+                          );
+
+                        case 'quote':
+                          return (
+                            <blockquote
+                              key={`q-${idx}`}
+                              className={`my-3.5 px-4 py-3 border italic text-[0.95em] leading-[1.68] text-left ${styles.quoteBg}`}
+                            >
+                              <p>{block.text}</p>
+                              {block.attribution && (
+                                <footer
+                                  className={`mt-1.5 not-italic font-medium text-[0.85em] text-right ${styles.muted}`}
+                                >
+                                  — {block.attribution}
+                                </footer>
+                              )}
+                            </blockquote>
+                          );
+
+                        case 'list-item':
+                          return (
+                            <div
+                              key={`li-${idx}`}
+                              className="grid grid-cols-[2em_1fr] gap-1 my-1.5 text-left"
+                            >
+                              <span className={`font-bold select-none ${styles.heading}`}>
+                                {block.marker}
+                              </span>
+                              <span>{block.text}</span>
+                            </div>
+                          );
+
+                        case 'divider':
+                          return (
+                            <div
+                              key={`div-${idx}`}
+                              aria-hidden="true"
+                              className={`py-3 text-center tracking-[0.65em] text-[12px] select-none ${styles.muted}`}
+                            >
+                              * * *
+                            </div>
+                          );
+
+                        case 'dialogue':
+                          return (
+                            <p key={`dlg-${idx}`} className="mb-[0.62em] text-left">
+                              {block.text}
+                            </p>
+                          );
+
+                        case 'paragraph': {
+                          const showDropCap =
+                            block.isChapterOpener &&
+                            block.text.length >= 110 &&
+                            /^[A-Z]/.test(block.text);
+
+                          if (showDropCap) {
+                            const firstLetter = block.text.charAt(0);
+                            const restOfText = block.text.slice(1);
+                            return (
+                              <p
+                                key={`p-${idx}`}
+                                className="indent-0 mb-[0.68em] text-left"
+                              >
+                                <span
+                                  className={`float-left font-serif font-extrabold text-[2.85em] leading-[0.82] pr-2.5 pt-1 select-none ${styles.heading}`}
+                                >
+                                  {firstLetter}
+                                </span>
+                                {restOfText}
+                              </p>
+                            );
+                          }
+
+                          return (
+                            <p
+                              key={`p-${idx}`}
+                              className="indent-0 mb-[0.66em] text-left"
+                            >
+                              {block.text}
+                            </p>
+                          );
+                        }
+                      }
+                    };
+
+                    const renderLeaf = (
+                      blocks: ReaderPageBlock[],
+                      leafPageIdx: number,
+                      scrollRef: typeof leftLeafScrollRef,
+                      side: 'left' | 'right' | 'single'
+                    ) => {
+                      const isLeafBookmarked = pageBookmarks.some(
+                        (bm) => bm.pageIndex === leafPageIdx
+                      );
+
+                      return (
+                        <div
+                          ref={scrollRef}
+                          className={`relative flex-1 min-w-0 h-full overflow-y-auto overscroll-contain ${
+                            side === 'single'
+                              ? 'px-5 py-5 sm:px-10 sm:py-7 lg:px-12 lg:py-8'
+                              : 'px-5 py-5 sm:px-8 sm:py-7 lg:px-9 lg:py-7'
+                          } flex flex-col justify-between`}
+                        >
+                          {side === 'right' && (
+                            <div
+                              aria-hidden="true"
+                              className={`pointer-events-none absolute inset-y-0 left-0 w-7 ${styles.spineShadow}`}
+                            />
+                          )}
+                          {isLeafBookmarked && (
+                            <span
+                              aria-label="Bookmarked page"
+                              className="absolute top-0 right-5 w-3 h-6 bg-[#00A9B5]"
+                              style={{
+                                clipPath:
+                                  'polygon(0 0, 100% 0, 100% 100%, 50% 72%, 0 100%)',
+                              }}
+                            />
+                          )}
+
+                          <article
+                            lang="en"
+                            className={`relative z-10 flex-1 flex flex-col w-full ${bodyFontClass} ${
+                              FONT_SIZE_BASE[fontSize]
+                            } ${LINE_HEIGHT_CLASS[lineHeight]} ${styles.text}`}
+                          >
+                            {blocks.map((block, idx) => renderBlock(block, idx))}
+                          </article>
+
+                          <div
+                            className={`relative z-10 pt-4 mt-4 border-t border-current/10 flex items-center justify-between text-[11px] font-medium tabular-nums ${styles.muted}`}
+                          >
+                            <span className="truncate max-w-[70%]">
+                              {side === 'left'
+                                ? book.title
+                                : getChapterTitleForPage(leafPageIdx) || book.author}
+                            </span>
+                            <span>{leafPageIdx + 1}</span>
                           </div>
-                        );
-                      })()}
-                    </div>
-                  </div>
+                        </div>
+                      );
+                    };
+
+                    return (
+                      <motion.div
+                        key={`spread-${selectedEdition?.identifier}-${leftPageIdx}-${
+                          isShowingTwoPageSpread ? '2p' : '1p'
+                        }`}
+                        initial={{
+                          opacity: 0,
+                          x: pageDirection * 24,
+                        }}
+                        animate={{
+                          opacity: 1,
+                          x: 0,
+                        }}
+                        transition={{ duration: 0.22, ease: GPU_EASE }}
+                        className={`relative w-full h-full ${
+                          isShowingTwoPageSpread ? 'max-w-[1080px] max-h-[790px]' : ''
+                        } p-1.5 sm:p-2 border rounded-[10px] transition-colors ${styles.bookOuter}`}
+                      >
+                        <div
+                          className={`relative w-full h-full border rounded-[6px] overflow-hidden flex ${styles.sheet}`}
+                        >
+                          {renderLeaf(
+                            leftBlocks,
+                            leftPageIdx,
+                            leftLeafScrollRef,
+                            isShowingTwoPageSpread ? 'left' : 'single'
+                          )}
+
+                          {isShowingTwoPageSpread && rightPageIdx !== null && (
+                            <>
+                              <div
+                                aria-hidden="true"
+                                className={`w-px shrink-0 ${styles.border} border-l`}
+                              />
+                              {renderLeaf(
+                                rightBlocks,
+                                rightPageIdx,
+                                rightLeafScrollRef,
+                                'right'
+                              )}
+                            </>
+                          )}
+                        </div>
+                      </motion.div>
+                    );
+                  })()}
                 </div>
 
-                {/* Centered Minimal Bottom Pagination Bar matching `<  Page [ 1 ] of 320  >` */}
+                {/* Bottom Previous · Page / Total · Next Bar (matching screenshot layout in OpenPages UI) */}
                 {!focusMode && (
                   <footer
-                    className={`shrink-0 z-20 pb-[env(safe-area-inset-bottom)] transition-colors ${styles.bar}`}
+                    className={`shrink-0 z-20 border-t pb-[env(safe-area-inset-bottom)] transition-colors ${styles.bar}`}
                   >
-                    <div className="w-full max-w-[680px] mx-auto px-4 h-[60px] flex items-center justify-between gap-4">
+                    <div className="w-full max-w-[920px] mx-auto px-3 sm:px-6 h-[56px] flex items-center justify-between gap-3">
                       <button
                         type="button"
                         disabled={!canGoPrev}
                         onClick={handlePrevPage}
                         aria-label="Previous page"
-                        className={`w-9 h-9 rounded-full border inline-flex items-center justify-center disabled:opacity-35 disabled:cursor-default transition-colors cursor-pointer shrink-0 ${styles.button}`}
+                        className={`h-9 px-3.5 sm:px-4 border text-[13px] font-semibold inline-flex items-center gap-1.5 disabled:opacity-35 disabled:cursor-default transition-colors cursor-pointer shrink-0 ${styles.button}`}
                       >
                         <ChevronLeft className="w-4 h-4" />
+                        <span>Previous</span>
                       </button>
 
                       <form
                         onSubmit={handlePageInputSubmit}
                         className={`flex items-center gap-2 text-[13px] font-medium tabular-nums ${styles.muted}`}
                       >
-                        <span>Page</span>
+                        <BookOpen className="w-4 h-4 shrink-0 opacity-75 hidden sm:block" />
                         <input
                           type="text"
                           inputMode="numeric"
@@ -2573,9 +2637,9 @@ export function BookReaderPage({
                             }
                           }}
                           aria-label="Current page number"
-                          className={`w-12 h-8 text-center rounded-lg border text-[13px] font-medium tabular-nums focus:outline-none ${styles.button}`}
+                          className={`w-12 h-8 text-center border text-[13px] font-semibold tabular-nums focus:outline-none ${styles.button}`}
                         />
-                        <span>of {totalPages}</span>
+                        <span>/ {totalPages}</span>
                       </form>
 
                       <button
@@ -2583,17 +2647,28 @@ export function BookReaderPage({
                         disabled={!canGoNext}
                         onClick={handleNextPage}
                         aria-label="Next page"
-                        className={`w-9 h-9 rounded-full border inline-flex items-center justify-center disabled:opacity-35 disabled:cursor-default transition-colors cursor-pointer shrink-0 ${styles.button}`}
+                        className={`h-9 px-3.5 sm:px-4 border text-[13px] font-semibold inline-flex items-center gap-1.5 disabled:opacity-35 disabled:cursor-default transition-colors cursor-pointer shrink-0 ${styles.button}`}
                       >
+                        <span>Next</span>
                         <ChevronRight className="w-4 h-4" />
                       </button>
                     </div>
                   </footer>
                 )}
               </div>
-            )}
-          </>
-        ) : null}
+            )
+          ) : null}
+        </div>
+
+        {/* Desktop Right Side Box: OpenPages Reading Tools */}
+        {!focusMode && toolsPanelOpen && (
+          <aside
+            aria-label="Reading tools"
+            className={`hidden lg:flex flex-col w-[295px] xl:w-[315px] shrink-0 border-l transition-colors ${styles.panel}`}
+          >
+            {renderReadingToolsContent(false)}
+          </aside>
+        )}
       </main>
     </div>
   );

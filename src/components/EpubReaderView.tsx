@@ -16,6 +16,7 @@ export interface EpubReaderStyles {
   bar: string;
   panel: string;
   sheet: string;
+  bookOuter?: string;
   border: string;
   rule: string;
   text: string;
@@ -75,28 +76,28 @@ const EPUB_THEME_COLORS: Record<
   { bg: string; text: string; heading: string; link: string }
 > = {
   paper: {
-    bg: '#FFFFFF',
-    text: '#1F2937',
-    heading: '#111827',
-    link: '#111827',
+    bg: '#FFFEFC',
+    text: '#24211E',
+    heading: '#141414',
+    link: '#008C96',
   },
   cream: {
     bg: '#FCF7EC',
-    text: '#231E17',
+    text: '#262018',
     heading: '#14100C',
-    link: '#1B1815',
+    link: '#008C96',
   },
   sage: {
-    bg: '#EEF3ED',
+    bg: '#F7FAF6',
     text: '#19221A',
     heading: '#0F1710',
-    link: '#1A3A2B',
+    link: '#008C96',
   },
   night: {
-    bg: '#181715',
+    bg: '#171614',
     text: '#E7E2DA',
     heading: '#FAF6F0',
-    link: '#F7E300',
+    link: '#00A9B5',
   },
 };
 
@@ -145,8 +146,8 @@ export function EpubReaderView({
   fontFamily,
   fontSize,
   lineHeight = 'balanced',
-  layoutMode,
-  isWideViewport,
+  layoutMode: _layoutMode,
+  isWideViewport: _isWideViewport,
   focusMode = false,
   styles,
   onTocReady,
@@ -719,14 +720,10 @@ export function EpubReaderView({
 
   return (
     <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
-      {/* Main EPUB Tablet Stage with Left/Right Hover Page-Turn Arrows */}
+      {/* Main EPUB Stage with Left/Right Hover Page-Turn Arrows */}
       <div
-        className={`group/epub relative flex-1 min-h-0 flex items-stretch overflow-hidden ${
-          focusMode
-            ? 'px-2 sm:px-5 pt-3 pb-16 sm:pt-5 sm:pb-20'
-            : isSpread
-            ? 'px-2 sm:px-4 py-2'
-            : 'px-2 sm:px-6 py-2 sm:py-3'
+        className={`group/epub relative flex-1 min-h-0 flex items-center justify-center overflow-hidden ${
+          focusMode ? 'p-3 sm:p-6 pb-16' : 'p-2.5 sm:p-5 lg:px-7 lg:py-4'
         }`}
       >
         {/* Left Hover Page-Turn Arrow */}
@@ -736,86 +733,88 @@ export function EpubReaderView({
             disabled={atStart}
             onClick={handlePrev}
             aria-label="Previous EPUB page"
-            className={`hidden md:flex fixed sm:absolute left-3 sm:left-6 top-1/2 -translate-y-1/2 z-30 w-11 h-11 items-center justify-center border rounded-full shadow-lg backdrop-blur-md opacity-0 group-hover/epub:opacity-95 focus-visible:opacity-100 hover:scale-105 disabled:opacity-0 disabled:pointer-events-none transition-all duration-200 cursor-pointer ${styles.panel}`}
+            className={`hidden md:flex absolute left-3 top-1/2 -translate-y-1/2 z-30 w-10 h-10 items-center justify-center border rounded-full shadow-md opacity-0 group-hover/epub:opacity-95 focus-visible:opacity-100 hover:scale-105 disabled:opacity-0 disabled:pointer-events-none transition-all duration-200 cursor-pointer ${styles.panel}`}
           >
-            <ChevronLeft className="w-5 h-5" />
+            <ChevronLeft className="w-4 h-4" />
           </button>
         )}
 
         <div
-          className={`relative flex-1 min-h-0 w-full mx-auto flex flex-col border rounded-2xl transition-[max-width,background-color] duration-200 overflow-hidden ${
-            layoutMode === 'landscape' ? 'max-w-none' : focusMode ? 'max-w-[900px]' : 'max-w-[820px]'
-          } ${styles.sheet}`}
+          className={`relative w-full h-full p-1.5 sm:p-2 border rounded-[10px] transition-colors ${
+            styles.bookOuter || styles.panel
+          }`}
         >
-          {/* Running EPUB Book Header */}
           <div
-            className={`shrink-0 px-5 sm:px-8 h-9 border-b flex items-center justify-between gap-4 text-[11px] font-medium tracking-[0.02em] ${styles.border} ${styles.muted}`}
+            className={`relative w-full h-full flex flex-col border rounded-[6px] overflow-hidden ${styles.sheet}`}
           >
-            <span className="truncate">{bookTitle}</span>
-            <span className="truncate italic font-serif text-[12px] shrink-0 max-w-[46%]">
-              {chapterLabel || bookAuthor}
-            </span>
-          </div>
-
-          {/* Center Book Spine Shadow in Landscape Two-Page Spread */}
-          {isSpread && status === 'ready' && (
+            {/* Running EPUB Book Header */}
             <div
-              aria-hidden="true"
-              className="pointer-events-none absolute top-9 bottom-0 left-1/2 -translate-x-1/2 z-10 w-8 flex"
+              className={`shrink-0 px-5 sm:px-8 h-9 border-b flex items-center justify-between gap-4 text-[11px] font-medium tracking-[0.02em] ${styles.border} ${styles.muted}`}
             >
-              <div className="w-1/2 h-full bg-gradient-to-l from-black/[0.04] to-transparent border-r border-black/[0.06]" />
-              <div className="w-1/2 h-full bg-gradient-to-r from-black/[0.03] to-transparent" />
+              <span className="truncate">{bookTitle}</span>
+              <span className="truncate italic font-serif text-[12px] shrink-0 max-w-[46%]">
+                {chapterLabel || bookAuthor}
+              </span>
             </div>
-          )}
 
-          {/* Subtle Paper Light-Sweep on Page Turn */}
-          {turnPulse.key > 0 && status === 'ready' && (
-            <motion.div
-              key={turnPulse.key}
-              aria-hidden="true"
-              initial={{ opacity: 0.24, x: turnPulse.dir > 0 ? '30%' : '-30%' }}
-              animate={{ opacity: 0, x: '0%' }}
-              transition={{ duration: 0.3, ease: GPU_EASE }}
-              className="pointer-events-none absolute inset-0 z-10 bg-gradient-to-r from-transparent via-black/[0.04] to-transparent"
-            />
-          )}
-
-          {/* epub.js Mount Container */}
-          <div className="relative flex-1 min-h-0 w-full overflow-hidden px-3 sm:px-8 py-3">
-            <div ref={viewerRef} className="w-full h-full" />
-
-            {/* Loading Overlay */}
-            {isLoading && (
+            {/* Center Book Spine Shadow in Landscape Two-Page Spread */}
+            {isSpread && status === 'ready' && (
               <div
-                className={`absolute inset-0 z-20 flex flex-col items-center justify-center px-6 text-center space-y-4 ${styles.sheet}`}
+                aria-hidden="true"
+                className="pointer-events-none absolute top-9 bottom-0 left-1/2 -translate-x-1/2 z-10 w-8 flex"
               >
-                <div className="w-9 h-9 border-2 border-current border-t-transparent rounded-full animate-spin" />
-                <div className="space-y-1">
-                  <h2 className="font-semibold text-[17px] tracking-[-0.01em]">
-                    {status === 'searching'
-                      ? 'Finding EPUB Edition'
-                      : status === 'downloading'
-                      ? downloadPercent > 0
-                        ? `Fetching EPUB (${downloadPercent}%)`
-                        : 'Fetching EPUB Book'
-                      : 'Opening EPUB'}
-                  </h2>
-                  <p className={`text-[13px] ${styles.muted}`}>
-                    {bookTitle} — {bookAuthor}
-                  </p>
-                </div>
-                {status === 'downloading' && downloadPercent > 0 && (
-                  <div className="w-52 h-1.5 rounded-full bg-black/10 overflow-hidden">
-                    <div
-                      className={`h-full transition-all duration-150 ${
-                        theme === 'night' ? 'bg-[#F7E300]' : 'bg-[#111827]'
-                      }`}
-                      style={{ width: `${downloadPercent}%` }}
-                    />
-                  </div>
-                )}
+                <div className="w-1/2 h-full bg-gradient-to-l from-black/[0.04] to-transparent border-r border-black/[0.06]" />
+                <div className="w-1/2 h-full bg-gradient-to-r from-black/[0.03] to-transparent" />
               </div>
             )}
+
+            {/* Subtle Paper Light-Sweep on Page Turn */}
+            {turnPulse.key > 0 && status === 'ready' && (
+              <motion.div
+                key={turnPulse.key}
+                aria-hidden="true"
+                initial={{ opacity: 0.24, x: turnPulse.dir > 0 ? '30%' : '-30%' }}
+                animate={{ opacity: 0, x: '0%' }}
+                transition={{ duration: 0.3, ease: GPU_EASE }}
+                className="pointer-events-none absolute inset-0 z-10 bg-gradient-to-r from-transparent via-black/[0.04] to-transparent"
+              />
+            )}
+
+            {/* epub.js Mount Container */}
+            <div className="relative flex-1 min-h-0 w-full overflow-hidden px-4 sm:px-9 py-3">
+              <div ref={viewerRef} className="w-full h-full" />
+
+              {/* Loading Overlay */}
+              {isLoading && (
+                <div
+                  className={`absolute inset-0 z-20 flex flex-col items-center justify-center px-6 text-center space-y-4 ${styles.sheet}`}
+                >
+                  <div className="w-8 h-8 border-2 border-[#00A9B5] border-t-transparent rounded-full animate-spin" />
+                  <div className="space-y-1">
+                    <h2 className="font-display font-bold text-[17px] tracking-[-0.01em]">
+                      {status === 'searching'
+                        ? 'Finding EPUB Edition'
+                        : status === 'downloading'
+                        ? downloadPercent > 0
+                          ? `Fetching EPUB (${downloadPercent}%)`
+                          : 'Fetching EPUB Book'
+                        : 'Opening EPUB'}
+                    </h2>
+                    <p className={`text-[13px] ${styles.muted}`}>
+                      {bookTitle} — {bookAuthor}
+                    </p>
+                  </div>
+                  {status === 'downloading' && downloadPercent > 0 && (
+                    <div className="w-52 h-1.5 rounded-full bg-black/10 overflow-hidden">
+                      <div
+                        className="h-full transition-all duration-150 bg-[#00A9B5]"
+                        style={{ width: `${downloadPercent}%` }}
+                      />
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
         </div>
 
@@ -826,30 +825,31 @@ export function EpubReaderView({
             disabled={atEnd}
             onClick={handleNext}
             aria-label="Next EPUB page"
-            className={`hidden md:flex fixed sm:absolute right-3 sm:right-6 top-1/2 -translate-y-1/2 z-30 w-11 h-11 items-center justify-center border rounded-full shadow-lg backdrop-blur-md opacity-0 group-hover/epub:opacity-95 focus-visible:opacity-100 hover:scale-105 disabled:opacity-0 disabled:pointer-events-none transition-all duration-200 cursor-pointer ${styles.panel}`}
+            className={`hidden md:flex absolute right-3 top-1/2 -translate-y-1/2 z-30 w-10 h-10 items-center justify-center border rounded-full shadow-md opacity-0 group-hover/epub:opacity-95 focus-visible:opacity-100 hover:scale-105 disabled:opacity-0 disabled:pointer-events-none transition-all duration-200 cursor-pointer ${styles.panel}`}
           >
-            <ChevronRight className="w-5 h-5" />
+            <ChevronRight className="w-4 h-4" />
           </button>
         )}
       </div>
 
-      {/* Bottom Centered EPUB Pagination Controls */}
+      {/* Bottom Previous · Position · Next Bar (matching Reader UI) */}
       {!focusMode && (
         <footer
-          className={`shrink-0 z-20 pb-[env(safe-area-inset-bottom)] transition-colors ${styles.bar}`}
+          className={`shrink-0 z-20 border-t pb-[env(safe-area-inset-bottom)] transition-colors ${styles.bar}`}
         >
-          <div className="w-full max-w-[680px] mx-auto px-4 h-[60px] flex items-center justify-between gap-4">
+          <div className="w-full max-w-[920px] mx-auto px-3 sm:px-6 h-[56px] flex items-center justify-between gap-3">
             <button
               type="button"
               disabled={status !== 'ready' || atStart}
               onClick={handlePrev}
               aria-label="Previous EPUB page"
-              className={`w-9 h-9 rounded-full border inline-flex items-center justify-center disabled:opacity-35 disabled:cursor-default transition-colors cursor-pointer shrink-0 ${styles.button}`}
+              className={`h-9 px-3.5 sm:px-4 border text-[13px] font-semibold inline-flex items-center gap-1.5 disabled:opacity-35 disabled:cursor-default transition-colors cursor-pointer shrink-0 ${styles.button}`}
             >
               <ChevronLeft className="w-4 h-4" />
+              <span>Previous</span>
             </button>
 
-            <div className="flex-1 flex items-center justify-center gap-3 max-w-[360px]">
+            <div className="flex-1 flex items-center justify-center gap-3 max-w-[340px]">
               <input
                 type="range"
                 min={0}
@@ -858,9 +858,7 @@ export function EpubReaderView({
                 disabled={status !== 'ready'}
                 onChange={(e) => handleScrubChange(Number(e.target.value))}
                 aria-label="Jump to EPUB reading position"
-                className={`w-full cursor-pointer disabled:opacity-40 ${
-                  theme === 'night' ? 'accent-[#F7E300]' : 'accent-[#111827]'
-                }`}
+                className="w-full cursor-pointer disabled:opacity-40 accent-[#00A9B5]"
               />
               <span
                 title={pageInfoLabel}
@@ -875,8 +873,9 @@ export function EpubReaderView({
               disabled={status !== 'ready' || atEnd}
               onClick={handleNext}
               aria-label="Next EPUB page"
-              className={`w-9 h-9 rounded-full border inline-flex items-center justify-center disabled:opacity-35 disabled:cursor-default transition-colors cursor-pointer shrink-0 ${styles.button}`}
+              className={`h-9 px-3.5 sm:px-4 border text-[13px] font-semibold inline-flex items-center gap-1.5 disabled:opacity-35 disabled:cursor-default transition-colors cursor-pointer shrink-0 ${styles.button}`}
             >
+              <span>Next</span>
               <ChevronRight className="w-4 h-4" />
             </button>
           </div>
