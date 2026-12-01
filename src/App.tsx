@@ -25,6 +25,7 @@ import {
 } from './services/archiveReaderApi';
 import {
   fetchUserLibraryData,
+  hasMemoryAuthToken,
   logoutServerSession,
   restoreAuthSession,
   setMemoryAuthToken,
@@ -87,6 +88,7 @@ export default function App() {
   const hydrateFromDatabase = useCallback(async () => {
     try {
       const bundle = await fetchUserLibraryData();
+      if (!hasMemoryAuthToken()) return;
       if (bundle.savedBooks.length > 0) {
         registerBooks(bundle.savedBooks);
       }
@@ -213,9 +215,10 @@ export default function App() {
     }
   };
 
-  const handleSignOut = () => {
+  const handleSignOut = async () => {
     audioPlayer.stopPlayer();
-    void logoutServerSession();
+    registerReadingSyncHandlers({});
+    await logoutServerSession();
     try {
       window.localStorage.removeItem('openpages_dashboard_theme_v1');
       window.localStorage.removeItem('openpages_dashboard_theme_v2');

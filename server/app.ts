@@ -1,13 +1,19 @@
 import crypto from 'node:crypto';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import {
+  PERSISTENT_SESSION_TTL_SECONDS,
+  TRANSIENT_SESSION_TTL_SECONDS,
   generateOtpCode,
   hashOtpCode,
   hashPassword,
+  readServerEnv,
+  signOAuthState,
   signSessionToken,
+  verifyOAuthState,
   verifyOtpHash,
   verifyPassword,
   verifySessionToken,
+  type AuthProvider,
   type SessionTokenPayload,
 } from './auth.ts';
 import {
@@ -15,8 +21,10 @@ import {
   consumeOtpChallenge,
   countRecentOtpChallenges,
   createOrActivateUser,
+  createUserSession,
   deleteReadingProgressBook,
   ensureDatabaseSchema,
+  findActiveSession,
   findOtpChallengeById,
   findUserByEmail,
   findUserById,
@@ -25,20 +33,33 @@ import {
   insertOtpChallenge,
   isTursoConfigured,
   removeSavedBook,
+  revokeAllUserSessions,
+  revokeUserSession,
   saveSupportMessage,
   updateUserLastLogin,
   updateUserPassword,
+  upsertOAuthUser,
   upsertReadingProgress,
   upsertSavedBook,
   upsertUserPreferences,
   type DbUserPreferences,
+  type DbUserRow,
 } from './db.ts';
 import {
   getSupportEmailAddress,
   isSmtpConfigured,
+  sendLoginNotificationEmail,
   sendOtpEmail,
   sendSupportQuestionEmail,
 } from './email.ts';
+import {
+  authenticateWorkosCallbackCode,
+  buildWorkosAuthorizationUrl,
+  hasWorkosApiKey,
+  hasWorkosClientId,
+  isWorkosConfigured,
+  revokeWorkosSession,
+} from './workos.ts';
 
 const SESSION_COOKIE_NAME = 'openpages_session';
 const OTP_EXPIRY_MS = 10 * 60 * 1000;
@@ -82,7 +103,9 @@ function setSessionCookie(
   persistent: boolean
 ): void {
   const https = isHttpsRequest(req);
-  const maxAgeAttr = persistent ? `; Max-Age=${60 * 60 * 24 * 14}` : '';
+  const maxAgeAttr = persistent
+    ? `; Max-Age=${PERSISTENT_SESSION_TTL_SECONDS}`
+    : '';
   const cookieAttrs = https
     ? `Path=/; HttpOnly; Secure; SameSite=None; Partitioned${maxAgeAttr}`
     : `Path=/; HttpOnly; SameSite=Lax${maxAgeAttr}`;
@@ -92,12 +115,13 @@ function setSessionCookie(
   );
 }
 
-function clearSessionCookie(req: Request, res: Response): void {
-  const https = isHttpsRequest(req);
-  const cookieAttrs = https
-    ? 'Path=/; HttpOnly; Secure; SameSite=None; Partitioned; Max-Age=0'
-    : 'Path=/; HttpOnly; SameSite=Lax; Max-Age=0';
-  res.setHeader('Set-Cookie', `${SESSION_COOKIE_NAME}=; ${cookieAttrs}`);
+function clearSessionCookie(res: Response): void {
+  res.setHeader('Set-Cookie', [
+    `${SESSION_COOKIE_NAME}=; Path=/; HttpOnly; Secure; SameSite=None; Partitioned; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT`,
+    `${SESSION_COOKIE_NAME}=; Path=/; HttpOnly; Secure; SameSite=None; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT`,
+    `${SESSION_COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT`,
+    `${SESSION_COOKIE_NAME}=; Path=/; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT`,
+  ]);
 }
 
 function isSameOriginMutationAllowed(req: Request): boolean {
@@ -131,6 +155,142 @@ function extractAuthToken(req: Request): {
   return { token: null, viaBearer: false };
 }
 
+function getClientRequestMeta(req: Request): {
+  ipAddress: string;
+  userAgent: string;
+} {
+  const forwardedFor = req.headers['x-forwarded-for'];
+  let ipAddress = '';
+  if (typeof forwardedFor === 'string' && forwardedFor.trim()) {
+    ipAddress = forwardedFor.split(',')[0].trim().slice(0, 64);
+  } else if (typeof req.ip === 'string') {
+    ipAddress = req.ip.replace(/^::ffff:/, '').slice(0, 64);
+  }
+  const userAgent = String(req.headers['user-agent'] || '').slice(0, 300);
+  return { ipAddress, userAgent };
+}
+
+function resolveRequestOrigin(req: Request): string {
+  const forwardedHost = req.headers['x-forwarded-host'];
+  const rawHost = (
+    typeof forwardedHost === 'string' && forwardedHost.trim()
+      ? forwardedHost.split(',')[0]
+      : req.headers.host || ''
+  )
+    .toString()
+    .trim();
+
+  const protoHeader = req.headers['x-forwarded-proto'];
+  const proto =
+    typeof protoHeader === 'string' && protoHeader.trim()
+      ? protoHeader.split(',')[0].trim()
+      : req.secure
+      ? 'https'
+      : 'http';
+
+  if (rawHost && /^[a-zA-Z0-9.-]+(:\d+)?$/.test(rawHost)) {
+    return `${proto === 'https' ? 'https' : 'http'}://${rawHost}`;
+  }
+
+  const appUrl = readServerEnv('APP_URL');
+  if (appUrl && /^https?:\/\//i.test(appUrl)) {
+    try {
+      return new URL(appUrl).origin;
+    } catch {
+      // Fallback below
+    }
+  }
+
+  return 'http://localhost:3000';
+}
+
+function safeJsonForScript(data: unknown): string {
+  return JSON.stringify(data)
+    .replace(/</g, '\\u003c')
+    .replace(/>/g, '\\u003e')
+    .replace(/&/g, '\\u0026')
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029');
+}
+
+function escapeHtmlText(raw: string): string {
+  return raw
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+async function issueSessionAndNotifyLogin(options: {
+  req: Request;
+  res: Response;
+  user: DbUserRow;
+  provider: AuthProvider;
+  rememberMe: boolean;
+  workosSessionId?: string | null;
+  sendLoginEmail: boolean;
+}): Promise<{
+  token: string;
+  user: {
+    id: string;
+    name: string;
+    email: string;
+    provider: AuthProvider;
+  };
+}> {
+  const now = Date.now();
+  const sessionId = crypto.randomUUID();
+  const ttlSeconds = options.rememberMe
+    ? PERSISTENT_SESSION_TTL_SECONDS
+    : TRANSIENT_SESSION_TTL_SECONDS;
+  const expiresAt = now + ttlSeconds * 1000;
+
+  await createUserSession({
+    id: sessionId,
+    userId: options.user.id,
+    provider: options.provider,
+    workosSessionId: options.workosSessionId ?? null,
+    expiresAt,
+    createdAt: now,
+  });
+
+  const token = signSessionToken({
+    sid: sessionId,
+    id: options.user.id,
+    email: options.user.email,
+    name: options.user.name,
+    provider: options.provider,
+    ttlSeconds,
+  });
+
+  setSessionCookie(options.req, options.res, token, options.rememberMe);
+
+  if (options.sendLoginEmail && isSmtpConfigured()) {
+    const meta = getClientRequestMeta(options.req);
+    await sendLoginNotificationEmail({
+      to: options.user.email,
+      name: options.user.name,
+      provider: options.provider,
+      loginAt: now,
+      ipAddress: meta.ipAddress,
+      userAgent: meta.userAgent,
+    }).catch((err) => {
+      console.error('[auth/login notification email]', err);
+    });
+  }
+
+  return {
+    token,
+    user: {
+      id: options.user.id,
+      name: options.user.name,
+      email: options.user.email,
+      provider: options.provider,
+    },
+  };
+}
+
 async function requireAuth(
   req: AuthenticatedRequest,
   res: Response,
@@ -153,20 +313,37 @@ async function requireAuth(
 
   const payload = verifySessionToken(token);
   if (!payload) {
+    clearSessionCookie(res);
     res.status(401).json({ error: 'Session expired. Please sign in again.' });
+    return;
+  }
+
+  const activeSession = await findActiveSession(payload.sid);
+  if (!activeSession) {
+    clearSessionCookie(res);
+    res.status(401).json({ error: 'Session ended. Please sign in again.' });
     return;
   }
 
   const dbUser = await findUserById(payload.sub);
   if (!dbUser) {
+    clearSessionCookie(res);
     res.status(401).json({ error: 'Account not found.' });
     return;
   }
+
+  const provider: AuthProvider =
+    payload.provider === 'Google' || payload.provider === 'Microsoft'
+      ? payload.provider
+      : dbUser.provider === 'Google' || dbUser.provider === 'Microsoft'
+      ? dbUser.provider
+      : 'Email';
 
   req.authUser = {
     ...payload,
     name: dbUser.name,
     email: dbUser.email,
+    provider,
   };
   req.rawToken = token;
   next();
@@ -174,6 +351,114 @@ async function requireAuth(
 
 function sanitizeBookId(raw: string): string {
   return raw.trim().slice(0, 120);
+}
+
+function renderOAuthPopupResultHtml(options: {
+  ok: boolean;
+  targetOrigin: string;
+  token?: string;
+  user?: { id: string; name: string; email: string; provider: AuthProvider };
+  error?: string;
+}): string {
+  const payload = options.ok
+    ? {
+        type: 'WORKOS_AUTH_SUCCESS',
+        token: options.token,
+        user: options.user,
+      }
+    : {
+        type: 'WORKOS_AUTH_ERROR',
+        error: options.error || 'Authentication failed.',
+      };
+
+  const safeOriginJson = safeJsonForScript(options.targetOrigin || '/');
+  const safePayloadJson = safeJsonForScript(payload);
+  const heading = options.ok ? 'Signed in to OpenPages' : 'Sign-in could not be completed';
+  const subtitle = options.ok
+    ? 'Returning you to your reading library...'
+    : options.error || 'Please close this window and try again.';
+
+  return `<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>${escapeHtmlText(heading)} — OpenPages</title>
+    <style>
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: #DFD9D3;
+        color: #141414;
+        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;
+        padding: 24px;
+      }
+      .card {
+        max-width: 400px;
+        width: 100%;
+        background: #F4F0EC;
+        border: 1.5px solid #141414;
+        padding: 28px;
+      }
+      .brand {
+        font-weight: 900;
+        font-size: 22px;
+        letter-spacing: -0.04em;
+        margin-bottom: 14px;
+      }
+      .dot { color: #00A9B5; }
+      h1 {
+        font-size: 18px;
+        margin: 0 0 8px;
+      }
+      p {
+        font-size: 14px;
+        line-height: 1.5;
+        color: #45423E;
+        margin: 0 0 18px;
+      }
+      a.btn {
+        display: inline-block;
+        padding: 10px 18px;
+        background: #141414;
+        color: #F4F0EC;
+        text-decoration: none;
+        font-size: 13.5px;
+        font-weight: 600;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="card">
+      <div class="brand">OpenPages<span class="dot">.</span></div>
+      <h1>${escapeHtmlText(heading)}</h1>
+      <p>${escapeHtmlText(subtitle)}</p>
+      <a class="btn" href="${escapeHtmlText(options.targetOrigin || '/')}">Continue to OpenPages</a>
+    </div>
+    <script>
+      (function () {
+        var payload = ${safePayloadJson};
+        var targetOrigin = ${safeOriginJson};
+        try {
+          if (window.opener && !window.opener.closed) {
+            window.opener.postMessage(payload, targetOrigin === '/' ? '*' : targetOrigin);
+            window.close();
+            setTimeout(function () { window.close(); }, 180);
+            return;
+          }
+        } catch (err) {
+          // Fallback to direct navigation below
+        }
+        if (payload.type === 'WORKOS_AUTH_SUCCESS') {
+          window.location.replace(targetOrigin || '/');
+        }
+      })();
+    </script>
+  </body>
+</html>`;
 }
 
 export function createApiApp(): express.Express {
@@ -194,22 +479,86 @@ export function createApiApp(): express.Express {
 
   // Health & config status (never exposes secrets)
   app.get('/api/health', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
     res.json({
       ok: true,
       dbMode: isTursoConfigured() ? 'turso' : 'local',
       emailConfigured: isSmtpConfigured(),
+      workosConfigured: isWorkosConfigured(),
       supportEmail: getSupportEmailAddress(),
     });
   });
 
-  // Request 6-digit OTP for signup, login, or password reset
+  // Direct Email + Password Sign In (no OTP) — emails login notification on every login
+  app.post('/api/auth/login', async (req, res) => {
+    try {
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const email =
+        typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+      const password =
+        typeof body.password === 'string' ? body.password : '';
+      const rememberMe = body.rememberMe !== false;
+
+      if (!EMAIL_RE.test(email) || email.length > 160) {
+        res.status(400).json({ error: 'Please enter a valid email address.' });
+        return;
+      }
+      if (!password) {
+        res.status(400).json({ error: 'Please enter your password.' });
+        return;
+      }
+
+      const user = await findUserByEmail(email);
+      if (!user) {
+        res.status(401).json({ error: 'Invalid email or password.' });
+        return;
+      }
+
+      if (user.password_hash === 'oauth-managed') {
+        const providerName =
+          user.provider === 'Google' || user.provider === 'Microsoft'
+            ? user.provider
+            : 'social';
+        res.status(401).json({
+          error: `This account signs in with ${providerName}. Click Continue with ${providerName} below, or use Forgot password to set a password.`,
+        });
+        return;
+      }
+
+      const passwordOk = await verifyPassword(password, user.password_hash);
+      if (!passwordOk) {
+        res.status(401).json({ error: 'Invalid email or password.' });
+        return;
+      }
+
+      const now = Date.now();
+      await updateUserLastLogin(user.id, now);
+
+      const session = await issueSessionAndNotifyLogin({
+        req,
+        res,
+        user,
+        provider: 'Email',
+        rememberMe,
+        sendLoginEmail: true,
+      });
+
+      res.json(session);
+    } catch (err) {
+      console.error('[auth/login]', err);
+      res.status(500).json({
+        error: 'Unable to sign in right now. Please try again.',
+      });
+    }
+  });
+
+  // Request 6-digit OTP for signup or password reset (no longer used for login)
   app.post('/api/auth/request-otp', async (req, res) => {
     try {
       const body = (req.body ?? {}) as Record<string, unknown>;
       const mode =
-        body.mode === 'signup' || body.mode === 'login' || body.mode === 'reset'
-          ? body.mode
-          : null;
+        body.mode === 'signup' || body.mode === 'reset' ? body.mode : null;
       const email =
         typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
       const password =
@@ -218,7 +567,12 @@ export function createApiApp(): express.Express {
         typeof body.name === 'string' ? body.name.trim().slice(0, 80) : '';
 
       if (!mode) {
-        res.status(400).json({ error: 'Invalid verification request mode.' });
+        res.status(400).json({
+          error:
+            body.mode === 'login'
+              ? 'Sign-in uses your password directly without an OTP code.'
+              : 'Invalid verification request mode.',
+        });
         return;
       }
 
@@ -298,50 +652,6 @@ export function createApiApp(): express.Express {
         return;
       }
 
-      if (mode === 'login') {
-        if (!password) {
-          res.status(400).json({ error: 'Please enter your password.' });
-          return;
-        }
-        const user = await findUserByEmail(email);
-        if (!user) {
-          res.status(401).json({ error: 'Invalid email or password.' });
-          return;
-        }
-        const passwordOk = await verifyPassword(password, user.password_hash);
-        if (!passwordOk) {
-          res.status(401).json({ error: 'Invalid email or password.' });
-          return;
-        }
-
-        const challengeId = crypto.randomUUID();
-        const code = generateOtpCode();
-        const codeHash = hashOtpCode(challengeId, code);
-
-        await insertOtpChallenge({
-          id: challengeId,
-          email,
-          purpose: 'login',
-          codeHash,
-          expiresAt: now + OTP_EXPIRY_MS,
-          createdAt: now,
-        });
-
-        await sendOtpEmail({
-          to: email,
-          name: user.name,
-          code,
-          purpose: 'login',
-        });
-
-        res.json({
-          challengeId,
-          email,
-          expiresInSeconds: Math.floor(OTP_EXPIRY_MS / 1000),
-        });
-        return;
-      }
-
       // mode === 'reset'
       const existing = await findUserByEmail(email);
       const challengeId = crypto.randomUUID();
@@ -377,9 +687,10 @@ export function createApiApp(): express.Express {
     }
   });
 
-  // Verify 6-digit OTP for signup or login
+  // Verify 6-digit OTP for signup
   app.post('/api/auth/verify-otp', async (req, res) => {
     try {
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
       const body = (req.body ?? {}) as Record<string, unknown>;
       const challengeId =
         typeof body.challengeId === 'string' ? body.challengeId.trim() : '';
@@ -398,7 +709,7 @@ export function createApiApp(): express.Express {
       if (
         !challenge ||
         challenge.email !== email ||
-        (challenge.purpose !== 'signup' && challenge.purpose !== 'login')
+        challenge.purpose !== 'signup'
       ) {
         res.status(400).json({ error: 'Invalid or expired verification code.' });
         return;
@@ -444,56 +755,41 @@ export function createApiApp(): express.Express {
       await consumeOtpChallenge(challenge.id);
 
       let userRecord = await findUserByEmail(email);
-      if (challenge.purpose === 'signup') {
-        if (!userRecord) {
-          if (!challenge.pending_name || !challenge.pending_password_hash) {
-            res.status(400).json({
-              error: 'Signup challenge incomplete. Please register again.',
-            });
-            return;
-          }
-          userRecord = await createOrActivateUser({
-            id: crypto.randomUUID(),
-            email,
-            name: challenge.pending_name,
-            passwordHash: challenge.pending_password_hash,
-            now,
+      if (!userRecord) {
+        if (!challenge.pending_name || !challenge.pending_password_hash) {
+          res.status(400).json({
+            error: 'Signup challenge incomplete. Please register again.',
           });
-        } else {
-          await updateUserLastLogin(userRecord.id, now);
-        }
-      } else {
-        if (!userRecord) {
-          res.status(404).json({ error: 'Account not found.' });
           return;
         }
+        userRecord = await createOrActivateUser({
+          id: crypto.randomUUID(),
+          email,
+          name: challenge.pending_name,
+          passwordHash: challenge.pending_password_hash,
+          now,
+        });
+      } else {
         await updateUserLastLogin(userRecord.id, now);
       }
 
-      const token = signSessionToken({
-        id: userRecord.id,
-        email: userRecord.email,
-        name: userRecord.name,
+      const session = await issueSessionAndNotifyLogin({
+        req,
+        res,
+        user: userRecord,
+        provider: 'Email',
+        rememberMe,
+        sendLoginEmail: false,
       });
 
-      setSessionCookie(req, res, token, rememberMe);
-
-      res.json({
-        token,
-        user: {
-          id: userRecord.id,
-          name: userRecord.name,
-          email: userRecord.email,
-          provider: 'Email',
-        },
-      });
+      res.json(session);
     } catch (err) {
       console.error('[auth/verify-otp]', err);
       res.status(500).json({ error: 'Verification failed. Please try again.' });
     }
   });
 
-  // Reset password using verified 6-digit OTP
+  // Reset password using verified 6-digit OTP (revokes all prior sessions)
   app.post('/api/auth/reset-password', async (req, res) => {
     try {
       const body = (req.body ?? {}) as Record<string, unknown>;
@@ -541,6 +837,11 @@ export function createApiApp(): express.Express {
       const nextHash = await hashPassword(newPassword);
       await updateUserPassword(email, nextHash);
 
+      const user = await findUserByEmail(email);
+      if (user) {
+        await revokeAllUserSessions(user.id);
+      }
+
       res.json({ ok: true });
     } catch (err) {
       console.error('[auth/reset-password]', err);
@@ -548,8 +849,175 @@ export function createApiApp(): express.Express {
     }
   });
 
+  // WorkOS OAuth URL generator for Google & Microsoft sign-in/signup
+  app.get('/api/auth/workos/url', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      const rawProvider = String(req.query.provider || '').toLowerCase();
+      const provider: 'Google' | 'Microsoft' | null =
+        rawProvider === 'google'
+          ? 'Google'
+          : rawProvider === 'microsoft'
+          ? 'Microsoft'
+          : null;
+
+      if (!provider) {
+        res.status(400).json({ error: 'Unsupported social sign-in provider.' });
+        return;
+      }
+
+      if (!isWorkosConfigured()) {
+        const missingParts: string[] = [];
+        if (!hasWorkosApiKey()) missingParts.push('WORKOS_API_KEY');
+        if (!hasWorkosClientId()) missingParts.push('WORKOS_CLIENT_ID');
+        res.status(503).json({
+          error: `${provider} sign-in requires ${missingParts.join(' and ')} configured on the server.`,
+          code: 'WORKOS_NOT_CONFIGURED',
+        });
+        return;
+      }
+
+      const rememberMe = req.query.rememberMe !== 'false';
+      const origin = resolveRequestOrigin(req);
+      const redirectUri = `${origin}/api/auth/workos/callback`;
+      const state = signOAuthState({
+        provider,
+        origin,
+        redirectUri,
+        rememberMe,
+      });
+
+      const url = buildWorkosAuthorizationUrl({
+        provider,
+        redirectUri,
+        state,
+      });
+
+      res.json({ url, redirectUri });
+    } catch (err) {
+      console.error('[auth/workos/url]', err);
+      res.status(500).json({
+        error: 'Could not start social sign-in. Please try again.',
+      });
+    }
+  });
+
+  // WorkOS OAuth callback (handles GoogleOAuth & MicrosoftOAuth code exchange)
+  const handleWorkosCallback = async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+    const rawState = typeof req.query.state === 'string' ? req.query.state : '';
+    const stateData = rawState ? verifyOAuthState(rawState) : null;
+    const fallbackOrigin = resolveRequestOrigin(req);
+    const targetOrigin = stateData?.origin || fallbackOrigin;
+
+    const oauthError =
+      typeof req.query.error_description === 'string'
+        ? req.query.error_description
+        : typeof req.query.error === 'string'
+        ? req.query.error
+        : '';
+
+    if (oauthError) {
+      res
+        .status(400)
+        .type('html')
+        .send(
+          renderOAuthPopupResultHtml({
+            ok: false,
+            targetOrigin,
+            error: oauthError,
+          })
+        );
+      return;
+    }
+
+    if (!stateData) {
+      res
+        .status(400)
+        .type('html')
+        .send(
+          renderOAuthPopupResultHtml({
+            ok: false,
+            targetOrigin,
+            error: 'Sign-in verification state expired or was invalid. Please try again.',
+          })
+        );
+      return;
+    }
+
+    const code = typeof req.query.code === 'string' ? req.query.code.trim() : '';
+    if (!code) {
+      res
+        .status(400)
+        .type('html')
+        .send(
+          renderOAuthPopupResultHtml({
+            ok: false,
+            targetOrigin,
+            error: 'Missing authorization code from WorkOS.',
+          })
+        );
+      return;
+    }
+
+    try {
+      const meta = getClientRequestMeta(req);
+      const profile = await authenticateWorkosCallbackCode({
+        code,
+        ipAddress: meta.ipAddress,
+        userAgent: meta.userAgent,
+      });
+
+      const userRecord = await upsertOAuthUser({
+        id: crypto.randomUUID(),
+        email: profile.email,
+        name: profile.name,
+        provider: stateData.provider,
+        now: Date.now(),
+      });
+
+      const session = await issueSessionAndNotifyLogin({
+        req,
+        res,
+        user: userRecord,
+        provider: stateData.provider,
+        rememberMe: stateData.rememberMe,
+        workosSessionId: profile.workosSessionId,
+        sendLoginEmail: true,
+      });
+
+      res
+        .status(200)
+        .type('html')
+        .send(
+          renderOAuthPopupResultHtml({
+            ok: true,
+            targetOrigin,
+            token: session.token,
+            user: session.user,
+          })
+        );
+    } catch (err) {
+      console.error('[auth/workos/callback]', err);
+      res
+        .status(500)
+        .type('html')
+        .send(
+          renderOAuthPopupResultHtml({
+            ok: false,
+            targetOrigin,
+            error: 'Unable to complete WorkOS sign-in. Please verify your WorkOS Redirect URI and credentials.',
+          })
+        );
+    }
+  };
+
+  app.get('/api/auth/workos/callback', handleWorkosCallback);
+  app.get('/api/auth/workos/callback/', handleWorkosCallback);
+
   // Restore authenticated user session cleanly
   app.get('/api/auth/me', requireAuth, (req: AuthenticatedRequest, res) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
     const authUser = req.authUser!;
     res.json({
       token: req.rawToken,
@@ -557,13 +1025,30 @@ export function createApiApp(): express.Express {
         id: authUser.sub,
         name: authUser.name,
         email: authUser.email,
-        provider: 'Email',
+        provider: authUser.provider,
       },
     });
   });
 
-  app.post('/api/auth/logout', (req, res) => {
-    clearSessionCookie(req, res);
+  // Real Logout: revoke session in DB + revoke WorkOS session if present + clear all cookie variants
+  app.post('/api/auth/logout', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+    try {
+      const { token, viaBearer } = extractAuthToken(req);
+      if (token && (viaBearer || isSameOriginMutationAllowed(req))) {
+        const payload = verifySessionToken(token);
+        if (payload?.sid) {
+          const revoked = await revokeUserSession(payload.sid);
+          if (revoked?.workosSessionId) {
+            await revokeWorkosSession(revoked.workosSessionId);
+          }
+        }
+      }
+    } catch (err) {
+      console.error('[auth/logout]', err);
+    } finally {
+      clearSessionCookie(res);
+    }
     res.json({ ok: true });
   });
 

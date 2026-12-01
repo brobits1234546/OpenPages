@@ -17,6 +17,7 @@
     "@tailwindcss/vite": "^4.3.3",
     "@types/nodemailer": "^8.0.2",
     "@vitejs/plugin-react": "^6.1.1",
+    "@workos-inc/node": "^12.4.1",
     "dotenv": "^17.2.3",
     "epubjs": "^0.3.93",
     "express": "^4.21.2",

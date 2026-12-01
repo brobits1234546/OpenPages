@@ -3,7 +3,9 @@ import { promisify } from 'node:util';
 
 const scryptAsync = promisify(crypto.scrypt);
 
-function readEnv(key: string): string {
+export type AuthProvider = 'Email' | 'Google' | 'Microsoft';
+
+export function readServerEnv(key: string): string {
   const raw = process.env[key]?.trim() ?? '';
   if (
     (raw.startsWith('"') && raw.endsWith('"')) ||
@@ -14,19 +16,20 @@ function readEnv(key: string): string {
   return raw;
 }
 
-// Session/OTP HMAC secret: use SESSION_SECRET, or deterministically derive from server secrets
+// Session/OTP/State HMAC secret: use SESSION_SECRET, or deterministically derive from server secrets
 // so multi-instance serverless environments (e.g., Vercel) share the same signing key.
 const PROCESS_FALLBACK_SECRET = crypto.randomBytes(32).toString('hex');
 
 function getSigningSecret(): string {
-  const explicit = readEnv('SESSION_SECRET');
+  const explicit = readServerEnv('SESSION_SECRET');
   if (explicit) return explicit;
 
   const seedParts = [
-    readEnv('TURSO_AUTH_TOKEN'),
-    readEnv('SMTP_APP_PASSWORD'),
-    readEnv('TURSO_DATABASE_URL'),
-    readEnv('SMTP_USER'),
+    readServerEnv('TURSO_AUTH_TOKEN'),
+    readServerEnv('SMTP_APP_PASSWORD'),
+    readServerEnv('TURSO_DATABASE_URL'),
+    readServerEnv('WORKOS_API_KEY'),
+    readServerEnv('SMTP_USER'),
   ].filter(Boolean);
 
   if (seedParts.length > 0) {
@@ -91,30 +94,19 @@ export function verifyOtpHash(
 }
 
 export interface SessionTokenPayload {
+  sid: string;
   sub: string;
   email: string;
   name: string;
-  provider: 'Email';
+  provider: AuthProvider;
   iat: number;
   exp: number;
 }
 
-const SESSION_TTL_SECONDS = 60 * 60 * 24 * 14; // 14 days
+export const PERSISTENT_SESSION_TTL_SECONDS = 60 * 60 * 24 * 14; // 14 days
+export const TRANSIENT_SESSION_TTL_SECONDS = 60 * 60 * 24; // 24 hours
 
-export function signSessionToken(user: {
-  id: string;
-  email: string;
-  name: string;
-}): string {
-  const nowSec = Math.floor(Date.now() / 1000);
-  const payload: SessionTokenPayload = {
-    sub: user.id,
-    email: user.email,
-    name: user.name,
-    provider: 'Email',
-    iat: nowSec,
-    exp: nowSec + SESSION_TTL_SECONDS,
-  };
+function signHmacToken(payload: object): string {
   const encodedPayload = Buffer.from(JSON.stringify(payload), 'utf8').toString(
     'base64url'
   );
@@ -125,7 +117,7 @@ export function signSessionToken(user: {
   return `${encodedPayload}.${sig}`;
 }
 
-export function verifySessionToken(token: string): SessionTokenPayload | null {
+function verifyHmacToken<T extends { exp?: number }>(token: string): T | null {
   const parts = token.split('.');
   if (parts.length !== 2) return null;
   const [encodedPayload, providedSig] = parts;
@@ -144,13 +136,8 @@ export function verifySessionToken(token: string): SessionTokenPayload | null {
     }
     const parsed = JSON.parse(
       Buffer.from(encodedPayload, 'base64url').toString('utf8')
-    ) as SessionTokenPayload;
-    if (
-      !parsed ||
-      typeof parsed.sub !== 'string' ||
-      typeof parsed.email !== 'string' ||
-      typeof parsed.exp !== 'number'
-    ) {
+    ) as T;
+    if (!parsed || typeof parsed.exp !== 'number') {
       return null;
     }
     if (parsed.exp <= Math.floor(Date.now() / 1000)) {
@@ -160,4 +147,87 @@ export function verifySessionToken(token: string): SessionTokenPayload | null {
   } catch {
     return null;
   }
+}
+
+export function signSessionToken(user: {
+  sid: string;
+  id: string;
+  email: string;
+  name: string;
+  provider: AuthProvider;
+  ttlSeconds?: number;
+}): string {
+  const nowSec = Math.floor(Date.now() / 1000);
+  const ttl = user.ttlSeconds ?? PERSISTENT_SESSION_TTL_SECONDS;
+  const payload: SessionTokenPayload = {
+    sid: user.sid,
+    sub: user.id,
+    email: user.email,
+    name: user.name,
+    provider: user.provider,
+    iat: nowSec,
+    exp: nowSec + ttl,
+  };
+  return signHmacToken(payload);
+}
+
+export function verifySessionToken(token: string): SessionTokenPayload | null {
+  const parsed = verifyHmacToken<SessionTokenPayload>(token);
+  if (
+    !parsed ||
+    typeof parsed.sid !== 'string' ||
+    typeof parsed.sub !== 'string' ||
+    typeof parsed.email !== 'string'
+  ) {
+    return null;
+  }
+  const provider: AuthProvider =
+    parsed.provider === 'Google' || parsed.provider === 'Microsoft'
+      ? parsed.provider
+      : 'Email';
+  return {
+    ...parsed,
+    provider,
+  };
+}
+
+export interface OAuthStatePayload {
+  nonce: string;
+  provider: 'Google' | 'Microsoft';
+  origin: string;
+  redirectUri: string;
+  rememberMe: boolean;
+  exp: number;
+}
+
+export function signOAuthState(input: {
+  provider: 'Google' | 'Microsoft';
+  origin: string;
+  redirectUri: string;
+  rememberMe: boolean;
+}): string {
+  const nowSec = Math.floor(Date.now() / 1000);
+  const payload: OAuthStatePayload = {
+    nonce: crypto.randomBytes(16).toString('hex'),
+    provider: input.provider,
+    origin: input.origin,
+    redirectUri: input.redirectUri,
+    rememberMe: input.rememberMe,
+    exp: nowSec + 60 * 10, // 10 minutes
+  };
+  return signHmacToken(payload);
+}
+
+export function verifyOAuthState(stateToken: string): OAuthStatePayload | null {
+  const parsed = verifyHmacToken<OAuthStatePayload>(stateToken);
+  if (
+    !parsed ||
+    (parsed.provider !== 'Google' && parsed.provider !== 'Microsoft') ||
+    typeof parsed.origin !== 'string' ||
+    typeof parsed.redirectUri !== 'string' ||
+    typeof parsed.nonce !== 'string'
+  ) {
+    return null;
+  }
+  return parsed;
 }

@@ -21,6 +21,7 @@ export interface HealthStatus {
   ok: boolean;
   dbMode: 'turso' | 'local';
   emailConfigured: boolean;
+  workosConfigured?: boolean;
   supportEmail: string;
 }
 
@@ -81,7 +82,7 @@ export async function restoreAuthSession(): Promise<{
   try {
     const res = await apiFetch<{ user: SignedInUser; token: string }>(
       '/api/auth/me',
-      { method: 'GET' }
+      { method: 'GET', cache: 'no-store' }
     );
     if (res?.token && res?.user) {
       setMemoryAuthToken(res.token);
@@ -94,8 +95,40 @@ export async function restoreAuthSession(): Promise<{
   }
 }
 
+export async function loginWithPassword(payload: {
+  email: string;
+  password: string;
+  rememberMe: boolean;
+}): Promise<{ token: string; user: SignedInUser }> {
+  const res = await apiFetch<{ token: string; user: SignedInUser }>(
+    '/api/auth/login',
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }
+  );
+  if (res.token) {
+    setMemoryAuthToken(res.token);
+  }
+  return res;
+}
+
+export async function getWorkosAuthUrl(payload: {
+  provider: 'Google' | 'Microsoft';
+  rememberMe: boolean;
+}): Promise<{ url: string; redirectUri?: string }> {
+  const params = new URLSearchParams({
+    provider: payload.provider.toLowerCase(),
+    rememberMe: payload.rememberMe ? 'true' : 'false',
+  });
+  return apiFetch<{ url: string; redirectUri?: string }>(
+    `/api/auth/workos/url?${params.toString()}`,
+    { method: 'GET', cache: 'no-store' }
+  );
+}
+
 export async function requestEmailOtp(payload: {
-  mode: 'signup' | 'login' | 'reset';
+  mode: 'signup' | 'reset';
   email: string;
   password?: string;
   name?: string;
@@ -142,12 +175,27 @@ export async function resetPasswordWithOtp(payload: {
 }
 
 export async function logoutServerSession(): Promise<void> {
+  const tokenToRevoke = memoryAuthToken;
+  setMemoryAuthToken(null);
   try {
-    await apiFetch('/api/auth/logout', { method: 'POST' });
+    const headers: Record<string, string> = {
+      'X-Requested-With': 'OpenPages',
+    };
+    if (tokenToRevoke) {
+      headers.Authorization = `Bearer ${tokenToRevoke}`;
+    }
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => controller.abort(), 2500);
+    await fetch('/api/auth/logout', {
+      method: 'POST',
+      headers,
+      credentials: 'include',
+      keepalive: true,
+      signal: controller.signal,
+    });
+    window.clearTimeout(timeoutId);
   } catch {
-    // Ignore logout network error
-  } finally {
-    setMemoryAuthToken(null);
+    // Ignore logout network timeout/error after clearing token locally
   }
 }
 

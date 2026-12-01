@@ -1,4 +1,11 @@
-import { useEffect, useRef, useState, type ClipboardEvent, type FormEvent, type KeyboardEvent } from 'react';
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ClipboardEvent,
+  type FormEvent,
+  type KeyboardEvent,
+} from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   ArrowLeft,
@@ -16,8 +23,11 @@ import { BookCoverArt } from '../components/BookCoverArt';
 import { TiltBookCard } from '../components/TiltBookCard';
 import {
   getServerHealth,
+  getWorkosAuthUrl,
+  loginWithPassword,
   requestEmailOtp,
   resetPasswordWithOtp,
+  setMemoryAuthToken,
   verifyEmailOtp,
 } from '../services/userApi';
 
@@ -28,6 +38,48 @@ interface LoginPageProps {
 }
 
 type AuthMode = 'login' | 'signup' | 'reset';
+
+function GoogleBrandLogo() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      className="w-[18px] h-[18px] shrink-0"
+      aria-hidden="true"
+    >
+      <path
+        fill="#4285F4"
+        d="M23.49 12.27c0-.79-.07-1.54-.2-2.27H12v4.51h6.47a5.54 5.54 0 0 1-2.4 3.63v3.02h3.88c2.27-2.09 3.54-5.17 3.54-8.89Z"
+      />
+      <path
+        fill="#34A853"
+        d="M12 24c3.24 0 5.96-1.07 7.95-2.9l-3.88-3.02c-1.08.72-2.46 1.15-4.07 1.15-3.13 0-5.78-2.11-6.73-4.96H1.27v3.12A12 12 0 0 0 12 24Z"
+      />
+      <path
+        fill="#FBBC05"
+        d="M5.27 14.27a7.2 7.2 0 0 1 0-4.54V6.61H1.27a12 12 0 0 0 0 10.78l4-3.12Z"
+      />
+      <path
+        fill="#EA4335"
+        d="M12 4.77c1.76 0 3.34.61 4.58 1.8l3.44-3.44C17.95 1.19 15.23 0 12 0 7.31 0 3.25 2.69 1.27 6.61l4 3.12c.95-2.85 3.6-4.96 6.73-4.96Z"
+      />
+    </svg>
+  );
+}
+
+function MicrosoftBrandLogo() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      className="w-[17px] h-[17px] shrink-0"
+      aria-hidden="true"
+    >
+      <rect x="1.5" y="1.5" width="9.5" height="9.5" fill="#F25022" />
+      <rect x="13" y="1.5" width="9.5" height="9.5" fill="#7FBA00" />
+      <rect x="1.5" y="13" width="9.5" height="9.5" fill="#00A4EF" />
+      <rect x="13" y="13" width="9.5" height="9.5" fill="#FFB900" />
+    </svg>
+  );
+}
 
 export function LoginPage({ onSignIn, onNavigate, authNotice }: LoginPageProps) {
   const [mode, setMode] = useState<AuthMode>('login');
@@ -45,10 +97,15 @@ export function LoginPage({ onSignIn, onNavigate, authNotice }: LoginPageProps) 
   const otpRefs = useRef<(HTMLInputElement | null)[]>([]);
 
   const [submitting, setSubmitting] = useState(false);
+  const [oauthProviderLoading, setOauthProviderLoading] = useState<
+    'Google' | 'Microsoft' | null
+  >(null);
   const [resendCooldown, setResendCooldown] = useState(0);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [supportEmail, setSupportEmail] = useState('openpagesnetwork.team@gmail.com');
+
+  const oauthCleanupRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     getServerHealth()
@@ -60,6 +117,13 @@ export function LoginPage({ onSignIn, onNavigate, authNotice }: LoginPageProps) 
       .catch(() => {
         // Ignore silent health fetch error
       });
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      oauthCleanupRef.current?.();
+      oauthCleanupRef.current = null;
+    };
   }, []);
 
   useEffect(() => {
@@ -86,8 +150,109 @@ export function LoginPage({ onSignIn, onNavigate, authNotice }: LoginPageProps) 
     }, 20);
   };
 
-  const handleRequestOtp = async (e?: FormEvent) => {
-    e?.preventDefault();
+  const handleSocialAuth = async (provider: 'Google' | 'Microsoft') => {
+    if (submitting || oauthProviderLoading) return;
+    setErrorMessage(null);
+    setStatusMessage(null);
+    setOauthProviderLoading(provider);
+
+    // Open blank popup synchronously on user click to prevent browser popup blockers
+    const width = 520;
+    const height = 660;
+    const left = Math.max(
+      0,
+      Math.round(window.screenX + (window.outerWidth - width) / 2)
+    );
+    const top = Math.max(
+      0,
+      Math.round(window.screenY + (window.outerHeight - height) / 2)
+    );
+    const popup = window.open(
+      'about:blank',
+      'openpages_workos_oauth',
+      `width=${width},height=${height},left=${left},top=${top},resizable=yes,scrollbars=yes`
+    );
+
+    let finished = false;
+    let closePollTimer: number | null = null;
+
+    const cleanup = () => {
+      window.removeEventListener('message', handleMessage);
+      if (closePollTimer !== null) {
+        window.clearInterval(closePollTimer);
+        closePollTimer = null;
+      }
+      oauthCleanupRef.current = null;
+    };
+
+    const handleMessage = (event: MessageEvent) => {
+      if (event.origin !== window.location.origin) return;
+      const data = event.data as
+        | {
+            type?: string;
+            token?: string;
+            user?: SignedInUser;
+            error?: string;
+          }
+        | undefined;
+      if (!data || typeof data.type !== 'string') return;
+
+      if (data.type === 'WORKOS_AUTH_SUCCESS' && data.token && data.user) {
+        finished = true;
+        cleanup();
+        setOauthProviderLoading(null);
+        setMemoryAuthToken(data.token);
+        onSignIn(data.user, data.token);
+      } else if (data.type === 'WORKOS_AUTH_ERROR') {
+        finished = true;
+        cleanup();
+        setOauthProviderLoading(null);
+        setErrorMessage(
+          data.error || `Unable to sign in with ${provider}. Please try again.`
+        );
+      }
+    };
+
+    oauthCleanupRef.current?.();
+    oauthCleanupRef.current = cleanup;
+    window.addEventListener('message', handleMessage);
+
+    try {
+      const { url } = await getWorkosAuthUrl({ provider, rememberMe });
+
+      if (popup && !popup.closed) {
+        popup.location.replace(url);
+        closePollTimer = window.setInterval(() => {
+          if (popup.closed && !finished) {
+            // Brief delay so postMessage delivered right before close still processes
+            window.setTimeout(() => {
+              if (!finished) {
+                cleanup();
+                setOauthProviderLoading(null);
+              }
+            }, 250);
+          }
+        }, 350);
+      } else {
+        // Fallback when popups are blocked (e.g. mobile in-app browser)
+        cleanup();
+        window.location.assign(url);
+      }
+    } catch (err) {
+      cleanup();
+      if (popup && !popup.closed) {
+        popup.close();
+      }
+      setOauthProviderLoading(null);
+      setErrorMessage(
+        err instanceof Error
+          ? err.message
+          : `Unable to launch ${provider} sign-in. Please try again.`
+      );
+    }
+  };
+
+  const handleRequestOtp = async () => {
     setErrorMessage(null);
     setStatusMessage(null);
 
@@ -106,20 +271,17 @@ export function LoginPage({ onSignIn, onNavigate, authNotice }: LoginPageProps) 
         setErrorMessage('Password must be at least 8 characters long.');
         return;
       }
-    } else if (mode === 'login') {
-      if (!password) {
-        setErrorMessage('Please enter your password.');
-        return;
-      }
     }
+
+    const otpMode: 'signup' | 'reset' = mode === 'reset' ? 'reset' : 'signup';
 
     setSubmitting(true);
     try {
       const res = await requestEmailOtp({
-        mode,
+        mode: otpMode,
         email: cleanEmail,
-        password: mode === 'reset' ? undefined : password,
-        name: mode === 'signup' ? fullName.trim() : undefined,
+        password: otpMode === 'reset' ? undefined : password,
+        name: otpMode === 'signup' ? fullName.trim() : undefined,
       });
       setChallengeId(res.challengeId);
       setOtpDigits(['', '', '', '', '', '']);
@@ -138,6 +300,45 @@ export function LoginPage({ onSignIn, onNavigate, authNotice }: LoginPageProps) 
     } finally {
       setSubmitting(false);
     }
+  };
+
+  const handleCredentialsSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    setErrorMessage(null);
+    setStatusMessage(null);
+
+    const cleanEmail = email.trim().toLowerCase();
+    if (!cleanEmail || !cleanEmail.includes('@')) {
+      setErrorMessage('Please enter a valid email address.');
+      return;
+    }
+
+    if (mode === 'login') {
+      if (!password) {
+        setErrorMessage('Please enter your password.');
+        return;
+      }
+      setSubmitting(true);
+      try {
+        const res = await loginWithPassword({
+          email: cleanEmail,
+          password,
+          rememberMe,
+        });
+        onSignIn(res.user, res.token);
+      } catch (err) {
+        setErrorMessage(
+          err instanceof Error
+            ? err.message
+            : 'Unable to sign in. Please check your credentials.'
+        );
+      } finally {
+        setSubmitting(false);
+      }
+      return;
+    }
+
+    await handleRequestOtp();
   };
 
   const submitOtpVerification = async (codeOverride?: string) => {
@@ -171,7 +372,7 @@ export function LoginPage({ onSignIn, onNavigate, authNotice }: LoginPageProps) 
         setNewPassword('');
         switchMode('login');
         setStatusMessage(
-          'Password updated. Sign in with your new password to receive a verification code.'
+          'Password updated. You can now sign in with your new password.'
         );
       } catch (err) {
         setErrorMessage(
@@ -273,6 +474,8 @@ export function LoginPage({ onSignIn, onNavigate, authNotice }: LoginPageProps) 
     }
   };
 
+  const busy = submitting || oauthProviderLoading !== null;
+
   return (
     <section
       aria-label="Reader Sign In and Account Creation"
@@ -341,7 +544,7 @@ export function LoginPage({ onSignIn, onNavigate, authNotice }: LoginPageProps) 
             <span className="font-semibold text-[#141414] underline decoration-[1.5px] underline-offset-[4px]">
               Synced across every device.
             </span>{' '}
-            Your library, reading progress, and audiobook queue are saved directly to your account and protected with 6-digit email verification.
+            Your library, reading progress, and audiobook queue are saved directly to your account—with Google or Microsoft sign-in and instant login alert emails.
           </p>
 
           {/* Signature Diagonal 14/20 Motif + Staggered Mini Book Duo */}
@@ -411,7 +614,7 @@ export function LoginPage({ onSignIn, onNavigate, authNotice }: LoginPageProps) 
           </div>
         </div>
 
-        {/* Right Column: Sharp Editorial Login / Create Account / OTP Card */}
+        {/* Right Column: Sharp Editorial Login / Create Account / WorkOS Card */}
         <motion.div
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
@@ -426,7 +629,7 @@ export function LoginPage({ onSignIn, onNavigate, authNotice }: LoginPageProps) 
             )}
 
             {/* Mode Tabs: Sign In | Create Account */}
-            <div className="flex items-center gap-8 border-b border-[#B9B2AA] pb-3 mb-7">
+            <div className="flex items-center gap-8 border-b border-[#B9B2AA] pb-3 mb-6">
               {(
                 [
                   { id: 'login', label: 'Sign In' },
@@ -479,8 +682,55 @@ export function LoginPage({ onSignIn, onNavigate, authNotice }: LoginPageProps) 
               </div>
             )}
 
+            {/* WorkOS Google & Microsoft Sign-In / Sign-Up Buttons */}
+            {step === 'credentials' && mode !== 'reset' && (
+              <div className="mb-6 space-y-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void handleSocialAuth('Google')}
+                    className="h-[48px] px-4 bg-white border-[1.5px] border-[#141414] text-[#141414] text-[13.5px] font-semibold inline-flex items-center justify-center gap-2.5 hover:bg-[#FAF8F5] active:scale-[0.99] disabled:opacity-55 transition-all cursor-pointer whitespace-nowrap"
+                  >
+                    {oauthProviderLoading === 'Google' ? (
+                      <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                    ) : (
+                      <GoogleBrandLogo />
+                    )}
+                    <span>Continue with Google</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void handleSocialAuth('Microsoft')}
+                    className="h-[48px] px-4 bg-white border-[1.5px] border-[#141414] text-[#141414] text-[13.5px] font-semibold inline-flex items-center justify-center gap-2.5 hover:bg-[#FAF8F5] active:scale-[0.99] disabled:opacity-55 transition-all cursor-pointer whitespace-nowrap"
+                  >
+                    {oauthProviderLoading === 'Microsoft' ? (
+                      <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                    ) : (
+                      <MicrosoftBrandLogo />
+                    )}
+                    <span>Continue with Microsoft</span>
+                  </button>
+                </div>
+
+                <div className="relative flex items-center py-1.5">
+                  <div className="flex-1 h-[1px] bg-[#B9B2AA]/70" />
+                  <span className="px-3 text-[11px] font-semibold uppercase tracking-[0.12em] text-[#5E5953]">
+                    or with email
+                  </span>
+                  <div className="flex-1 h-[1px] bg-[#B9B2AA]/70" />
+                </div>
+              </div>
+            )}
+
             {step === 'credentials' ? (
-              <form onSubmit={handleRequestOtp} noValidate className="space-y-4">
+              <form
+                onSubmit={handleCredentialsSubmit}
+                noValidate
+                className="space-y-4"
+              >
                 <AnimatePresence initial={false}>
                   {mode === 'signup' && (
                     <motion.div
@@ -596,7 +846,7 @@ export function LoginPage({ onSignIn, onNavigate, authNotice }: LoginPageProps) 
 
                 <motion.button
                   type="submit"
-                  disabled={submitting}
+                  disabled={busy}
                   whileHover="hover"
                   whileTap={{ scale: 0.98 }}
                   transition={{ type: 'spring', stiffness: 420, damping: 28 }}
@@ -605,13 +855,17 @@ export function LoginPage({ onSignIn, onNavigate, authNotice }: LoginPageProps) 
                   {submitting ? (
                     <>
                       <Loader2 className="w-4 h-4 animate-spin" />
-                      <span>Sending 6-Digit Code...</span>
+                      <span>
+                        {mode === 'login'
+                          ? 'Signing In...'
+                          : 'Sending 6-Digit Code...'}
+                      </span>
                     </>
                   ) : (
                     <>
                       <span>
                         {mode === 'login'
-                          ? 'Continue with 6-Digit Code'
+                          ? 'Sign In'
                           : mode === 'reset'
                           ? 'Send Reset Code'
                           : 'Create Account & Verify'}
@@ -633,7 +887,7 @@ export function LoginPage({ onSignIn, onNavigate, authNotice }: LoginPageProps) 
                 )}
               </form>
             ) : (
-              /* 6-Digit OTP Verification Form */
+              /* 6-Digit OTP Verification Form (Signup & Password Reset) */
               <form onSubmit={handleOtpFormSubmit} noValidate className="space-y-5">
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between gap-2">
@@ -717,9 +971,7 @@ export function LoginPage({ onSignIn, onNavigate, authNotice }: LoginPageProps) 
                       <span>
                         {mode === 'reset'
                           ? 'Verify & Update Password'
-                          : mode === 'signup'
-                          ? 'Verify & Finish Sign Up'
-                          : 'Verify & Sign In'}
+                          : 'Verify & Finish Sign Up'}
                       </span>
                       <ArrowUpRight className="w-4 h-4" strokeWidth={2.2} />
                     </>

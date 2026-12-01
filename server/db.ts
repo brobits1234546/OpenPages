@@ -124,6 +124,17 @@ export async function ensureDatabaseSchema(): Promise<void> {
           message TEXT NOT NULL,
           created_at INTEGER NOT NULL
         )`,
+        `CREATE TABLE IF NOT EXISTS user_sessions (
+          id TEXT PRIMARY KEY,
+          user_id TEXT NOT NULL,
+          provider TEXT NOT NULL DEFAULT 'Email',
+          workos_session_id TEXT,
+          expires_at INTEGER NOT NULL,
+          revoked_at INTEGER,
+          created_at INTEGER NOT NULL
+        )`,
+        `CREATE INDEX IF NOT EXISTS idx_user_sessions_user
+          ON user_sessions (user_id, revoked_at)`,
       ],
       'write'
     );
@@ -363,6 +374,157 @@ export async function updateUserLastLogin(
   await db.execute({
     sql: `UPDATE users SET last_login_at = ?, email_verified = 1 WHERE id = ?`,
     args: [now, userId],
+  });
+}
+
+export async function upsertOAuthUser(input: {
+  id: string;
+  email: string;
+  name: string;
+  provider: 'Google' | 'Microsoft';
+  now: number;
+}): Promise<DbUserRow> {
+  await ensureDatabaseSchema();
+  const db = getDbClient();
+  const normalizedEmail = input.email.trim().toLowerCase();
+  const cleanName = input.name.trim() || normalizedEmail.split('@')[0] || 'Reader';
+  const existing = await findUserByEmail(normalizedEmail);
+
+  if (existing) {
+    const nextName = existing.name?.trim() ? existing.name : cleanName;
+    await db.execute({
+      sql: `UPDATE users SET name = ?, provider = ?, email_verified = 1, last_login_at = ? WHERE id = ?`,
+      args: [nextName, input.provider, input.now, existing.id],
+    });
+    return {
+      ...existing,
+      name: nextName,
+      provider: input.provider,
+      email_verified: 1,
+      last_login_at: input.now,
+    };
+  }
+
+  const oauthPasswordSentinel = 'oauth-managed';
+  await db.execute({
+    sql: `INSERT INTO users (id, email, name, password_hash, provider, email_verified, created_at, last_login_at)
+          VALUES (?, ?, ?, ?, ?, 1, ?, ?)`,
+    args: [
+      input.id,
+      normalizedEmail,
+      cleanName,
+      oauthPasswordSentinel,
+      input.provider,
+      input.now,
+      input.now,
+    ],
+  });
+
+  await db.execute({
+    sql: `INSERT OR IGNORE INTO user_preferences (user_id, dash_theme, reader_font, font_scale, audio_speed, daily_page_goal, updated_at)
+          VALUES (?, 'light', 'literata', 'Editorial', '1.0x', 25, ?)`,
+    args: [input.id, input.now],
+  });
+
+  return {
+    id: input.id,
+    email: normalizedEmail,
+    name: cleanName,
+    password_hash: oauthPasswordSentinel,
+    provider: input.provider,
+    email_verified: 1,
+    created_at: input.now,
+    last_login_at: input.now,
+  };
+}
+
+export async function createUserSession(session: {
+  id: string;
+  userId: string;
+  provider: 'Email' | 'Google' | 'Microsoft';
+  workosSessionId?: string | null;
+  expiresAt: number;
+  createdAt: number;
+}): Promise<void> {
+  await ensureDatabaseSchema();
+  const db = getDbClient();
+  await db.execute({
+    sql: `INSERT INTO user_sessions (id, user_id, provider, workos_session_id, expires_at, revoked_at, created_at)
+          VALUES (?, ?, ?, ?, ?, NULL, ?)`,
+    args: [
+      session.id,
+      session.userId,
+      session.provider,
+      session.workosSessionId ?? null,
+      session.expiresAt,
+      session.createdAt,
+    ],
+  });
+}
+
+export async function findActiveSession(sessionId: string): Promise<{
+  id: string;
+  userId: string;
+  provider: string;
+  workosSessionId: string | null;
+  expiresAt: number;
+} | null> {
+  await ensureDatabaseSchema();
+  const db = getDbClient();
+  const res = await db.execute({
+    sql: `SELECT id, user_id, provider, workos_session_id, expires_at, revoked_at
+          FROM user_sessions WHERE id = ? LIMIT 1`,
+    args: [sessionId],
+  });
+  const row = res.rows[0];
+  if (!row) return null;
+  if (row.revoked_at !== null && row.revoked_at !== undefined) return null;
+  const expiresAt = Number(row.expires_at);
+  if (!Number.isFinite(expiresAt) || expiresAt <= Date.now()) return null;
+
+  return {
+    id: String(row.id),
+    userId: String(row.user_id),
+    provider: String(row.provider),
+    workosSessionId:
+      row.workos_session_id !== null && row.workos_session_id !== undefined
+        ? String(row.workos_session_id)
+        : null,
+    expiresAt,
+  };
+}
+
+export async function revokeUserSession(sessionId: string): Promise<{
+  workosSessionId: string | null;
+} | null> {
+  await ensureDatabaseSchema();
+  const db = getDbClient();
+  const existing = await db.execute({
+    sql: `SELECT workos_session_id FROM user_sessions WHERE id = ? LIMIT 1`,
+    args: [sessionId],
+  });
+  const row = existing.rows[0];
+  if (!row) return null;
+
+  await db.execute({
+    sql: `UPDATE user_sessions SET revoked_at = COALESCE(revoked_at, ?) WHERE id = ?`,
+    args: [Date.now(), sessionId],
+  });
+
+  return {
+    workosSessionId:
+      row.workos_session_id !== null && row.workos_session_id !== undefined
+        ? String(row.workos_session_id)
+        : null,
+  };
+}
+
+export async function revokeAllUserSessions(userId: string): Promise<void> {
+  await ensureDatabaseSchema();
+  const db = getDbClient();
+  await db.execute({
+    sql: `UPDATE user_sessions SET revoked_at = COALESCE(revoked_at, ?) WHERE user_id = ?`,
+    args: [Date.now(), userId],
   });
 }
 
