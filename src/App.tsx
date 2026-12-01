@@ -323,7 +323,7 @@ export default function App() {
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="relative min-h-screen bg-[#DFD9D3] text-[#141414] overflow-x-clip flex flex-col">
+      <div className="relative min-h-dvh bg-[#DFD9D3] text-[#141414] overflow-x-clip flex flex-col">
         {/* Subtle Editorial Matte Paper Grain Atmosphere (Desktop only for 60fps mobile scroll) */}
         <div
           aria-hidden="true"

@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
 import { AnimatePresence, motion, type PanInfo } from 'motion/react';
 import {
   Activity,
@@ -519,6 +518,7 @@ export function DashboardPage({
   const [discoverHasMore, setDiscoverHasMore] = useState(true);
   const [discoverLoading, setDiscoverLoading] = useState(false);
   const discoverInputRef = useRef<HTMLInputElement | null>(null);
+  const mobileScrollRef = useRef<HTMLDivElement | null>(null);
 
   // All Books Section state (A-Z mode)
   const [allBooksLetter, setAllBooksLetter] = useState<string>('All');
@@ -968,9 +968,14 @@ export function DashboardPage({
     [savedIds, bookMap]
   );
 
+  useEffect(() => {
+    mobileScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+  }, [activeSection, selectedBookId]);
+
   const selectSection = (section: SidebarSection) => {
     onCloseBook();
     setActiveSection(section);
+    mobileScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
     window.scrollTo({ top: 0, behavior: 'smooth' });
     if (section === 'discover') {
       window.setTimeout(() => discoverInputRef.current?.focus(), 80);
@@ -1263,11 +1268,11 @@ export function DashboardPage({
     <div
       className={`${
         dashTheme === 'dark' ? 'dark' : ''
-      } min-h-screen transition-colors duration-200`}
+      } min-h-dvh transition-colors duration-200`}
     >
-      <div className="min-h-screen bg-[#DFD9D3] dark:bg-[#0D0E11] text-[#141414] dark:text-[#F3F4F6] transition-colors duration-200">
+      <div className="fixed inset-0 z-20 flex flex-col overflow-hidden bg-[#DFD9D3] dark:bg-[#0D0E11] text-[#141414] dark:text-[#F3F4F6] transition-colors duration-200 lg:static lg:inset-auto lg:z-auto lg:block lg:min-h-screen lg:overflow-visible">
         {/* Clean Minimalist Navbar (No Search Bar in Navbar) */}
-        <header className="sticky top-0 z-30 bg-[#DFD9D3]/98 lg:bg-[#DFD9D3]/92 dark:bg-[#0D0E11]/98 lg:dark:bg-[#0D0E11]/92 lg:backdrop-blur-md border-b border-[#141414]/10 dark:border-white/8 pt-[env(safe-area-inset-top)]">
+        <header className="shrink-0 z-30 bg-[#DFD9D3]/98 lg:sticky lg:top-0 lg:bg-[#DFD9D3]/92 dark:bg-[#0D0E11]/98 lg:dark:bg-[#0D0E11]/92 lg:backdrop-blur-md border-b border-[#141414]/10 dark:border-white/8 pt-[env(safe-area-inset-top)]">
           <div className="w-full px-4 sm:px-7 lg:px-10 h-[56px] lg:h-[62px] flex items-center justify-between gap-4">
             <div className="flex items-center gap-3 shrink-0">
               <button
@@ -1536,13 +1541,8 @@ export function DashboardPage({
 
         {/* Workspace Shell */}
         <div
-          className={`w-full px-4 sm:px-7 lg:px-10 pt-3 lg:pt-5 lg:pb-12 ${
-            audioPlayer.isLoading ||
-            audioPlayer.queue.length > 0 ||
-            audioPlayer.errorMessage
-              ? 'pb-36'
-              : 'pb-24'
-          }`}
+          ref={mobileScrollRef}
+          className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-y-contain lg:overflow-visible w-full px-4 sm:px-7 lg:px-10 pt-3 lg:pt-5 pb-6 lg:pb-12"
         >
           <div className="flex flex-col lg:flex-row gap-8 xl:gap-11 items-start">
             {/* RECONSTRUCTED 8-ITEM DESKTOP SIDEBAR + AUDIO PLAYER & QUEUE */}
@@ -2929,72 +2929,66 @@ export function DashboardPage({
           </div>
         </div>
 
-        {/* Mobile Bottom Navigation Bar + Audio Dock (Portaled directly to body so it stays locked to the viewport bottom) */}
-        {typeof document !== 'undefined' &&
-          createPortal(
-            <div className={`${dashTheme === 'dark' ? 'dark' : ''} lg:hidden`}>
-              <div className="fixed bottom-0 left-0 right-0 z-50 flex flex-col">
-                <SidebarAudioPlayer
-                  player={audioPlayer}
-                  variant="mobile"
-                  onOpenBook={onSelectBook}
-                />
+        {/* Mobile Bottom Navigation Bar + Audio Dock (Pinned inside fixed mobile viewport shell) */}
+        <div className="shrink-0 lg:hidden w-full z-20 flex flex-col">
+          <SidebarAudioPlayer
+            player={audioPlayer}
+            variant="mobile"
+            onOpenBook={onSelectBook}
+          />
 
-                <nav
-                  aria-label="Mobile Navigation"
-                  className="w-full touch-manipulation overscroll-none select-none border-t border-[#141414]/15 dark:border-white/10 bg-[#DFD9D3]/98 dark:bg-[#0D0E11]/98 backdrop-blur-md shadow-[0_-4px_18px_-6px_rgba(0,0,0,0.16)] pb-[env(safe-area-inset-bottom)]"
-                >
-                  <div className="grid grid-cols-9 w-full h-[58px]">
-                    {SIDEBAR_ITEMS.map((item) => {
-                      const Icon = item.icon;
-                      const active = activeSection === item.id;
-                      const badgeCount =
-                        item.id === 'my-library'
-                          ? savedIds.length
-                          : item.id === 'history'
-                          ? readingHistoryItems.length
-                          : 0;
-                      return (
-                        <button
-                          key={`mob-tab-${item.id}`}
-                          type="button"
-                          onClick={() => selectSection(item.id)}
-                          aria-current={active ? 'page' : undefined}
-                          className={`relative min-w-0 px-0 flex flex-col items-center justify-center gap-1 text-[8.5px] min-[380px]:text-[9.5px] sm:text-[10.5px] leading-none font-semibold tracking-[-0.025em] transition-colors cursor-pointer ${
-                            active
-                              ? 'text-[#141414] dark:text-[#F9FAFB]'
-                              : 'text-[#615C56] dark:text-[#9CA3AF]'
-                          }`}
-                        >
-                          {active && (
-                            <span
-                              aria-hidden="true"
-                              className="absolute top-0 left-1 right-1 h-[2px] bg-[#141414] dark:bg-[#00A9B5]"
-                            />
-                          )}
-                          <div className="relative">
-                            <Icon
-                              className="w-[17px] h-[17px] sm:w-[18px] sm:h-[18px]"
-                              strokeWidth={active ? 2.25 : 1.8}
-                            />
-                            {badgeCount > 0 && (
-                              <span className="absolute -top-1.5 -right-2 min-w-[14px] h-[14px] px-0.5 rounded-full bg-[#141414] dark:bg-[#00A9B5] text-[#F7E300] dark:text-white text-[8.5px] font-extrabold leading-none flex items-center justify-center tabular-nums">
-                                {badgeCount > 99 ? '99+' : badgeCount}
-                              </span>
-                            )}
-                          </div>
-                          <span className="truncate max-w-full px-[1px]">
-                            {item.shortLabel}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </nav>
-              </div>
-            </div>,
-            document.body
-          )}
+          <nav
+            aria-label="Mobile Navigation"
+            className="w-full touch-manipulation overscroll-none select-none border-t border-[#141414]/15 dark:border-white/10 bg-[#DFD9D3]/98 dark:bg-[#0D0E11]/98 backdrop-blur-md shadow-[0_-4px_18px_-6px_rgba(0,0,0,0.16)] pb-[env(safe-area-inset-bottom)]"
+          >
+            <div className="grid grid-cols-9 w-full h-[58px]">
+              {SIDEBAR_ITEMS.map((item) => {
+                const Icon = item.icon;
+                const active = activeSection === item.id;
+                const badgeCount =
+                  item.id === 'my-library'
+                    ? savedIds.length
+                    : item.id === 'history'
+                    ? readingHistoryItems.length
+                    : 0;
+                return (
+                  <button
+                    key={`mob-tab-${item.id}`}
+                    type="button"
+                    onClick={() => selectSection(item.id)}
+                    aria-current={active ? 'page' : undefined}
+                    className={`relative min-w-0 px-0 flex flex-col items-center justify-center gap-1 text-[8.5px] min-[380px]:text-[9.5px] sm:text-[10.5px] leading-none font-semibold tracking-[-0.025em] transition-colors cursor-pointer ${
+                      active
+                        ? 'text-[#141414] dark:text-[#F9FAFB]'
+                        : 'text-[#615C56] dark:text-[#9CA3AF]'
+                    }`}
+                  >
+                    {active && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute top-0 left-1 right-1 h-[2px] bg-[#141414] dark:bg-[#00A9B5]"
+                      />
+                    )}
+                    <div className="relative">
+                      <Icon
+                        className="w-[17px] h-[17px] sm:w-[18px] sm:h-[18px]"
+                        strokeWidth={active ? 2.25 : 1.8}
+                      />
+                      {badgeCount > 0 && (
+                        <span className="absolute -top-1.5 -right-2 min-w-[14px] h-[14px] px-0.5 rounded-full bg-[#141414] dark:bg-[#00A9B5] text-[#F7E300] dark:text-white text-[8.5px] font-extrabold leading-none flex items-center justify-center tabular-nums">
+                          {badgeCount > 99 ? '99+' : badgeCount}
+                        </span>
+                      )}
+                    </div>
+                    <span className="truncate max-w-full px-[1px]">
+                      {item.shortLabel}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </nav>
+        </div>
       </div>
     </div>
   );
