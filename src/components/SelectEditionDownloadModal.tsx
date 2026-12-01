@@ -144,19 +144,23 @@ export function SelectEditionDownloadModal({
   const anyActiveJob = selectedJob ?? activeJobs[0] ?? null;
   const isDownloadingSelected = selectedJob?.status === 'downloading';
 
-  const handleStartDownload = async () => {
+  const handleStartDownload = () => {
     if (!selectedEdition) return;
     setDiscoveryError(null);
     setCompletedRecord(null);
     hadActiveJobRef.current = true;
 
-    try {
-      const saved = await downloadBookEditionAsEpub(details, selectedEdition);
-      setCompletedRecord(saved);
-      onDownloadComplete?.(saved);
-    } catch {
-      // Errors and cancellations are surfaced via activeJobs subscription state
-    }
+    void downloadBookEditionAsEpub(details, selectedEdition)
+      .then((saved) => {
+        setCompletedRecord(saved);
+        onDownloadComplete?.(saved);
+      })
+      .catch(() => {
+        // Errors and cancellations are surfaced via activeJobs subscription state
+      });
+
+    onClose();
+    onOpenDownloads?.();
   };
 
   const getStageLabel = (job: ActiveDownloadItem) => {
@@ -566,11 +570,11 @@ export function SelectEditionDownloadModal({
                 <button
                   type="button"
                   disabled={loadingEditions || !selectedEdition || isDownloadingSelected}
-                  onClick={() => void handleStartDownload()}
+                  onClick={handleStartDownload}
                   className="h-10 px-5 rounded-xl bg-[#141414] dark:bg-[#F3F4F6] text-[#F5F2EE] dark:text-[#111318] hover:bg-[#00A9B5] dark:hover:bg-[#00A9B5] dark:hover:text-white disabled:opacity-45 text-[13px] font-semibold inline-flex items-center gap-2 cursor-pointer transition-colors whitespace-nowrap"
                 >
                   <Download className="w-4 h-4" />
-                  <span>{completedRecord ? 'Download Again' : 'Download EPUB'}</span>
+                  <span>{completedRecord ? 'Download Again' : 'Download Book'}</span>
                 </button>
               )}
             </div>
