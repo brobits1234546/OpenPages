@@ -422,7 +422,101 @@ export function ProfileView({
         </dl>
       </header>
 
-      {/* Section 1: Reading History Record */}
+      {/* Section 1: Top 3 Favorite Books */}
+      <section className="space-y-5">
+        <div className="flex items-baseline justify-between gap-4">
+          <h2 className="font-display text-[22px] font-bold tracking-[-0.025em] text-[#141414] dark:text-[#F5F3EE]">
+            Favorite Books
+          </h2>
+          <span className="text-[12.5px] text-[#756F67] dark:text-[#969086] tabular-nums">
+            {profile.favoriteBooks.length > 0
+              ? `Top ${Math.min(3, profile.favoriteBooks.length)}${
+                  profile.stats.favoriteBooksCount > 3
+                    ? ` of ${profile.stats.favoriteBooksCount} saved`
+                    : ''
+                }`
+              : 'Top 3'}
+          </span>
+        </div>
+
+        {profile.favoriteBooks.length === 0 ? (
+          <div className="py-10 border-y border-[#141414]/10 dark:border-white/8 flex items-center gap-3 text-[13.5px] text-[#756F67] dark:text-[#969086]">
+            <Bookmark className="w-4 h-4 shrink-0" />
+            <span>
+              {isOwnProfile
+                ? 'Bookmark books across OpenPages to feature your Top 3 favorites here.'
+                : 'No favorite books saved yet.'}
+            </span>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            {profile.favoriteBooks.slice(0, 3).map((fav, idx) => {
+              const rankNum = idx + 1;
+              const rankAccent =
+                rankNum === 1
+                  ? 'text-[#A66F17] dark:text-[#E7C67A]'
+                  : rankNum === 2
+                  ? 'text-[#5A6470] dark:text-[#C5CDD6]'
+                  : 'text-[#965326] dark:text-[#DF9A68]';
+
+              return (
+                <button
+                  key={fav.id}
+                  type="button"
+                  onClick={() => onSelectBook(favoriteToCatalogBook(fav))}
+                  className="group rounded-xl border border-[#E2DDD6] dark:border-[#26231F] bg-white/80 dark:bg-[#161513] hover:border-[#141414]/45 dark:hover:border-white/25 p-4 text-left flex items-start gap-4 transition-colors cursor-pointer"
+                >
+                  <div className="w-[74px] sm:w-[82px] aspect-[2/3] rounded-[5px] overflow-hidden shrink-0 shadow-[0_12px_20px_-10px_rgba(0,0,0,0.48)] ring-1 ring-black/10 dark:ring-white/10 bg-[#EAE5DD] dark:bg-[#22201D] transition-transform duration-200 ease-out group-hover:-translate-y-0.5">
+                    {fav.coverUrl ? (
+                      <img
+                        src={fav.coverUrl}
+                        alt={fav.title}
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <BookCoverArt
+                        id={fav.id}
+                        title={fav.title}
+                        author={fav.author}
+                        accentHex={fav.accentHex}
+                      />
+                    )}
+                  </div>
+
+                  <div className="min-w-0 flex-1 flex flex-col justify-between self-stretch py-0.5">
+                    <div>
+                      <span
+                        className={`font-mono text-[12px] font-black tabular-nums ${rankAccent}`}
+                      >
+                        #{String(rankNum).padStart(2, '0')}
+                      </span>
+                      <p className="mt-1 font-display text-[15px] font-bold text-[#141414] dark:text-[#F5F3EE] line-clamp-2 leading-snug group-hover:underline underline-offset-2">
+                        {fav.title}
+                      </p>
+                      <p className="mt-1 text-[12.5px] text-[#6E6860] dark:text-[#9A948A] truncate">
+                        {fav.author}
+                      </p>
+                    </div>
+
+                    <div className="mt-3 flex items-center gap-1.5 text-[11.5px] text-[#847E75] tabular-nums">
+                      <span>{normalizeBookCategory(fav.category)}</span>
+                      {fav.year ? (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span>{fav.year}</span>
+                        </>
+                      ) : null}
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      {/* Section 2: Reading History Record */}
       <section className="space-y-4">
         <div className="flex items-baseline justify-between gap-4">
           <h2 className="font-display text-[22px] font-bold tracking-[-0.025em] text-[#141414] dark:text-[#F5F3EE]">
@@ -518,64 +612,6 @@ export function ProfileView({
                 </button>
               );
             })}
-          </div>
-        )}
-      </section>
-
-      {/* Section 2: Favorite Books Shelf */}
-      <section className="space-y-5">
-        <div className="flex items-baseline justify-between gap-4">
-          <h2 className="font-display text-[22px] font-bold tracking-[-0.025em] text-[#141414] dark:text-[#F5F3EE]">
-            Favorite Books
-          </h2>
-          <span className="text-[12.5px] text-[#756F67] dark:text-[#969086] tabular-nums">
-            {profile.stats.favoriteBooksCount} saved
-          </span>
-        </div>
-
-        {profile.favoriteBooks.length === 0 ? (
-          <div className="py-10 border-y border-[#141414]/10 dark:border-white/8 flex items-center gap-3 text-[13.5px] text-[#756F67] dark:text-[#969086]">
-            <Bookmark className="w-4 h-4 shrink-0" />
-            <span>
-              {isOwnProfile
-                ? 'Bookmark books across OpenPages to curate your favorite shelf.'
-                : 'No favorite books saved yet.'}
-            </span>
-          </div>
-        ) : (
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-x-5 gap-y-7">
-            {profile.favoriteBooks.slice(0, 12).map((fav) => (
-              <button
-                key={fav.id}
-                type="button"
-                onClick={() => onSelectBook(favoriteToCatalogBook(fav))}
-                className="group text-left flex flex-col cursor-pointer"
-              >
-                <div className="w-full aspect-[2/3] rounded-[5px] overflow-hidden shadow-[0_14px_24px_-14px_rgba(0,0,0,0.5)] ring-1 ring-black/10 dark:ring-white/10 bg-[#EAE5DD] dark:bg-[#22201D] transition-transform duration-200 ease-out group-hover:-translate-y-1">
-                  {fav.coverUrl ? (
-                    <img
-                      src={fav.coverUrl}
-                      alt={fav.title}
-                      referrerPolicy="no-referrer"
-                      className="w-full h-full object-cover"
-                    />
-                  ) : (
-                    <BookCoverArt
-                      id={fav.id}
-                      title={fav.title}
-                      author={fav.author}
-                      accentHex={fav.accentHex}
-                    />
-                  )}
-                </div>
-                <p className="mt-2.5 font-display text-[13.5px] font-bold text-[#141414] dark:text-[#F5F3EE] line-clamp-1 group-hover:underline underline-offset-2">
-                  {fav.title}
-                </p>
-                <p className="text-[12px] text-[#756F67] dark:text-[#969086] line-clamp-1 mt-0.5">
-                  {fav.author}
-                </p>
-              </button>
-            ))}
           </div>
         )}
       </section>

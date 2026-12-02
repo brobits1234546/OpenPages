@@ -1,6 +1,4 @@
 import { useEffect, useMemo, useState } from 'react';
-import { createPortal } from 'react-dom';
-import { AnimatePresence, motion } from 'motion/react';
 import {
   ArrowUpRight,
   Heart,
@@ -16,6 +14,7 @@ import {
   toggleReaderLike,
   type GlobalReaderRow,
 } from '../services/userApi';
+import { ServerRankingDrawer } from './ServerRankingDrawer';
 
 interface GlobalViewProps {
   currentUserId?: string;
@@ -30,11 +29,6 @@ function getInitials(name: string): string {
   if (parts.length === 0) return 'OP';
   if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
   return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
-}
-
-function detectDarkMode(): boolean {
-  if (typeof document === 'undefined') return false;
-  return Boolean(document.querySelector('.dark'));
 }
 
 function ReaderAvatar({
@@ -94,7 +88,6 @@ export function GlobalView({
 
   // Server Ranking Side Modal state
   const [rankingOpen, setRankingOpen] = useState(false);
-  const [rankingFilter, setRankingFilter] = useState('');
 
   // Pending like toggles by userId
   const [pendingLikes, setPendingLikes] = useState<Record<string, boolean>>({});
@@ -160,16 +153,6 @@ export function GlobalView({
     };
   }, [query]);
 
-  // Close Server Ranking drawer on Escape
-  useEffect(() => {
-    if (!rankingOpen) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setRankingOpen(false);
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [rankingOpen]);
-
   const applyLikePatch = (
     rows: GlobalReaderRow[],
     userId: string,
@@ -228,19 +211,6 @@ export function GlobalView({
     }
     return list;
   }, [query, searchResults, leaderboard, directorySort]);
-
-  const filteredLeaderboard = useMemo(() => {
-    const q = rankingFilter.trim().toLowerCase().replace(/^@+/, '');
-    if (!q) return leaderboard;
-    return leaderboard.filter(
-      (r) =>
-        r.name.toLowerCase().includes(q) ||
-        r.username.toLowerCase().includes(q)
-    );
-  }, [leaderboard, rankingFilter]);
-
-  const topThree = leaderboard.slice(0, 3);
-  const isDark = detectDarkMode();
 
   return (
     <div className="max-w-[1120px] space-y-8 pb-12">
@@ -518,276 +488,21 @@ export function GlobalView({
         </div>
       )}
 
-      {/* Server Ranking Side Modal Drawer (Top 100 Table) */}
-      {typeof document !== 'undefined' &&
-        createPortal(
-          <div className={isDark ? 'dark' : ''}>
-            <AnimatePresence>
-              {rankingOpen && (
-                <div className="fixed inset-0 z-[110] flex justify-end">
-                  {/* Backdrop */}
-                  <motion.div
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    exit={{ opacity: 0 }}
-                    transition={{ duration: 0.18 }}
-                    onClick={() => setRankingOpen(false)}
-                    className="fixed inset-0 bg-black/55 backdrop-blur-[2px]"
-                  />
-
-                  {/* Slide-over Side Modal Panel */}
-                  <motion.aside
-                    role="dialog"
-                    aria-modal="true"
-                    aria-label="Server Ranking Top 100"
-                    initial={{ x: '100%' }}
-                    animate={{ x: 0 }}
-                    exit={{ x: '100%' }}
-                    transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
-                    className="relative z-10 w-full max-w-[560px] h-full bg-[#F9F7F4] dark:bg-[#121110] text-[#141414] dark:text-[#F5F3EE] border-l border-[#D8D3CA] dark:border-[#2A2622] shadow-2xl flex flex-col"
-                  >
-                    {/* Drawer Header */}
-                    <div className="px-5 sm:px-6 py-5 border-b border-[#E5E0D8] dark:border-[#24211E] flex items-start justify-between gap-4 shrink-0">
-                      <div>
-                        <p className="text-[11px] font-semibold uppercase tracking-[0.13em] text-[#7D776F] dark:text-[#969086]">
-                          Top 100 Leaderboard
-                        </p>
-                        <h2 className="font-display text-[24px] font-black tracking-[-0.03em] text-[#141414] dark:text-[#F5F3EE] leading-tight mt-0.5">
-                          Server Ranking
-                        </h2>
-                        <p className="text-[12.5px] text-[#6E6860] dark:text-[#9A948A] mt-0.5">
-                          Ranked by total books finished across OpenPages
-                        </p>
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={() => setRankingOpen(false)}
-                        aria-label="Close Server Ranking"
-                        className="w-9 h-9 rounded-lg border border-[#DCD6CC] dark:border-[#2E2A25] flex items-center justify-center text-[#5E5952] dark:text-[#A49E94] hover:text-[#141414] dark:hover:text-[#F5F3EE] hover:border-[#141414] dark:hover:border-[#F5F3EE] transition-colors cursor-pointer shrink-0"
-                      >
-                        <X className="w-4 h-4" />
-                      </button>
-                    </div>
-
-                    {/* Top 3 Spotlight Strip */}
-                    {topThree.length > 0 && !rankingFilter.trim() && (
-                      <div className="px-5 sm:px-6 py-4 border-b border-[#E5E0D8] dark:border-[#24211E] bg-[#F2EFE9]/70 dark:bg-[#181614] shrink-0">
-                        <div className="grid grid-cols-3 gap-2.5">
-                          {topThree.map((entry) => {
-                            const medalColor =
-                              entry.rank === 1
-                                ? 'text-[#B7791F] dark:text-[#E6C98F]'
-                                : entry.rank === 2
-                                ? 'text-[#5A626A] dark:text-[#C5CCD4]'
-                                : 'text-[#9C5727] dark:text-[#E09B6B]';
-                            return (
-                              <button
-                                key={`top3-${entry.userId}`}
-                                type="button"
-                                onClick={() => {
-                                  setRankingOpen(false);
-                                  onOpenReaderProfile(entry.username);
-                                }}
-                                className="rounded-lg border border-[#E2DDD6] dark:border-[#2A2622] bg-white dark:bg-[#141311] p-3 text-left hover:border-[#141414] dark:hover:border-[#F5F3EE] transition-colors cursor-pointer"
-                              >
-                                <div className="flex items-center justify-between gap-1.5">
-                                  <span
-                                    className={`font-mono text-[12px] font-black tabular-nums ${medalColor}`}
-                                  >
-                                    #{entry.rank}
-                                  </span>
-                                  <span className="font-mono text-[11px] font-bold text-[#141414] dark:text-[#F5F3EE] tabular-nums">
-                                    {entry.finishedBooks} bk
-                                  </span>
-                                </div>
-                                <div className="mt-2.5 flex items-center gap-2 min-w-0">
-                                  <ReaderAvatar
-                                    name={entry.name}
-                                    avatarUrl={entry.avatarUrl}
-                                    size="xs"
-                                  />
-                                  <div className="min-w-0">
-                                    <p className="text-[12.5px] font-bold text-[#141414] dark:text-[#F5F3EE] truncate">
-                                      {entry.name}
-                                    </p>
-                                    <p className="font-mono text-[10.5px] text-[#7D776F] dark:text-[#969086] truncate">
-                                      @{entry.username}
-                                    </p>
-                                  </div>
-                                </div>
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    )}
-
-                    {/* Quick Filter inside Drawer */}
-                    <div className="px-5 sm:px-6 py-3 border-b border-[#E5E0D8] dark:border-[#24211E] shrink-0">
-                      <div className="relative">
-                        <Search className="w-3.5 h-3.5 text-[#8A847C] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                        <input
-                          type="text"
-                          value={rankingFilter}
-                          onChange={(e) => setRankingFilter(e.target.value)}
-                          placeholder="Filter Top 100 by name or @username..."
-                          aria-label="Filter Top 100 ranking"
-                          className="w-full h-9 pl-8.5 pr-8 rounded-lg border border-[#DCD6CC] dark:border-[#2E2A25] bg-white dark:bg-[#171614] text-[13px] text-[#141414] dark:text-[#F5F3EE] placeholder:text-[#8E887E] focus:outline-none focus:border-[#141414] dark:focus:border-[#F5F3EE]"
-                        />
-                        {rankingFilter && (
-                          <button
-                            type="button"
-                            onClick={() => setRankingFilter('')}
-                            aria-label="Clear ranking filter"
-                            className="absolute right-2 top-1/2 -translate-y-1/2 text-[#8A847C] hover:text-[#141414] dark:hover:text-[#F5F3EE] cursor-pointer"
-                          >
-                            <X className="w-3.5 h-3.5" />
-                          </button>
-                        )}
-                      </div>
-                    </div>
-
-                    {/* Scrollable Top 100 Table */}
-                    <div className="flex-1 min-h-0 overflow-y-auto">
-                      {filteredLeaderboard.length === 0 ? (
-                        <div className="py-14 px-6 text-center text-[13px] text-[#756F67] dark:text-[#969086]">
-                          No ranked readers match your filter.
-                        </div>
-                      ) : (
-                        <table className="w-full text-left border-collapse">
-                          <thead className="sticky top-0 z-10 bg-[#F4F1EC] dark:bg-[#161513] border-b border-[#E5E0D8] dark:border-[#24211E]">
-                            <tr className="text-[11px] font-semibold uppercase tracking-[0.1em] text-[#7D776F] dark:text-[#969086]">
-                              <th className="py-2.5 pl-5 sm:pl-6 pr-2 w-14">Rank</th>
-                              <th className="py-2.5 px-2">Reader</th>
-                              <th className="py-2.5 px-2 text-right">Finished</th>
-                              <th className="py-2.5 pl-2 pr-5 sm:pr-6 text-right w-20">
-                                Likes
-                              </th>
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y divide-[#ECE7E0] dark:divide-[#211F1C]">
-                            {filteredLeaderboard.map((row) => {
-                              const isMe = Boolean(
-                                currentUserId && row.userId === currentUserId
-                              );
-                              const rankTone =
-                                row.rank === 1
-                                  ? 'text-[#B7791F] dark:text-[#E6C98F] font-black'
-                                  : row.rank === 2
-                                  ? 'text-[#5A626A] dark:text-[#C5CCD4] font-bold'
-                                  : row.rank === 3
-                                  ? 'text-[#9C5727] dark:text-[#E09B6B] font-bold'
-                                  : 'text-[#756F67] dark:text-[#8E887E] font-medium';
-
-                              return (
-                                <tr
-                                  key={`rank-${row.userId}`}
-                                  onClick={() => {
-                                    setRankingOpen(false);
-                                    onOpenReaderProfile(row.username);
-                                  }}
-                                  className={`group cursor-pointer transition-colors ${
-                                    isMe
-                                      ? 'bg-[#00A9B5]/[0.07] dark:bg-[#00A9B5]/[0.12] hover:bg-[#00A9B5]/[0.12]'
-                                      : 'hover:bg-[#EFECE7]/70 dark:hover:bg-[#1B1917]'
-                                  }`}
-                                >
-                                  <td
-                                    className={`py-3 pl-5 sm:pl-6 pr-2 font-mono text-[13px] tabular-nums ${rankTone}`}
-                                  >
-                                    #{row.rank}
-                                  </td>
-                                  <td className="py-3 px-2">
-                                    <div className="flex items-center gap-2.5 min-w-0">
-                                      <ReaderAvatar
-                                        name={row.name}
-                                        avatarUrl={row.avatarUrl}
-                                        size="xs"
-                                      />
-                                      <div className="min-w-0">
-                                        <p className="text-[13.5px] font-bold text-[#141414] dark:text-[#F5F3EE] truncate group-hover:underline underline-offset-2">
-                                          {row.name}
-                                          {isMe && (
-                                            <span className="ml-1.5 text-[11px] font-semibold text-[#008C96] dark:text-[#29C8D3]">
-                                              You
-                                            </span>
-                                          )}
-                                        </p>
-                                        <p className="font-mono text-[11.5px] text-[#7D776F] dark:text-[#969086] truncate">
-                                          @{row.username}
-                                        </p>
-                                      </div>
-                                    </div>
-                                  </td>
-                                  <td className="py-3 px-2 text-right font-display text-[15px] font-black text-[#141414] dark:text-[#F5F3EE] tabular-nums">
-                                    {row.finishedBooks}
-                                  </td>
-                                  <td className="py-3 pl-2 pr-5 sm:pr-6 text-right">
-                                    <span className="inline-flex items-center justify-end gap-1 text-[12px] font-semibold text-[#6E6860] dark:text-[#9A948A] tabular-nums">
-                                      <Heart
-                                        className={`w-3 h-3 ${
-                                          row.likedByMe
-                                            ? 'text-[#D93B48] fill-[#D93B48]'
-                                            : 'text-[#9A948A]'
-                                        }`}
-                                      />
-                                      {row.likesCount}
-                                    </span>
-                                  </td>
-                                </tr>
-                              );
-                            })}
-                          </tbody>
-                        </table>
-                      )}
-                    </div>
-
-                    {/* Sticky Footer with Current Reader Standing */}
-                    <div className="px-5 sm:px-6 py-3.5 border-t border-[#E5E0D8] dark:border-[#24211E] bg-[#F4F1EC] dark:bg-[#161513] flex items-center justify-between gap-3 shrink-0">
-                      {myIsPublic && myRank !== null ? (
-                        <div className="text-[12.5px] tabular-nums text-[#5E5952] dark:text-[#A49E94]">
-                          Your Standing:{' '}
-                          <strong className="font-mono text-[#141414] dark:text-[#F5F3EE]">
-                            #{myRank}
-                          </strong>{' '}
-                          · {myFinishedBooks}{' '}
-                          {myFinishedBooks === 1 ? 'book' : 'books'} finished
-                        </div>
-                      ) : !myIsPublic ? (
-                        <div className="flex items-center justify-between w-full gap-3">
-                          <span className="text-[12px] text-[#6E6860] dark:text-[#9A948A]">
-                            Profile is private
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setRankingOpen(false);
-                              onOpenPrivacySettings();
-                            }}
-                            className="text-[12px] font-semibold text-[#141414] dark:text-[#F5F3EE] underline underline-offset-4 cursor-pointer"
-                          >
-                            Join Ranking in Settings
-                          </button>
-                        </div>
-                      ) : (
-                        <span className="text-[12px] text-[#6E6860] dark:text-[#9A948A]">
-                          Finish books to climb the Top 100
-                        </span>
-                      )}
-                      {myIsPublic && myRank !== null && (
-                        <span className="text-[11.5px] text-[#8A847C]">
-                          Click any row to view profile
-                        </span>
-                      )}
-                    </div>
-                  </motion.aside>
-                </div>
-              )}
-            </AnimatePresence>
-          </div>,
-          document.body
-        )}
+      {/* Polished Server Ranking Side Modal Drawer */}
+      <ServerRankingDrawer
+        open={rankingOpen}
+        onClose={() => setRankingOpen(false)}
+        leaderboard={leaderboard}
+        loading={loadingBoard}
+        currentUserId={currentUserId}
+        myRank={myRank}
+        myFinishedBooks={myFinishedBooks}
+        myIsPublic={myIsPublic}
+        pendingLikes={pendingLikes}
+        onToggleLike={(reader) => void handleToggleLike(reader)}
+        onOpenReaderProfile={onOpenReaderProfile}
+        onOpenPrivacySettings={onOpenPrivacySettings}
+      />
     </div>
   );
 }
