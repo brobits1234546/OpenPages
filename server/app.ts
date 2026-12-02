@@ -46,6 +46,7 @@ import {
   revokeUserSession,
   saveSupportMessage,
   searchPublicReaders,
+  toggleReaderProfileLike,
   updateUserLastLogin,
   updateUserPassword,
   updateUserProfileRecord,
@@ -1645,7 +1646,7 @@ export function createApiApp(): express.Express {
   app.get('/api/global/readers', requireAuth, async (req: AuthenticatedRequest, res) => {
     try {
       const rawQuery = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 80) : '';
-      const readers = await searchPublicReaders(rawQuery, 30);
+      const readers = await searchPublicReaders(rawQuery, 30, req.authUser!.sub);
       res.json({ readers });
     } catch (err) {
       console.error('[global/readers GET]', err);
@@ -1657,7 +1658,7 @@ export function createApiApp(): express.Express {
     try {
       const userId = req.authUser!.sub;
       const [leaderboard, myProfile] = await Promise.all([
-        getGlobalTopReaders(100),
+        getGlobalTopReaders(100, userId),
         ensureUserProfile({
           id: userId,
           name: req.authUser!.name,
@@ -1716,6 +1717,46 @@ export function createApiApp(): express.Express {
       res.status(500).json({ error: 'Could not load reader profile.' });
     }
   });
+
+  app.post(
+    '/api/global/readers/:username/like',
+    requireAuth,
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        const likerUserId = req.authUser!.sub;
+        const rawUsername = String(req.params.username || '').trim().slice(0, 80);
+        if (!rawUsername) {
+          res.status(400).json({ error: 'Username is required.' });
+          return;
+        }
+
+        let targetUserId = await findUserIdByUsername(rawUsername);
+        if (!targetUserId) {
+          const directUser = await findUserById(rawUsername);
+          targetUserId = directUser?.id ?? null;
+        }
+        if (!targetUserId) {
+          res.status(404).json({ error: 'Reader profile not found.' });
+          return;
+        }
+
+        const result = await toggleReaderProfileLike(targetUserId, likerUserId);
+        if (!result.ok) {
+          res.status(result.status).json({ error: result.error });
+          return;
+        }
+
+        res.json({
+          ok: true,
+          liked: result.liked,
+          likesCount: result.likesCount,
+        });
+      } catch (err) {
+        console.error('[global/readers/:username/like POST]', err);
+        res.status(500).json({ error: 'Could not update like right now.' });
+      }
+    }
+  );
 
   // Safe Archive.org EPUB streaming proxy with Range support (strictly scoped to archive.org)
   app.get('/api/archive-epub', async (req, res) => {

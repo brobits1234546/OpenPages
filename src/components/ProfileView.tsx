@@ -1,27 +1,19 @@
+import { useEffect, useState } from 'react';
 import {
   ArrowLeft,
-  Award,
-  BookCheck,
   BookOpen,
   Bookmark,
-  Calendar,
-  Check,
-  Crown,
-  Download,
-  FileText,
-  Flame,
-  Globe,
+  Heart,
   Lock,
   Settings,
-  Trophy,
 } from 'lucide-react';
 import { BookCoverArt } from './BookCoverArt';
 import type { BookCategory, CatalogBook } from '../data/books';
-import type {
-  ProfileAchievement,
-  ProfileFavoriteBook,
-  ProfileReadingRecord,
-  ReaderProfileView,
+import {
+  toggleReaderLike,
+  type ProfileFavoriteBook,
+  type ProfileReadingRecord,
+  type ReaderProfileView,
 } from '../services/userApi';
 
 interface ProfileViewProps {
@@ -32,6 +24,7 @@ interface ProfileViewProps {
   onBackToGlobal?: () => void;
   onOpenSettings?: () => void;
   onSelectBook: (book: CatalogBook) => void;
+  onLikeUpdated?: (liked: boolean, likesCount: number) => void;
   onRetry?: () => void;
 }
 
@@ -61,29 +54,6 @@ function formatShortDate(ts: number): string {
     });
   } catch {
     return '';
-  }
-}
-
-function getAchievementIcon(id: string) {
-  switch (id) {
-    case 'first-page':
-      return BookOpen;
-    case 'first-finish':
-      return BookCheck;
-    case 'five-finished':
-      return Trophy;
-    case 'twenty-finished':
-      return Crown;
-    case 'hundred-pages':
-      return FileText;
-    case 'thousand-pages':
-      return Flame;
-    case 'curator':
-      return Bookmark;
-    case 'offline-collector':
-      return Download;
-    default:
-      return Award;
   }
 }
 
@@ -145,29 +115,60 @@ export function ProfileView({
   onBackToGlobal,
   onOpenSettings,
   onSelectBook,
+  onLikeUpdated,
   onRetry,
 }: ProfileViewProps) {
+  const [liked, setLiked] = useState(Boolean(profile?.likedByMe));
+  const [likesCount, setLikesCount] = useState(profile?.stats.likesCount ?? 0);
+  const [likePending, setLikePending] = useState(false);
+
+  useEffect(() => {
+    setLiked(Boolean(profile?.likedByMe));
+    setLikesCount(profile?.stats.likesCount ?? 0);
+  }, [profile?.userId, profile?.likedByMe, profile?.stats.likesCount]);
+
+  const handleToggleLike = async () => {
+    if (!profile || isOwnProfile || likePending) return;
+    const prevLiked = liked;
+    const prevCount = likesCount;
+    const optimisticLiked = !prevLiked;
+    const optimisticCount = Math.max(0, prevCount + (optimisticLiked ? 1 : -1));
+
+    setLiked(optimisticLiked);
+    setLikesCount(optimisticCount);
+    setLikePending(true);
+    try {
+      const res = await toggleReaderLike(profile.username);
+      setLiked(res.liked);
+      setLikesCount(res.likesCount);
+      onLikeUpdated?.(res.liked, res.likesCount);
+    } catch {
+      setLiked(prevLiked);
+      setLikesCount(prevCount);
+    } finally {
+      setLikePending(false);
+    }
+  };
+
   if (isLoading) {
     return (
-      <div className="space-y-6 animate-pulse">
+      <div className="space-y-8 animate-pulse max-w-[1120px]">
         {!isOwnProfile && onBackToGlobal && (
-          <div className="h-8 w-36 rounded-md bg-[#E8E3DC] dark:bg-[#23201D]" />
+          <div className="h-5 w-32 rounded bg-[#E6E1D9] dark:bg-[#23201D]" />
         )}
-        <div className="rounded-xl border border-[#E2DDD6] dark:border-[#2A2622] bg-white dark:bg-[#161513] p-6 sm:p-8">
-          <div className="flex flex-col sm:flex-row gap-5 items-start sm:items-center">
-            <div className="w-20 h-20 rounded-full bg-[#ECE7E0] dark:bg-[#25221E]" />
-            <div className="space-y-2.5 flex-1">
-              <div className="h-7 w-48 rounded bg-[#ECE7E0] dark:bg-[#25221E]" />
-              <div className="h-4 w-32 rounded bg-[#ECE7E0] dark:bg-[#25221E]" />
-              <div className="h-4 w-72 max-w-full rounded bg-[#ECE7E0] dark:bg-[#25221E]" />
-            </div>
+        <div className="pb-8 border-b border-[#E2DDD6] dark:border-[#262320] flex flex-col sm:flex-row gap-6 items-start sm:items-center">
+          <div className="w-24 h-24 rounded-full bg-[#E6E1D9] dark:bg-[#23201D]" />
+          <div className="space-y-3 flex-1">
+            <div className="h-8 w-56 rounded bg-[#E6E1D9] dark:bg-[#23201D]" />
+            <div className="h-4 w-40 rounded bg-[#E6E1D9] dark:bg-[#23201D]" />
+            <div className="h-4 w-80 max-w-full rounded bg-[#E6E1D9] dark:bg-[#23201D]" />
           </div>
         </div>
-        <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
-          {Array.from({ length: 5 }).map((_, i) => (
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+          {Array.from({ length: 4 }).map((_, i) => (
             <div
               key={i}
-              className="h-24 rounded-xl border border-[#E2DDD6] dark:border-[#2A2622] bg-white dark:bg-[#161513]"
+              className="aspect-square rounded-xl bg-[#E6E1D9] dark:bg-[#23201D]"
             />
           ))}
         </div>
@@ -177,7 +178,7 @@ export function ProfileView({
 
   if (error || !profile) {
     return (
-      <div className="space-y-4">
+      <div className="space-y-5 max-w-[1120px]">
         {!isOwnProfile && onBackToGlobal && (
           <button
             type="button"
@@ -188,22 +189,22 @@ export function ProfileView({
             Back to Global
           </button>
         )}
-        <div className="rounded-xl border border-[#E2DDD6] dark:border-[#2A2622] bg-white dark:bg-[#161513] p-8 sm:p-10 text-center max-w-lg mx-auto">
-          <Lock className="w-8 h-8 text-[#8A847C] dark:text-[#8E887E] mx-auto mb-3" />
-          <h2 className="font-display text-[20px] font-bold text-[#141414] dark:text-[#F2EFE9]">
+        <div className="py-16 border-y border-[#E2DDD6] dark:border-[#262320] text-center max-w-lg mx-auto">
+          <Lock className="w-7 h-7 text-[#8A847C] mx-auto mb-3" />
+          <h2 className="font-display text-[22px] font-bold text-[#141414] dark:text-[#F2EFE9]">
             {error?.toLowerCase().includes('private')
               ? 'This Profile Is Private'
-              : 'Unable to Load Profile'}
+              : 'Profile Unavailable'}
           </h2>
-          <p className="mt-1.5 text-[13.5px] text-[#66605A] dark:text-[#9E978D]">
+          <p className="mt-2 text-[14px] text-[#66605A] dark:text-[#9E978D]">
             {error || 'This reader profile could not be found.'}
           </p>
-          <div className="mt-5 flex items-center justify-center gap-3">
+          <div className="mt-6 flex items-center justify-center gap-3">
             {onBackToGlobal && !isOwnProfile && (
               <button
                 type="button"
                 onClick={onBackToGlobal}
-                className="h-9 px-4 rounded-lg bg-[#141414] dark:bg-[#F2EFE9] text-white dark:text-[#141414] text-[13px] font-semibold cursor-pointer hover:opacity-90 transition-opacity"
+                className="h-10 px-5 rounded-lg bg-[#141414] dark:bg-[#F2EFE9] text-white dark:text-[#141414] text-[13px] font-semibold cursor-pointer hover:opacity-90 transition-opacity"
               >
                 Back to Global
               </button>
@@ -212,9 +213,9 @@ export function ProfileView({
               <button
                 type="button"
                 onClick={onRetry}
-                className="h-9 px-4 rounded-lg border border-[#D8D3CA] dark:border-[#34302A] text-[13px] font-semibold text-[#141414] dark:text-[#F2EFE9] cursor-pointer hover:bg-[#F5F2EE] dark:hover:bg-[#1E1C19] transition-colors"
+                className="h-10 px-5 rounded-lg border border-[#D4CEC4] dark:border-[#34302A] text-[13px] font-semibold text-[#141414] dark:text-[#F2EFE9] cursor-pointer hover:bg-[#F2EFE9] dark:hover:bg-[#1E1C19] transition-colors"
               >
-                Retry
+                Try Again
               </button>
             )}
           </div>
@@ -232,13 +233,11 @@ export function ProfileView({
     profile.stats.favoriteBooksCount
   );
 
-  const unlockedCount = profile.achievements.filter((a) => a.unlocked).length;
-
   return (
-    <div className="space-y-8 pb-8">
-      {/* Top Action Bar */}
-      <div className="flex items-center justify-between gap-3">
-        {!isOwnProfile && onBackToGlobal ? (
+    <div className="max-w-[1120px] space-y-11 pb-12">
+      {/* Top Contextual Navigation Bar */}
+      {!isOwnProfile && onBackToGlobal && (
+        <div>
           <button
             type="button"
             onClick={onBackToGlobal}
@@ -247,219 +246,215 @@ export function ProfileView({
             <ArrowLeft className="w-4 h-4" />
             Back to Global
           </button>
-        ) : (
-          <div>
-            <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#7D776F] dark:text-[#969086]">
-              Reader Profile
-            </p>
-            <h1 className="font-display text-[26px] sm:text-[30px] font-black tracking-[-0.03em] text-[#141414] dark:text-[#F2EFE9] leading-tight">
-              My Profile
-            </h1>
-          </div>
-        )}
+        </div>
+      )}
 
-        {isOwnProfile && onOpenSettings && (
-          <button
-            type="button"
-            onClick={onOpenSettings}
-            className="inline-flex items-center gap-2 h-9 px-3.5 rounded-lg border border-[#D8D3CA] dark:border-[#34302A] bg-white dark:bg-[#161513] text-[12.5px] font-semibold text-[#141414] dark:text-[#F2EFE9] hover:border-[#141414] dark:hover:border-[#F2EFE9] transition-colors cursor-pointer"
-          >
-            <Settings className="w-3.5 h-3.5" />
-            Edit Profile
-          </button>
-        )}
-      </div>
-
-      {/* Profile Header Card */}
-      <section className="rounded-2xl border border-[#E2DDD6] dark:border-[#2A2622] bg-white dark:bg-[#161513] p-6 sm:p-8">
-        <div className="flex flex-col sm:flex-row sm:items-start gap-5 sm:gap-7">
-          {/* Avatar */}
-          <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-full overflow-hidden shrink-0 border border-[#D8D3CA] dark:border-[#34302A] bg-[#141414] dark:bg-[#F2EFE9] flex items-center justify-center">
-            {profile.avatarUrl ? (
-              <img
-                src={profile.avatarUrl}
-                alt={`${profile.name} profile photo`}
-                className="w-full h-full object-cover"
-              />
-            ) : (
-              <span className="font-display text-[26px] sm:text-[30px] font-black tracking-[-0.03em] text-white dark:text-[#141414]">
-                {getInitials(profile.name)}
-              </span>
-            )}
-          </div>
-
-          {/* Identity & Bio */}
-          <div className="flex-1 min-w-0">
-            <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-              <h2 className="font-display text-[24px] sm:text-[30px] font-black tracking-[-0.03em] text-[#141414] dark:text-[#F2EFE9] leading-tight">
-                {profile.name}
-              </h2>
-              <span className="font-mono text-[13.5px] font-medium text-[#6C665E] dark:text-[#9E978D]">
-                @{profile.username}
-              </span>
-            </div>
-
-            {/* Concise inline metadata row */}
-            <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[12.5px] text-[#66605A] dark:text-[#9E978D]">
-              <span className="inline-flex items-center gap-1.5 font-medium text-[#141414] dark:text-[#E5E1DA]">
-                {profile.isPublic ? (
-                  <>
-                    <Globe className="w-3.5 h-3.5 text-[#00A9B5]" />
-                    Public Profile
-                  </>
-                ) : (
-                  <>
-                    <Lock className="w-3.5 h-3.5 text-[#8A847C]" />
-                    Private Profile
-                  </>
-                )}
-              </span>
-
-              {profile.stats.globalRank !== null && (
-                <span className="inline-flex items-center gap-1.5 font-semibold text-[#141414] dark:text-[#F2EFE9] tabular-nums">
-                  <Trophy className="w-3.5 h-3.5 text-[#C68A18]" />
-                  Rank #{profile.stats.globalRank} Global
+      {/* Editorial Masthead — Open Canvas, Hairline Architecture */}
+      <header className="pb-8 border-b border-[#141414]/12 dark:border-white/10">
+        <div className="flex flex-col md:flex-row md:items-start justify-between gap-6">
+          <div className="flex flex-col sm:flex-row sm:items-center gap-5 sm:gap-7 min-w-0">
+            {/* Circular Portrait */}
+            <div className="w-24 h-24 sm:w-[104px] sm:h-[104px] rounded-full overflow-hidden shrink-0 ring-1 ring-[#141414]/15 dark:ring-white/15 bg-[#141414] dark:bg-[#F2EFE9] flex items-center justify-center">
+              {profile.avatarUrl ? (
+                <img
+                  src={profile.avatarUrl}
+                  alt={`${profile.name} profile portrait`}
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                <span className="font-display text-[32px] font-black tracking-[-0.04em] text-[#F5F2EE] dark:text-[#141414]">
+                  {getInitials(profile.name)}
                 </span>
               )}
-
-              <span className="inline-flex items-center gap-1.5">
-                <Calendar className="w-3.5 h-3.5" />
-                Joined {formatJoinedDate(profile.joinedAt)}
-              </span>
             </div>
 
-            {/* Bio */}
-            {profile.bio ? (
-              <p className="mt-3.5 text-[14px] leading-relaxed text-[#3A3733] dark:text-[#CFCAC2] max-w-2xl whitespace-pre-line">
-                {profile.bio}
-              </p>
-            ) : isOwnProfile ? (
-              <p className="mt-3 text-[13.5px] text-[#8A847C] dark:text-[#847E75]">
-                No bio yet.{' '}
+            {/* Identity Typography */}
+            <div className="min-w-0">
+              <h1 className="font-display text-[30px] sm:text-[38px] font-black tracking-[-0.035em] text-[#141414] dark:text-[#F5F3EE] leading-[1.08] text-balance">
+                {profile.name}
+              </h1>
+
+              {/* Unboxed quiet metadata row */}
+              <div className="mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[13px] text-[#66605A] dark:text-[#9E978D]">
+                <span className="font-mono text-[#141414] dark:text-[#E5E1DA] font-medium">
+                  @{profile.username}
+                </span>
+                <span aria-hidden="true">·</span>
+                <span>{profile.isPublic ? 'Public Profile' : 'Private Profile'}</span>
+                {profile.stats.globalRank !== null && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span className="font-semibold text-[#141414] dark:text-[#F2EFE9] tabular-nums">
+                      Rank #{profile.stats.globalRank}
+                    </span>
+                  </>
+                )}
+                <span aria-hidden="true">·</span>
+                <span>Joined {formatJoinedDate(profile.joinedAt)}</span>
+              </div>
+
+              {/* Bio */}
+              {profile.bio ? (
+                <p className="mt-3.5 text-[14.5px] leading-[1.6] text-[#3B3834] dark:text-[#CFCAC2] max-w-2xl whitespace-pre-line">
+                  {profile.bio}
+                </p>
+              ) : isOwnProfile ? (
+                <p className="mt-3 text-[13.5px] text-[#847E75]">
+                  No bio yet.{' '}
+                  {onOpenSettings && (
+                    <button
+                      type="button"
+                      onClick={onOpenSettings}
+                      className="text-[#141414] dark:text-[#F2EFE9] font-semibold underline underline-offset-4 hover:text-[#008C96] dark:hover:text-[#29C8D3] cursor-pointer"
+                    >
+                      Write one in Settings
+                    </button>
+                  )}
+                </p>
+              ) : null}
+            </div>
+          </div>
+
+          {/* Right-Aligned Single-Line Primary Action */}
+          <div className="flex items-center gap-2.5 shrink-0">
+            {isOwnProfile ? (
+              <>
+                <div className="h-10 px-3.5 rounded-lg border border-[#141414]/12 dark:border-white/12 inline-flex items-center gap-2 text-[13px] font-semibold text-[#141414] dark:text-[#F2EFE9] tabular-nums">
+                  <Heart className="w-4 h-4 text-[#D93B48] fill-[#D93B48]" />
+                  <span>{likesCount}</span>
+                  <span className="text-[#756F67] dark:text-[#969086] font-normal">
+                    {likesCount === 1 ? 'Like' : 'Likes'}
+                  </span>
+                </div>
                 {onOpenSettings && (
                   <button
                     type="button"
                     onClick={onOpenSettings}
-                    className="font-semibold text-[#141414] dark:text-[#F2EFE9] underline underline-offset-4 hover:text-[#00A9B5] dark:hover:text-[#00A9B5] cursor-pointer"
+                    className="h-10 px-4 rounded-lg bg-[#141414] dark:bg-[#F2EFE9] text-[#F5F2EE] dark:text-[#141414] text-[13px] font-semibold inline-flex items-center gap-2 hover:opacity-90 transition-opacity whitespace-nowrap shrink-0 cursor-pointer"
                   >
-                    Add a bio in Settings
+                    <Settings className="w-3.5 h-3.5" />
+                    Edit Profile
                   </button>
                 )}
-              </p>
+              </>
             ) : (
-              <p className="mt-3 text-[13.5px] text-[#8A847C] dark:text-[#847E75]">
-                OpenPages reader.
-              </p>
+              <button
+                type="button"
+                disabled={likePending}
+                onClick={handleToggleLike}
+                aria-pressed={liked}
+                className={`h-10 px-4 rounded-lg border text-[13px] font-semibold inline-flex items-center gap-2 transition-all whitespace-nowrap shrink-0 cursor-pointer active:scale-[0.98] disabled:opacity-70 ${
+                  liked
+                    ? 'border-[#D93B48]/40 bg-[#D93B48] text-white hover:bg-[#C22F3C]'
+                    : 'border-[#141414]/20 dark:border-white/18 bg-transparent text-[#141414] dark:text-[#F2EFE9] hover:border-[#D93B48] hover:text-[#D93B48] dark:hover:border-[#F06470] dark:hover:text-[#F06470]'
+                }`}
+              >
+                <Heart
+                  className={`w-4 h-4 transition-transform ${
+                    liked ? 'fill-current scale-105' : ''
+                  }`}
+                />
+                <span>{liked ? 'Liked' : 'Like Profile'}</span>
+                <span
+                  className={`pl-1.5 border-l tabular-nums ${
+                    liked
+                      ? 'border-white/30 text-white'
+                      : 'border-[#141414]/15 dark:border-white/15'
+                  }`}
+                >
+                  {likesCount}
+                </span>
+              </button>
             )}
           </div>
         </div>
-      </section>
 
-      {/* Total Book Count & Reading Summary Strip */}
-      <section aria-label="Reading Statistics">
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-          <div className="rounded-xl border border-[#E2DDD6] dark:border-[#2A2622] bg-white dark:bg-[#161513] p-4">
-            <p className="text-[11px] font-semibold uppercase tracking-[0.11em] text-[#7D776F] dark:text-[#969086]">
+        {/* Unboxed Architectural Metric Ledger */}
+        <dl className="mt-8 pt-6 border-t border-[#141414]/10 dark:border-white/8 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-y-5 sm:gap-y-0 sm:divide-x divide-[#141414]/10 dark:divide-white/8">
+          <div className="sm:pr-5">
+            <dt className="text-[12px] text-[#756F67] dark:text-[#969086]">
               Total Books
-            </p>
-            <p className="mt-1.5 font-display text-[28px] font-black tracking-[-0.03em] text-[#141414] dark:text-[#F2EFE9] tabular-nums leading-none">
+            </dt>
+            <dd className="mt-1 font-display text-[28px] font-black tracking-[-0.03em] text-[#141414] dark:text-[#F5F3EE] tabular-nums leading-none">
               {totalBookCount}
-            </p>
-            <p className="mt-1 text-[11.5px] text-[#7A746C] dark:text-[#8E887E]">
-              Library &amp; history
-            </p>
+            </dd>
           </div>
-
-          <div className="rounded-xl border border-[#E2DDD6] dark:border-[#2A2622] bg-white dark:bg-[#161513] p-4">
-            <p className="text-[11px] font-semibold uppercase tracking-[0.11em] text-[#7D776F] dark:text-[#969086]">
+          <div className="sm:px-5">
+            <dt className="text-[12px] text-[#756F67] dark:text-[#969086]">
               Finished
-            </p>
-            <p className="mt-1.5 font-display text-[28px] font-black tracking-[-0.03em] text-[#00A9B5] tabular-nums leading-none">
+            </dt>
+            <dd className="mt-1 font-display text-[28px] font-black tracking-[-0.03em] text-[#008C96] dark:text-[#29C8D3] tabular-nums leading-none">
               {profile.stats.finishedBooks}
-            </p>
-            <p className="mt-1 text-[11.5px] text-[#7A746C] dark:text-[#8E887E]">
-              {profile.stats.inProgressBooks} in progress
-            </p>
+            </dd>
           </div>
-
-          <div className="rounded-xl border border-[#E2DDD6] dark:border-[#2A2622] bg-white dark:bg-[#161513] p-4">
-            <p className="text-[11px] font-semibold uppercase tracking-[0.11em] text-[#7D776F] dark:text-[#969086]">
+          <div className="sm:px-5">
+            <dt className="text-[12px] text-[#756F67] dark:text-[#969086]">
+              In Progress
+            </dt>
+            <dd className="mt-1 font-display text-[28px] font-black tracking-[-0.03em] text-[#141414] dark:text-[#F5F3EE] tabular-nums leading-none">
+              {profile.stats.inProgressBooks}
+            </dd>
+          </div>
+          <div className="sm:px-5">
+            <dt className="text-[12px] text-[#756F67] dark:text-[#969086]">
               Favorites
-            </p>
-            <p className="mt-1.5 font-display text-[28px] font-black tracking-[-0.03em] text-[#141414] dark:text-[#F2EFE9] tabular-nums leading-none">
+            </dt>
+            <dd className="mt-1 font-display text-[28px] font-black tracking-[-0.03em] text-[#141414] dark:text-[#F5F3EE] tabular-nums leading-none">
               {profile.stats.favoriteBooksCount}
-            </p>
-            <p className="mt-1 text-[11.5px] text-[#7A746C] dark:text-[#8E887E]">
-              Saved books
-            </p>
+            </dd>
           </div>
-
-          <div className="rounded-xl border border-[#E2DDD6] dark:border-[#2A2622] bg-white dark:bg-[#161513] p-4">
-            <p className="text-[11px] font-semibold uppercase tracking-[0.11em] text-[#7D776F] dark:text-[#969086]">
+          <div className="sm:px-5">
+            <dt className="text-[12px] text-[#756F67] dark:text-[#969086]">
               Pages Read
-            </p>
-            <p className="mt-1.5 font-display text-[28px] font-black tracking-[-0.03em] text-[#141414] dark:text-[#F2EFE9] tabular-nums leading-none">
+            </dt>
+            <dd className="mt-1 font-display text-[28px] font-black tracking-[-0.03em] text-[#141414] dark:text-[#F5F3EE] tabular-nums leading-none">
               {profile.stats.totalPagesRead.toLocaleString()}
-            </p>
-            <p className="mt-1 text-[11.5px] text-[#7A746C] dark:text-[#8E887E]">
-              Tracked pages
-            </p>
+            </dd>
           </div>
-
-          <div className="col-span-2 sm:col-span-1 rounded-xl border border-[#E2DDD6] dark:border-[#2A2622] bg-white dark:bg-[#161513] p-4">
-            <p className="text-[11px] font-semibold uppercase tracking-[0.11em] text-[#7D776F] dark:text-[#969086]">
+          <div className="sm:pl-5">
+            <dt className="text-[12px] text-[#756F67] dark:text-[#969086]">
               Downloads
-            </p>
-            <p className="mt-1.5 font-display text-[28px] font-black tracking-[-0.03em] text-[#141414] dark:text-[#F2EFE9] tabular-nums leading-none">
+            </dt>
+            <dd className="mt-1 font-display text-[28px] font-black tracking-[-0.03em] text-[#141414] dark:text-[#F5F3EE] tabular-nums leading-none">
               {profile.stats.downloadsCount}
-            </p>
-            <p className="mt-1 text-[11.5px] text-[#7A746C] dark:text-[#8E887E]">
-              Offline editions
-            </p>
+            </dd>
           </div>
-        </div>
-      </section>
+        </dl>
+      </header>
 
-      {/* Reading History Record */}
+      {/* Section 1: Reading History Record */}
       <section className="space-y-4">
-        <div className="flex items-end justify-between border-b border-[#E2DDD6] dark:border-[#2A2622] pb-3">
-          <div>
-            <h3 className="font-display text-[20px] font-bold tracking-[-0.02em] text-[#141414] dark:text-[#F2EFE9]">
-              Reading History Record
-            </h3>
-            <p className="text-[12.5px] text-[#756F67] dark:text-[#969086]">
-              Books recently read and finished
-            </p>
-          </div>
-          <span className="text-[12px] font-semibold text-[#6E6860] dark:text-[#9A948A] tabular-nums">
-            {profile.stats.totalTrackedBooks} total
+        <div className="flex items-baseline justify-between gap-4">
+          <h2 className="font-display text-[22px] font-bold tracking-[-0.025em] text-[#141414] dark:text-[#F5F3EE]">
+            Reading History
+          </h2>
+          <span className="text-[12.5px] text-[#756F67] dark:text-[#969086] tabular-nums">
+            {profile.stats.totalTrackedBooks} recorded
           </span>
         </div>
 
         {profile.readingHistory.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-[#D8D3CA] dark:border-[#322E29] bg-[#FAF8F5] dark:bg-[#141311] p-7 text-center">
-            <BookOpen className="w-6 h-6 text-[#948E85] mx-auto mb-2" />
-            <p className="text-[13.5px] font-semibold text-[#141414] dark:text-[#F2EFE9]">
-              No reading history recorded yet
-            </p>
-            <p className="mt-1 text-[12.5px] text-[#756F67] dark:text-[#969086]">
+          <div className="py-10 border-y border-[#141414]/10 dark:border-white/8 flex items-center gap-3 text-[13.5px] text-[#756F67] dark:text-[#969086]">
+            <BookOpen className="w-4 h-4 shrink-0" />
+            <span>
               {isOwnProfile
-                ? 'Open any book in the reader to begin tracking your progress and earning achievements.'
-                : 'This reader has not tracked any books yet.'}
-            </p>
+                ? 'Books you open in the reader will appear here automatically.'
+                : 'No reading history recorded yet.'}
+            </span>
           </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+          <div className="border-t border-[#141414]/10 dark:border-white/8 divide-y divide-[#141414]/10 dark:divide-white/8">
             {profile.readingHistory.slice(0, 8).map((item) => {
-              const isFinished = item.status === 'completed' || item.progressPct >= 98;
+              const isFinished =
+                item.status === 'completed' || item.progressPct >= 98;
               return (
                 <button
                   key={item.bookId}
                   type="button"
                   onClick={() => onSelectBook(recordToCatalogBook(item))}
-                  className="group text-left rounded-xl border border-[#E2DDD6] dark:border-[#2A2622] bg-white dark:bg-[#161513] p-3.5 hover:border-[#141414] dark:hover:border-[#F2EFE9] transition-colors flex items-center gap-3.5 cursor-pointer"
+                  className="group w-full py-3.5 text-left flex items-center gap-4 hover:bg-[#141414]/[0.025] dark:hover:bg-white/[0.025] px-2 -mx-2 rounded-lg transition-colors cursor-pointer"
                 >
-                  <div className="w-12 h-[72px] rounded-md overflow-hidden shrink-0 border border-[#E6E1D9] dark:border-[#2D2925] bg-[#EFECE7] dark:bg-[#22201D]">
+                  <div className="w-11 h-[64px] rounded-[4px] overflow-hidden shrink-0 shadow-[0_6px_14px_-6px_rgba(0,0,0,0.45)] bg-[#EAE5DD] dark:bg-[#22201D]">
                     {item.coverUrl ? (
                       <img
                         src={item.coverUrl}
@@ -478,36 +473,46 @@ export function ProfileView({
                   </div>
 
                   <div className="flex-1 min-w-0">
-                    <div className="flex items-start justify-between gap-2">
-                      <p className="text-[14px] font-bold text-[#141414] dark:text-[#F2EFE9] truncate group-hover:text-[#00A9B5] transition-colors">
-                        {item.title}
-                      </p>
+                    <p className="font-display text-[15px] font-bold text-[#141414] dark:text-[#F5F3EE] truncate group-hover:underline underline-offset-3">
+                      {item.title}
+                    </p>
+                    <p className="text-[12.5px] text-[#6E6860] dark:text-[#9A948A] truncate mt-0.5">
+                      {item.author}
+                      <span className="mx-2" aria-hidden="true">
+                        ·
+                      </span>
+                      <span className="tabular-nums">
+                        Page {item.pageIndex + 1} of {item.totalPages}
+                      </span>
+                    </p>
+                  </div>
+
+                  <div className="hidden sm:flex flex-col items-end gap-1.5 w-32 shrink-0">
+                    <div className="flex items-center justify-between w-full text-[11.5px] tabular-nums">
                       <span
-                        className={`shrink-0 text-[11px] font-semibold tabular-nums ${
+                        className={
                           isFinished
-                            ? 'text-[#008C96] dark:text-[#29C8D3]'
-                            : 'text-[#6E6860] dark:text-[#9E978D]'
-                        }`}
+                            ? 'font-semibold text-[#008C96] dark:text-[#29C8D3]'
+                            : 'text-[#6E6860] dark:text-[#9A948A]'
+                        }
                       >
                         {isFinished ? 'Finished' : `${item.progressPct}%`}
                       </span>
-                    </div>
-                    <p className="text-[12px] text-[#6F6961] dark:text-[#9B958B] truncate mt-0.5">
-                      {item.author}
-                    </p>
-                    <div className="mt-2.5 h-1.5 w-full rounded-full bg-[#ECE7E0] dark:bg-[#262320] overflow-hidden">
-                      <div
-                        className={`h-full rounded-full transition-all ${
-                          isFinished ? 'bg-[#00A9B5]' : 'bg-[#141414] dark:bg-[#E5E1DA]'
-                        }`}
-                        style={{ width: `${Math.min(100, Math.max(4, item.progressPct))}%` }}
-                      />
-                    </div>
-                    <div className="mt-1.5 flex items-center justify-between text-[11px] text-[#857F76] dark:text-[#8E887E] tabular-nums">
-                      <span>
-                        Page {item.pageIndex + 1} of {item.totalPages}
+                      <span className="text-[#8A847C]">
+                        {formatShortDate(item.updatedAt)}
                       </span>
-                      <span>{formatShortDate(item.updatedAt)}</span>
+                    </div>
+                    <div className="w-full h-[3px] rounded-full bg-[#E3DED6] dark:bg-[#2A2723] overflow-hidden">
+                      <div
+                        className={`h-full rounded-full ${
+                          isFinished
+                            ? 'bg-[#00A9B5]'
+                            : 'bg-[#141414] dark:bg-[#E5E1DA]'
+                        }`}
+                        style={{
+                          width: `${Math.min(100, Math.max(4, item.progressPct))}%`,
+                        }}
+                      />
                     </div>
                   </div>
                 </button>
@@ -517,36 +522,28 @@ export function ProfileView({
         )}
       </section>
 
-      {/* Favorite Books */}
-      <section className="space-y-4">
-        <div className="flex items-end justify-between border-b border-[#E2DDD6] dark:border-[#2A2622] pb-3">
-          <div>
-            <h3 className="font-display text-[20px] font-bold tracking-[-0.02em] text-[#141414] dark:text-[#F2EFE9]">
-              Favorite Books
-            </h3>
-            <p className="text-[12.5px] text-[#756F67] dark:text-[#969086]">
-              Saved books in personal library
-            </p>
-          </div>
-          <span className="text-[12px] font-semibold text-[#6E6860] dark:text-[#9A948A] tabular-nums">
+      {/* Section 2: Favorite Books Shelf */}
+      <section className="space-y-5">
+        <div className="flex items-baseline justify-between gap-4">
+          <h2 className="font-display text-[22px] font-bold tracking-[-0.025em] text-[#141414] dark:text-[#F5F3EE]">
+            Favorite Books
+          </h2>
+          <span className="text-[12.5px] text-[#756F67] dark:text-[#969086] tabular-nums">
             {profile.stats.favoriteBooksCount} saved
           </span>
         </div>
 
         {profile.favoriteBooks.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-[#D8D3CA] dark:border-[#322E29] bg-[#FAF8F5] dark:bg-[#141311] p-7 text-center">
-            <Bookmark className="w-6 h-6 text-[#948E85] mx-auto mb-2" />
-            <p className="text-[13.5px] font-semibold text-[#141414] dark:text-[#F2EFE9]">
-              No favorite books saved yet
-            </p>
-            <p className="mt-1 text-[12.5px] text-[#756F67] dark:text-[#969086]">
+          <div className="py-10 border-y border-[#141414]/10 dark:border-white/8 flex items-center gap-3 text-[13.5px] text-[#756F67] dark:text-[#969086]">
+            <Bookmark className="w-4 h-4 shrink-0" />
+            <span>
               {isOwnProfile
-                ? 'Bookmark books you love to showcase them on your profile.'
-                : 'This reader has not saved any favorite books yet.'}
-            </p>
+                ? 'Bookmark books across OpenPages to curate your favorite shelf.'
+                : 'No favorite books saved yet.'}
+            </span>
           </div>
         ) : (
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6 gap-4">
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-x-5 gap-y-7">
             {profile.favoriteBooks.slice(0, 12).map((fav) => (
               <button
                 key={fav.id}
@@ -554,7 +551,7 @@ export function ProfileView({
                 onClick={() => onSelectBook(favoriteToCatalogBook(fav))}
                 className="group text-left flex flex-col cursor-pointer"
               >
-                <div className="w-full aspect-[2/3] rounded-lg overflow-hidden border border-[#E2DDD6] dark:border-[#2A2622] bg-[#EFECE7] dark:bg-[#22201D] group-hover:border-[#141414] dark:group-hover:border-[#F2EFE9] transition-colors">
+                <div className="w-full aspect-[2/3] rounded-[5px] overflow-hidden shadow-[0_14px_24px_-14px_rgba(0,0,0,0.5)] ring-1 ring-black/10 dark:ring-white/10 bg-[#EAE5DD] dark:bg-[#22201D] transition-transform duration-200 ease-out group-hover:-translate-y-1">
                   {fav.coverUrl ? (
                     <img
                       src={fav.coverUrl}
@@ -571,103 +568,16 @@ export function ProfileView({
                     />
                   )}
                 </div>
-                <p className="mt-2 text-[13px] font-bold text-[#141414] dark:text-[#F2EFE9] line-clamp-1 group-hover:text-[#00A9B5] transition-colors">
+                <p className="mt-2.5 font-display text-[13.5px] font-bold text-[#141414] dark:text-[#F5F3EE] line-clamp-1 group-hover:underline underline-offset-2">
                   {fav.title}
                 </p>
-                <p className="text-[11.5px] text-[#756F67] dark:text-[#969086] line-clamp-1">
+                <p className="text-[12px] text-[#756F67] dark:text-[#969086] line-clamp-1 mt-0.5">
                   {fav.author}
                 </p>
               </button>
             ))}
           </div>
         )}
-      </section>
-
-      {/* Achievements Section (under Reading History & Favorite Books) */}
-      <section className="space-y-4">
-        <div className="flex items-end justify-between border-b border-[#E2DDD6] dark:border-[#2A2622] pb-3">
-          <div>
-            <h3 className="font-display text-[20px] font-bold tracking-[-0.02em] text-[#141414] dark:text-[#F2EFE9]">
-              Achievements
-            </h3>
-            <p className="text-[12.5px] text-[#756F67] dark:text-[#969086]">
-              Earned from reading, finishing books, curating favorites, and offline downloads
-            </p>
-          </div>
-          <span className="text-[12.5px] font-bold text-[#141414] dark:text-[#F2EFE9] tabular-nums">
-            {unlockedCount} / {profile.achievements.length} Earned
-          </span>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-          {profile.achievements.map((ach: ProfileAchievement) => {
-            const Icon = getAchievementIcon(ach.id);
-            const pct = Math.min(
-              100,
-              Math.round((ach.current / Math.max(1, ach.target)) * 100)
-            );
-            return (
-              <div
-                key={ach.id}
-                className={`rounded-xl border p-4 flex flex-col justify-between transition-colors ${
-                  ach.unlocked
-                    ? 'border-[#141414] dark:border-[#E5E1DA] bg-white dark:bg-[#161513]'
-                    : 'border-[#E2DDD6] dark:border-[#2A2622] bg-[#FAF8F5] dark:bg-[#131210]'
-                }`}
-              >
-                <div>
-                  <div className="flex items-start justify-between gap-2">
-                    <div
-                      className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${
-                        ach.unlocked
-                          ? 'bg-[#141414] dark:bg-[#F2EFE9] text-white dark:text-[#141414]'
-                          : 'bg-[#ECE7E0] dark:bg-[#23201D] text-[#8A847C] dark:text-[#847E75]'
-                      }`}
-                    >
-                      <Icon className="w-4 h-4" />
-                    </div>
-                    {ach.unlocked ? (
-                      <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[#008C96] dark:text-[#29C8D3]">
-                        <Check className="w-3.5 h-3.5" />
-                        Earned
-                      </span>
-                    ) : (
-                      <span className="text-[11px] font-semibold text-[#8A847C] dark:text-[#847E75] tabular-nums">
-                        {ach.current.toLocaleString()} / {ach.target.toLocaleString()}
-                      </span>
-                    )}
-                  </div>
-
-                  <h4
-                    className={`mt-3 text-[14px] font-bold leading-snug ${
-                      ach.unlocked
-                        ? 'text-[#141414] dark:text-[#F2EFE9]'
-                        : 'text-[#5A554E] dark:text-[#A59F95]'
-                    }`}
-                  >
-                    {ach.title}
-                  </h4>
-                  <p className="mt-1 text-[12px] leading-relaxed text-[#756F67] dark:text-[#969086]">
-                    {ach.description}
-                  </p>
-                </div>
-
-                <div className="mt-3.5">
-                  <div className="h-1.5 w-full rounded-full bg-[#E6E1D9] dark:bg-[#262320] overflow-hidden">
-                    <div
-                      className={`h-full rounded-full transition-all ${
-                        ach.unlocked
-                          ? 'bg-[#00A9B5]'
-                          : 'bg-[#A8A196] dark:bg-[#5E5850]'
-                      }`}
-                      style={{ width: `${pct}%` }}
-                    />
-                  </div>
-                </div>
-              </div>
-            );
-          })}
-        </div>
       </section>
     </div>
   );

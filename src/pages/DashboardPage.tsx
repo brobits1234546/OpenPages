@@ -4259,6 +4259,17 @@ export function DashboardPage({
                         !viewedReaderUsername ? () => selectSection('settings') : undefined
                       }
                       onSelectBook={handleOpenBookDetail}
+                      onLikeUpdated={(liked, likesCount) => {
+                        setViewedReaderProfile((prev) =>
+                          prev
+                            ? {
+                                ...prev,
+                                likedByMe: liked,
+                                stats: { ...prev.stats, likesCount },
+                              }
+                            : prev
+                        );
+                      }}
                       onRetry={
                         viewedReaderUsername
                           ? () => handleOpenReaderProfile(viewedReaderUsername)

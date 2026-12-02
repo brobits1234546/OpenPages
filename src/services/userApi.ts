@@ -377,6 +377,7 @@ export interface ReaderProfileStats {
   favoriteBooksCount: number;
   totalPagesRead: number;
   downloadsCount: number;
+  likesCount: number;
   globalRank: number | null;
 }
 
@@ -389,6 +390,7 @@ export interface ReaderProfileView {
   isPublic: boolean;
   joinedAt: number;
   isOwnProfile?: boolean;
+  likedByMe: boolean;
   stats: ReaderProfileStats;
   readingHistory: ProfileReadingRecord[];
   favoriteBooks: ProfileFavoriteBook[];
@@ -407,6 +409,8 @@ export interface GlobalReaderRow {
   totalPagesRead: number;
   favoriteBooksCount: number;
   downloadsCount: number;
+  likesCount: number;
+  likedByMe: boolean;
   rank: number;
 }
 
@@ -476,5 +480,15 @@ export async function fetchPublicReaderProfile(
     { method: 'GET' }
   );
   return res.profile;
+}
+
+export async function toggleReaderLike(username: string): Promise<{
+  ok: boolean;
+  liked: boolean;
+  likesCount: number;
+}> {
+  return apiFetch(`/api/global/readers/${encodeURIComponent(username.trim())}/like`, {
+    method: 'POST',
+  });
 }
 

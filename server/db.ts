@@ -166,6 +166,14 @@ export async function ensureDatabaseSchema(): Promise<void> {
         )`,
         `CREATE INDEX IF NOT EXISTS idx_user_profiles_public
           ON user_profiles (is_public, username)`,
+        `CREATE TABLE IF NOT EXISTS profile_likes (
+          target_user_id TEXT NOT NULL,
+          liker_user_id TEXT NOT NULL,
+          created_at INTEGER NOT NULL,
+          PRIMARY KEY (target_user_id, liker_user_id)
+        )`,
+        `CREATE INDEX IF NOT EXISTS idx_profile_likes_target
+          ON profile_likes (target_user_id)`,
       ],
       'write'
     );
@@ -1136,6 +1144,7 @@ export interface DbReaderProfileStats {
   favoriteBooksCount: number;
   totalPagesRead: number;
   downloadsCount: number;
+  likesCount: number;
   globalRank: number | null;
 }
 
@@ -1148,6 +1157,7 @@ export interface DbReaderProfileView {
   isPublic: boolean;
   joinedAt: number;
   isOwnProfile?: boolean;
+  likedByMe: boolean;
   stats: DbReaderProfileStats;
   readingHistory: DbProfileReadingRecord[];
   favoriteBooks: DbProfileFavoriteBook[];
@@ -1166,6 +1176,8 @@ export interface DbGlobalReaderRow {
   totalPagesRead: number;
   favoriteBooksCount: number;
   downloadsCount: number;
+  likesCount: number;
+  likedByMe: boolean;
   rank: number;
 }
 
@@ -1477,10 +1489,14 @@ export async function recordUserDownloadCount(
   return nextCount;
 }
 
-export async function getGlobalTopReaders(limit = 100): Promise<DbGlobalReaderRow[]> {
+export async function getGlobalTopReaders(
+  limit = 100,
+  viewerUserId?: string
+): Promise<DbGlobalReaderRow[]> {
   await ensureAllRegisteredUserProfiles();
   const db = getDbClient();
   const safeLimit = Math.min(100, Math.max(1, Math.round(limit)));
+  const viewerId = viewerUserId || '';
 
   const res = await db.execute({
     sql: `SELECT
@@ -1494,7 +1510,9 @@ export async function getGlobalTopReaders(limit = 100): Promise<DbGlobalReaderRo
             COALESCE(rp_stats.finished_books, 0) AS finished_books,
             COALESCE(rp_stats.in_progress_books, 0) AS in_progress_books,
             COALESCE(rp_stats.total_pages_read, 0) AS total_pages_read,
-            COALESCE(lib_stats.favorite_count, 0) AS favorite_count
+            COALESCE(lib_stats.favorite_count, 0) AS favorite_count,
+            COALESCE(like_stats.likes_count, 0) AS likes_count,
+            CASE WHEN my_like.liker_user_id IS NOT NULL THEN 1 ELSE 0 END AS liked_by_me
           FROM users u
           INNER JOIN user_profiles up ON up.user_id = u.id
           LEFT JOIN (
@@ -1511,6 +1529,13 @@ export async function getGlobalTopReaders(limit = 100): Promise<DbGlobalReaderRo
             FROM user_library
             GROUP BY user_id
           ) lib_stats ON lib_stats.user_id = u.id
+          LEFT JOIN (
+            SELECT target_user_id, COUNT(*) AS likes_count
+            FROM profile_likes
+            GROUP BY target_user_id
+          ) like_stats ON like_stats.target_user_id = u.id
+          LEFT JOIN profile_likes my_like
+            ON my_like.target_user_id = u.id AND my_like.liker_user_id = ?
           WHERE up.is_public = 1
           ORDER BY
             COALESCE(rp_stats.finished_books, 0) DESC,
@@ -1518,7 +1543,7 @@ export async function getGlobalTopReaders(limit = 100): Promise<DbGlobalReaderRo
             COALESCE(lib_stats.favorite_count, 0) DESC,
             u.created_at ASC
           LIMIT ?`,
-    args: [safeLimit],
+    args: [viewerId, safeLimit],
   });
 
   return res.rows.map((row, idx) => ({
@@ -1533,15 +1558,18 @@ export async function getGlobalTopReaders(limit = 100): Promise<DbGlobalReaderRo
     totalPagesRead: Number(row.total_pages_read ?? 0),
     favoriteBooksCount: Number(row.favorite_count ?? 0),
     downloadsCount: Number(row.downloads_count ?? 0),
+    likesCount: Number(row.likes_count ?? 0),
+    likedByMe: Number(row.liked_by_me ?? 0) === 1,
     rank: idx + 1,
   }));
 }
 
 export async function searchPublicReaders(
   query: string,
-  limit = 30
+  limit = 30,
+  viewerUserId?: string
 ): Promise<DbGlobalReaderRow[]> {
-  const leaderboard = await getGlobalTopReaders(100);
+  const leaderboard = await getGlobalTopReaders(100, viewerUserId);
   const rankMap = new Map<string, number>();
   for (const row of leaderboard) {
     rankMap.set(row.userId, row.rank);
@@ -1549,12 +1577,13 @@ export async function searchPublicReaders(
 
   const trimmed = query.trim().toLowerCase().replace(/^@+/, '');
   if (!trimmed) {
-    return leaderboard.slice(0, Math.min(limit, 12));
+    return leaderboard.slice(0, Math.min(limit, 24));
   }
 
   const db = getDbClient();
   const safeLimit = Math.min(50, Math.max(1, Math.round(limit)));
   const pattern = `%${trimmed.replace(/[%_]/g, '')}%`;
+  const viewerId = viewerUserId || '';
 
   const res = await db.execute({
     sql: `SELECT
@@ -1568,7 +1597,9 @@ export async function searchPublicReaders(
             COALESCE(rp_stats.finished_books, 0) AS finished_books,
             COALESCE(rp_stats.in_progress_books, 0) AS in_progress_books,
             COALESCE(rp_stats.total_pages_read, 0) AS total_pages_read,
-            COALESCE(lib_stats.favorite_count, 0) AS favorite_count
+            COALESCE(lib_stats.favorite_count, 0) AS favorite_count,
+            COALESCE(like_stats.likes_count, 0) AS likes_count,
+            CASE WHEN my_like.liker_user_id IS NOT NULL THEN 1 ELSE 0 END AS liked_by_me
           FROM users u
           INNER JOIN user_profiles up ON up.user_id = u.id
           LEFT JOIN (
@@ -1585,6 +1616,13 @@ export async function searchPublicReaders(
             FROM user_library
             GROUP BY user_id
           ) lib_stats ON lib_stats.user_id = u.id
+          LEFT JOIN (
+            SELECT target_user_id, COUNT(*) AS likes_count
+            FROM profile_likes
+            GROUP BY target_user_id
+          ) like_stats ON like_stats.target_user_id = u.id
+          LEFT JOIN profile_likes my_like
+            ON my_like.target_user_id = u.id AND my_like.liker_user_id = ?
           WHERE up.is_public = 1
             AND (LOWER(u.name) LIKE ? OR LOWER(up.username) LIKE ?)
           ORDER BY
@@ -1592,7 +1630,7 @@ export async function searchPublicReaders(
             COALESCE(rp_stats.finished_books, 0) DESC,
             u.created_at ASC
           LIMIT ?`,
-    args: [pattern, pattern, trimmed, `${trimmed}%`, safeLimit],
+    args: [viewerId, pattern, pattern, trimmed, `${trimmed}%`, safeLimit],
   });
 
   return res.rows.map((row) => {
@@ -1609,6 +1647,8 @@ export async function searchPublicReaders(
       totalPagesRead: Number(row.total_pages_read ?? 0),
       favoriteBooksCount: Number(row.favorite_count ?? 0),
       downloadsCount: Number(row.downloads_count ?? 0),
+      likesCount: Number(row.likes_count ?? 0),
+      likedByMe: Number(row.liked_by_me ?? 0) === 1,
       rank: rankMap.get(uid) ?? 0,
     };
   });
@@ -1635,7 +1675,7 @@ export async function getReaderProfileView(
     return { privateProfile: true };
   }
 
-  const [progRes, libRes, leaderboard] = await Promise.all([
+  const [progRes, libRes, likesRes, myLikeRes, leaderboard] = await Promise.all([
     db.execute({
       sql: `SELECT book_id, page_index, total_pages, chapter_title, title, author, cover_url, accent_hex, progress_pct, status, updated_at
             FROM reading_progress
@@ -1652,7 +1692,15 @@ export async function getReaderProfileView(
             LIMIT 200`,
       args: [targetUserId],
     }),
-    getGlobalTopReaders(100),
+    db.execute({
+      sql: `SELECT COUNT(*) AS cnt FROM profile_likes WHERE target_user_id = ?`,
+      args: [targetUserId],
+    }),
+    db.execute({
+      sql: `SELECT 1 AS liked FROM profile_likes WHERE target_user_id = ? AND liker_user_id = ? LIMIT 1`,
+      args: [targetUserId, viewerUserId],
+    }),
+    getGlobalTopReaders(100, viewerUserId),
   ]);
 
   let finishedBooks = 0;
@@ -1711,6 +1759,8 @@ export async function getReaderProfileView(
     }
   }
 
+  const likesCount = Number(likesRes.rows[0]?.cnt ?? 0);
+  const likedByMe = myLikeRes.rows.length > 0;
   const globalRank =
     leaderboard.find((entry) => entry.userId === targetUserId)?.rank ?? null;
 
@@ -1721,6 +1771,7 @@ export async function getReaderProfileView(
     favoriteBooksCount,
     totalPagesRead,
     downloadsCount: profile.downloadsCount,
+    likesCount,
     globalRank,
   };
 
@@ -1733,11 +1784,79 @@ export async function getReaderProfileView(
     isPublic: profile.isPublic,
     joinedAt: user.created_at,
     isOwnProfile,
+    likedByMe,
     stats,
     readingHistory,
     favoriteBooks,
     achievements: computeProfileAchievements(stats),
   };
+}
+
+export async function toggleReaderProfileLike(
+  targetUserId: string,
+  likerUserId: string
+): Promise<
+  | { ok: true; liked: boolean; likesCount: number }
+  | { ok: false; status: number; error: string }
+> {
+  await ensureDatabaseSchema();
+  const db = getDbClient();
+
+  if (targetUserId === likerUserId) {
+    return {
+      ok: false,
+      status: 400,
+      error: 'You cannot like your own profile.',
+    };
+  }
+
+  const targetUser = await findUserById(targetUserId);
+  if (!targetUser) {
+    return { ok: false, status: 404, error: 'Reader profile not found.' };
+  }
+
+  const profile = await ensureUserProfile({
+    id: targetUser.id,
+    name: targetUser.name,
+    email: targetUser.email,
+  });
+
+  if (!profile.isPublic) {
+    return {
+      ok: false,
+      status: 403,
+      error: 'This reader has set their profile to private.',
+    };
+  }
+
+  const existing = await db.execute({
+    sql: `SELECT 1 FROM profile_likes WHERE target_user_id = ? AND liker_user_id = ? LIMIT 1`,
+    args: [targetUserId, likerUserId],
+  });
+
+  let liked: boolean;
+  if (existing.rows.length > 0) {
+    await db.execute({
+      sql: `DELETE FROM profile_likes WHERE target_user_id = ? AND liker_user_id = ?`,
+      args: [targetUserId, likerUserId],
+    });
+    liked = false;
+  } else {
+    await db.execute({
+      sql: `INSERT OR IGNORE INTO profile_likes (target_user_id, liker_user_id, created_at)
+            VALUES (?, ?, ?)`,
+      args: [targetUserId, likerUserId, Date.now()],
+    });
+    liked = true;
+  }
+
+  const countRes = await db.execute({
+    sql: `SELECT COUNT(*) AS cnt FROM profile_likes WHERE target_user_id = ?`,
+    args: [targetUserId],
+  });
+  const likesCount = Number(countRes.rows[0]?.cnt ?? 0);
+
+  return { ok: true, liked, likesCount };
 }
 
 export async function findUserIdByUsername(username: string): Promise<string | null> {
