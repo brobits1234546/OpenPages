@@ -427,6 +427,11 @@ export default function App() {
                 onListenNow={handleRequestListenBook}
                 onAddToQueue={handleAddBookToQueue}
                 onRegisterBooks={registerBooks}
+                onUpdateUserName={(nextName) =>
+                  setSignedInUser((prev) =>
+                    prev ? { ...prev, name: nextName } : prev
+                  )
+                }
                 onSignOut={handleSignOut}
               />
             </motion.div>

@@ -64,6 +64,7 @@ export interface AudiobookPlayerController {
   prevTrack: () => void;
   seekTo: (seconds: number) => void;
   cyclePlaybackRate: () => void;
+  setPlaybackRateValue: (rate: number) => void;
   removeTrackAt: (index: number) => void;
   clearUpcomingQueue: () => void;
   stopPlayer: () => void;
@@ -410,24 +411,32 @@ export function useAudiobookPlayer(): AudiobookPlayerController {
     [duration, startTrackPlayback]
   );
 
+  const setPlaybackRateValue = useCallback(
+    (rate: number) => {
+      const normalized = rate === 1.25 || rate === 1.5 ? rate : 1;
+      setPlaybackRate(normalized);
+      playbackRateRef.current = normalized;
+      if (audioRef.current) {
+        audioRef.current.playbackRate = normalized;
+      }
+      const track =
+        currentIndexRef.current >= 0 ? queueRef.current[currentIndexRef.current] : null;
+      if (track?.sourceType === 'tts' && isPlayingRef.current) {
+        const ratio =
+          ttsChunksRef.current.length > 0
+            ? ttsChunkIdxRef.current / ttsChunksRef.current.length
+            : 0;
+        startTrackPlayback(track, ratio);
+      }
+    },
+    [startTrackPlayback]
+  );
+
   const cyclePlaybackRate = useCallback(() => {
     const speeds = [1, 1.25, 1.5];
     const next = speeds[(speeds.indexOf(playbackRateRef.current) + 1) % speeds.length];
-    setPlaybackRate(next);
-    playbackRateRef.current = next;
-    if (audioRef.current) {
-      audioRef.current.playbackRate = next;
-    }
-    const track =
-      currentIndexRef.current >= 0 ? queueRef.current[currentIndexRef.current] : null;
-    if (track?.sourceType === 'tts' && isPlayingRef.current) {
-      const ratio =
-        ttsChunksRef.current.length > 0
-          ? ttsChunkIdxRef.current / ttsChunksRef.current.length
-          : 0;
-      startTrackPlayback(track, ratio);
-    }
-  }, [startTrackPlayback]);
+    setPlaybackRateValue(next);
+  }, [setPlaybackRateValue]);
 
   const removeTrackAt = useCallback(
     (index: number) => {
@@ -507,6 +516,7 @@ export function useAudiobookPlayer(): AudiobookPlayerController {
     prevTrack,
     seekTo,
     cyclePlaybackRate,
+    setPlaybackRateValue,
     removeTrackAt,
     clearUpcomingQueue,
     stopPlayer,

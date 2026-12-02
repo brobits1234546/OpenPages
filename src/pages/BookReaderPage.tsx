@@ -256,6 +256,31 @@ function loadSavedReaderFont(): ReaderFont {
   return 'literata';
 }
 
+function loadSavedReaderSize(): ReaderSize {
+  try {
+    const raw = window.localStorage.getItem('openpages_reader_prefs_v1');
+    if (raw) {
+      const parsed = JSON.parse(raw) as { fontScale?: string };
+      if (parsed.fontScale === 'Standard') return 'sm';
+      if (parsed.fontScale === 'Editorial') return 'md';
+      if (parsed.fontScale === 'Large') return 'lg';
+    }
+  } catch {
+    // Ignore storage read error
+  }
+  return 'md';
+}
+
+function loadSavedReaderTheme(): ReaderTheme {
+  try {
+    const dashTheme = window.localStorage.getItem('openpages_dashboard_theme_v2');
+    if (dashTheme === 'dark') return 'night';
+  } catch {
+    // Ignore storage read error
+  }
+  return 'paper';
+}
+
 function extractPagePlainText(blocks: ReaderPageBlock[]): string {
   const parts: string[] = [];
   for (const b of blocks) {
@@ -357,9 +382,9 @@ export function BookReaderPage({
   const [isWideViewport, setIsWideViewport] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.innerWidth >= 1024 : true
   );
-  const [theme, setTheme] = useState<ReaderTheme>('paper');
+  const [theme, setTheme] = useState<ReaderTheme>(() => loadSavedReaderTheme());
   const [fontFamily, setFontFamily] = useState<ReaderFont>(() => loadSavedReaderFont());
-  const [fontSize, setFontSize] = useState<ReaderSize>('md');
+  const [fontSize, setFontSize] = useState<ReaderSize>(() => loadSavedReaderSize());
   const [lineHeight, setLineHeight] = useState<ReaderLineHeight>('balanced');
   const [showReadingProgress, setShowReadingProgress] = useState(true);
   const [focusMode, setFocusMode] = useState(false);

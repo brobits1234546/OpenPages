@@ -331,3 +331,150 @@ export async function sendSupportMessage(payload: {
     body: JSON.stringify(payload),
   });
 }
+
+// ---------------------------------------------------------------------------
+// Profile, Achievements, Global Reader Search & Top 100 Ranking
+// ---------------------------------------------------------------------------
+
+export interface ProfileAchievement {
+  id: string;
+  title: string;
+  description: string;
+  category: 'reading' | 'finishing' | 'library' | 'downloads';
+  unlocked: boolean;
+  current: number;
+  target: number;
+}
+
+export interface ProfileReadingRecord {
+  bookId: string;
+  title: string;
+  author: string;
+  coverUrl?: string;
+  accentHex?: string;
+  chapterTitle?: string;
+  pageIndex: number;
+  totalPages: number;
+  progressPct: number;
+  status: 'reading' | 'completed';
+  updatedAt: number;
+}
+
+export interface ProfileFavoriteBook {
+  id: string;
+  title: string;
+  author: string;
+  coverUrl?: string;
+  accentHex?: string;
+  category: string;
+  year: number;
+}
+
+export interface ReaderProfileStats {
+  finishedBooks: number;
+  inProgressBooks: number;
+  totalTrackedBooks: number;
+  favoriteBooksCount: number;
+  totalPagesRead: number;
+  downloadsCount: number;
+  globalRank: number | null;
+}
+
+export interface ReaderProfileView {
+  userId: string;
+  name: string;
+  username: string;
+  bio: string;
+  avatarUrl: string;
+  isPublic: boolean;
+  joinedAt: number;
+  isOwnProfile?: boolean;
+  stats: ReaderProfileStats;
+  readingHistory: ProfileReadingRecord[];
+  favoriteBooks: ProfileFavoriteBook[];
+  achievements: ProfileAchievement[];
+}
+
+export interface GlobalReaderRow {
+  userId: string;
+  name: string;
+  username: string;
+  bio: string;
+  avatarUrl: string;
+  joinedAt: number;
+  finishedBooks: number;
+  inProgressBooks: number;
+  totalPagesRead: number;
+  favoriteBooksCount: number;
+  downloadsCount: number;
+  rank: number;
+}
+
+export async function fetchMyProfile(): Promise<ReaderProfileView> {
+  const res = await apiFetch<{ profile: ReaderProfileView }>('/api/user/profile', {
+    method: 'GET',
+  });
+  return res.profile;
+}
+
+export async function updateMyProfile(payload: {
+  name?: string;
+  username?: string;
+  bio?: string;
+  avatarUrl?: string;
+  isPublic?: boolean;
+}): Promise<ReaderProfileView> {
+  const res = await apiFetch<{ ok: boolean; profile: ReaderProfileView }>(
+    '/api/user/profile',
+    {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }
+  );
+  return res.profile;
+}
+
+export async function syncDownloadCountToDb(payload: {
+  increment?: boolean;
+  minCount?: number;
+}): Promise<number> {
+  if (!memoryAuthToken) return 0;
+  const res = await apiFetch<{ ok: boolean; downloadsCount: number }>(
+    '/api/user/downloads-record',
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }
+  );
+  return res.downloadsCount;
+}
+
+export async function searchGlobalReaders(query: string): Promise<GlobalReaderRow[]> {
+  const qs = query.trim() ? `?q=${encodeURIComponent(query.trim())}` : '';
+  const res = await apiFetch<{ readers: GlobalReaderRow[] }>(
+    `/api/global/readers${qs}`,
+    { method: 'GET' }
+  );
+  return res.readers || [];
+}
+
+export async function fetchGlobalLeaderboard(): Promise<{
+  leaderboard: GlobalReaderRow[];
+  myRank: number | null;
+  myFinishedBooks: number;
+  myIsPublic: boolean;
+  myUsername: string;
+}> {
+  return apiFetch('/api/global/leaderboard', { method: 'GET' });
+}
+
+export async function fetchPublicReaderProfile(
+  username: string
+): Promise<ReaderProfileView> {
+  const res = await apiFetch<{ profile: ReaderProfileView }>(
+    `/api/global/readers/${encodeURIComponent(username.trim())}`,
+    { method: 'GET' }
+  );
+  return res.profile;
+}
+

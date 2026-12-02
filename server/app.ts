@@ -26,22 +26,29 @@ import {
   deleteReadingProgressBook,
   deleteUserSearch,
   ensureDatabaseSchema,
+  ensureUserProfile,
   findActiveSession,
   findOtpChallengeById,
   findUserByEmail,
   findUserById,
+  findUserIdByUsername,
+  getGlobalTopReaders,
+  getReaderProfileView,
   getUnfinishedBooksForUser,
   getUserBundle,
   incrementOtpAttempts,
   insertOtpChallenge,
   isTursoConfigured,
   markReadingReminderSent,
+  recordUserDownloadCount,
   removeSavedBook,
   revokeAllUserSessions,
   revokeUserSession,
   saveSupportMessage,
+  searchPublicReaders,
   updateUserLastLogin,
   updateUserPassword,
+  updateUserProfileRecord,
   upsertOAuthUser,
   upsertReadingProgress,
   upsertSavedBook,
@@ -1506,6 +1513,207 @@ export function createApiApp(): express.Express {
       res.status(500).json({
         error: 'Could not send your message right now. You can email us directly.',
       });
+    }
+  });
+
+  // -------------------------------------------------------------------------
+  // Reader Profile, Privacy, Downloads Sync, Global Search & Top 100 Ranking
+  // -------------------------------------------------------------------------
+
+  const SAFE_AVATAR_DATA_URI_RE =
+    /^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/;
+  const VALID_USERNAME_RE = /^[a-z0-9._]{3,28}$/;
+
+  app.get('/api/user/profile', requireAuth, async (req: AuthenticatedRequest, res) => {
+    try {
+      const userId = req.authUser!.sub;
+      const profile = await getReaderProfileView(userId, userId);
+      if (!profile || 'privateProfile' in profile) {
+        res.status(404).json({ error: 'Profile not found.' });
+        return;
+      }
+      res.json({ profile });
+    } catch (err) {
+      console.error('[user/profile GET]', err);
+      res.status(500).json({ error: 'Could not load your profile.' });
+    }
+  });
+
+  app.put('/api/user/profile', requireAuth, async (req: AuthenticatedRequest, res) => {
+    try {
+      const userId = req.authUser!.sub;
+      const body = (req.body || {}) as Record<string, unknown>;
+
+      const updates: {
+        name?: string;
+        username?: string;
+        bio?: string;
+        avatarUrl?: string;
+        isPublic?: boolean;
+      } = {};
+
+      if (typeof body.name === 'string') {
+        const trimmedName = body.name.trim();
+        if (trimmedName.length < 2 || trimmedName.length > 60) {
+          res.status(400).json({ error: 'Display name must be between 2 and 60 characters.' });
+          return;
+        }
+        updates.name = trimmedName;
+      }
+
+      if (typeof body.username === 'string') {
+        const cleanedUsername = body.username.trim().toLowerCase().replace(/^@+/, '');
+        if (!VALID_USERNAME_RE.test(cleanedUsername)) {
+          res.status(400).json({
+            error:
+              'Username must be 3–28 characters using only lowercase letters, numbers, dots, or underscores.',
+          });
+          return;
+        }
+        updates.username = cleanedUsername;
+      }
+
+      if (typeof body.bio === 'string') {
+        const trimmedBio = body.bio.trim();
+        if (trimmedBio.length > 280) {
+          res.status(400).json({ error: 'Bio must be 280 characters or fewer.' });
+          return;
+        }
+        updates.bio = trimmedBio;
+      }
+
+      if (typeof body.avatarUrl === 'string') {
+        const trimmedAvatar = body.avatarUrl.trim();
+        if (trimmedAvatar.length > 0) {
+          if (
+            trimmedAvatar.length > 220_000 ||
+            !SAFE_AVATAR_DATA_URI_RE.test(trimmedAvatar)
+          ) {
+            res.status(400).json({
+              error: 'Profile photo must be a valid JPEG, PNG, or WebP image under 160 KB.',
+            });
+            return;
+          }
+        }
+        updates.avatarUrl = trimmedAvatar;
+      }
+
+      if (typeof body.isPublic === 'boolean') {
+        updates.isPublic = body.isPublic;
+      }
+
+      const result = await updateUserProfileRecord(userId, updates);
+      if (!result.ok) {
+        res.status(409).json({ error: result.error });
+        return;
+      }
+
+      const profile = await getReaderProfileView(userId, userId);
+      if (!profile || 'privateProfile' in profile) {
+        res.status(404).json({ error: 'Profile not found.' });
+        return;
+      }
+
+      res.json({ ok: true, profile });
+    } catch (err) {
+      console.error('[user/profile PUT]', err);
+      res.status(500).json({ error: 'Could not update your profile.' });
+    }
+  });
+
+  app.post('/api/user/downloads-record', requireAuth, async (req: AuthenticatedRequest, res) => {
+    try {
+      const userId = req.authUser!.sub;
+      const body = (req.body || {}) as Record<string, unknown>;
+      const increment = body.increment === true;
+      const minCount =
+        typeof body.minCount === 'number' && Number.isFinite(body.minCount)
+          ? Math.max(0, Math.min(5000, Math.round(body.minCount)))
+          : undefined;
+
+      const downloadsCount = await recordUserDownloadCount(userId, {
+        increment,
+        minCount,
+      });
+      res.json({ ok: true, downloadsCount });
+    } catch (err) {
+      console.error('[user/downloads-record POST]', err);
+      res.status(500).json({ error: 'Could not sync download count.' });
+    }
+  });
+
+  app.get('/api/global/readers', requireAuth, async (req: AuthenticatedRequest, res) => {
+    try {
+      const rawQuery = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 80) : '';
+      const readers = await searchPublicReaders(rawQuery, 30);
+      res.json({ readers });
+    } catch (err) {
+      console.error('[global/readers GET]', err);
+      res.status(500).json({ error: 'Could not search readers right now.' });
+    }
+  });
+
+  app.get('/api/global/leaderboard', requireAuth, async (req: AuthenticatedRequest, res) => {
+    try {
+      const userId = req.authUser!.sub;
+      const [leaderboard, myProfile] = await Promise.all([
+        getGlobalTopReaders(100),
+        ensureUserProfile({
+          id: userId,
+          name: req.authUser!.name,
+          email: req.authUser!.email,
+        }),
+      ]);
+      const myEntry = leaderboard.find((row) => row.userId === userId) ?? null;
+      res.json({
+        leaderboard,
+        myRank: myEntry?.rank ?? null,
+        myFinishedBooks: myEntry?.finishedBooks ?? 0,
+        myIsPublic: myProfile.isPublic,
+        myUsername: myProfile.username,
+      });
+    } catch (err) {
+      console.error('[global/leaderboard GET]', err);
+      res.status(500).json({ error: 'Could not load Global Top 100 readers.' });
+    }
+  });
+
+  app.get('/api/global/readers/:username', requireAuth, async (req: AuthenticatedRequest, res) => {
+    try {
+      const viewerUserId = req.authUser!.sub;
+      const rawUsername = String(req.params.username || '').trim().slice(0, 80);
+      if (!rawUsername) {
+        res.status(400).json({ error: 'Username is required.' });
+        return;
+      }
+
+      let targetUserId = await findUserIdByUsername(rawUsername);
+      if (!targetUserId) {
+        const directUser = await findUserById(rawUsername);
+        targetUserId = directUser?.id ?? null;
+      }
+      if (!targetUserId) {
+        res.status(404).json({ error: 'Reader profile not found.' });
+        return;
+      }
+
+      const profile = await getReaderProfileView(targetUserId, viewerUserId);
+      if (!profile) {
+        res.status(404).json({ error: 'Reader profile not found.' });
+        return;
+      }
+      if ('privateProfile' in profile) {
+        res.status(403).json({
+          error: 'This reader has set their profile to private.',
+          privateProfile: true,
+        });
+        return;
+      }
+
+      res.json({ profile });
+    } catch (err) {
+      console.error('[global/readers/:username GET]', err);
+      res.status(500).json({ error: 'Could not load reader profile.' });
     }
   });
 

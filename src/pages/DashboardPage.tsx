@@ -17,17 +17,18 @@ import {
   Compass,
   Download,
   Flame,
+  Globe,
   Home,
   LayoutGrid,
   List,
   LogOut,
-  Mail,
   Moon,
   Search,
   Settings,
   Star,
   Sun,
   Trash2,
+  User,
   X,
 } from 'lucide-react';
 import {
@@ -61,12 +62,17 @@ import {
   type SavedReadingState,
 } from '../services/archiveReaderApi';
 import {
+  fetchMyProfile,
+  fetchPublicReaderProfile,
   sendReadingReminderNow,
+  syncDownloadCountToDb,
   syncUserPreferencesToDb,
+  type ReaderProfileView,
   type UserPreferencesPayload,
 } from '../services/userApi';
 import {
   getActiveDownloads,
+  getDownloadedBooksMetadataSync,
   subscribeDownloads,
 } from '../services/downloadService';
 import {
@@ -83,7 +89,9 @@ import { TiltBookCard } from '../components/TiltBookCard';
 import { SidebarAudioPlayer } from '../components/SidebarAudioPlayer';
 import { ReaderStatusView } from '../components/ReaderStatusView';
 import { DownloadsView } from '../components/DownloadsView';
-import { SupportContactPanel } from '../components/SupportContactPanel';
+import { ProfileView } from '../components/ProfileView';
+import { GlobalView } from '../components/GlobalView';
+import { SettingsView } from '../components/SettingsView';
 import type { AudiobookPlayerController } from '../hooks/useAudiobookPlayer';
 import { BookDetailPage } from './BookDetailPage';
 
@@ -96,6 +104,8 @@ type SidebarSection =
   | 'my-library'
   | 'history'
   | 'status'
+  | 'global'
+  | 'profile'
   | 'downloads'
   | 'settings';
 
@@ -133,6 +143,7 @@ interface DashboardPageProps {
   onReadBook: (id: BookCoverId, initialMode?: 'text' | 'epub') => void;
   onListenNow: (id: BookCoverId) => void;
   onAddToQueue: (book: CatalogBook) => void;
+  onUpdateUserName?: (name: string) => void;
   onSignOut: () => void;
 }
 
@@ -150,6 +161,7 @@ const SIDEBAR_ITEMS: {
   { id: 'my-library', label: 'My Library', shortLabel: 'Library', icon: Bookmark },
   { id: 'history', label: 'Reading History', shortLabel: 'History', icon: Clock },
   { id: 'status', label: 'Status', shortLabel: 'Status', icon: Activity },
+  { id: 'global', label: 'Global', shortLabel: 'Global', icon: Globe },
   { id: 'settings', label: 'Settings', shortLabel: 'Settings', icon: Settings },
 ];
 
@@ -403,6 +415,7 @@ export function DashboardPage({
   onReadBook,
   onListenNow,
   onAddToQueue,
+  onUpdateUserName,
   onSignOut,
 }: DashboardPageProps) {
   const [dashTheme, setDashTheme] = useState<DashboardTheme>(
@@ -412,9 +425,86 @@ export function DashboardPage({
     () => initialSection ?? 'home'
   );
 
+  // Profile & Global Reader Inspection state
+  const [myProfile, setMyProfile] = useState<ReaderProfileView | null>(null);
+  const [myProfileLoading, setMyProfileLoading] = useState(false);
+  const [myProfileError, setMyProfileError] = useState<string | null>(null);
+  const [viewedReaderUsername, setViewedReaderUsername] = useState<string | null>(null);
+  const [viewedReaderProfile, setViewedReaderProfile] = useState<ReaderProfileView | null>(null);
+  const [viewedReaderLoading, setViewedReaderLoading] = useState(false);
+  const [viewedReaderError, setViewedReaderError] = useState<string | null>(null);
+
+  const loadMyProfile = useCallback(async (silent = false) => {
+    if (!silent) {
+      setMyProfileLoading(true);
+      setMyProfileError(null);
+    }
+    try {
+      const profile = await fetchMyProfile();
+      setMyProfile(profile);
+      setMyProfileError(null);
+    } catch (err) {
+      if (!silent) {
+        setMyProfileError(
+          err instanceof Error ? err.message : 'Could not load your profile.'
+        );
+      }
+    } finally {
+      if (!silent) setMyProfileLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadMyProfile(true);
+  }, [loadMyProfile]);
+
+  useEffect(() => {
+    if (activeSection === 'profile' && !viewedReaderUsername) {
+      void loadMyProfile(Boolean(myProfile));
+    }
+  }, [activeSection, viewedReaderUsername, syncVersion, loadMyProfile]);
+
+  const handleOpenReaderProfile = useCallback(
+    (username: string) => {
+      onCloseBook();
+      const cleaned = username.trim().toLowerCase().replace(/^@+/, '');
+      if (myProfile && cleaned === myProfile.username.toLowerCase()) {
+        setViewedReaderUsername(null);
+        setViewedReaderProfile(null);
+        setViewedReaderError(null);
+        setActiveSection('profile');
+        void loadMyProfile(true);
+        return;
+      }
+
+      setViewedReaderUsername(cleaned);
+      setViewedReaderProfile(null);
+      setViewedReaderError(null);
+      setViewedReaderLoading(true);
+      setActiveSection('profile');
+      mobileScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+
+      fetchPublicReaderProfile(cleaned)
+        .then((profile) => {
+          setViewedReaderProfile(profile);
+        })
+        .catch((err) => {
+          setViewedReaderError(
+            err instanceof Error ? err.message : 'Could not load reader profile.'
+          );
+        })
+        .finally(() => {
+          setViewedReaderLoading(false);
+        });
+    },
+    [myProfile, loadMyProfile, onCloseBook]
+  );
+
   useEffect(() => {
     if (!initialSection) return;
     onCloseBook();
+    setViewedReaderUsername(null);
     setActiveSection(initialSection);
     onConsumeInitialSection?.();
   }, [initialSection, onCloseBook, onConsumeInitialSection]);
@@ -426,6 +516,7 @@ export function DashboardPage({
     () => getActiveDownloads().length
   );
   const notificationsRef = useRef<HTMLDivElement | null>(null);
+  const lastSyncedDownloadCountRef = useRef<number>(-1);
 
   const [isMobileViewport, setIsMobileViewport] = useState(() =>
     typeof window !== 'undefined' && window.matchMedia
@@ -437,6 +528,11 @@ export function DashboardPage({
     const unsubNotif = subscribeNotifications(setNotifications);
     const syncDl = () => {
       setActiveDownloadsCount(getActiveDownloads().length);
+      const completedCount = getDownloadedBooksMetadataSync().length;
+      if (completedCount > 0 && completedCount !== lastSyncedDownloadCountRef.current) {
+        lastSyncedDownloadCountRef.current = completedCount;
+        void syncDownloadCountToDb({ minCount: completedCount });
+      }
     };
     syncDl();
     const unsubDl = subscribeDownloads(syncDl);
@@ -1223,6 +1319,11 @@ export function DashboardPage({
 
   const selectSection = (section: SidebarSection) => {
     onCloseBook();
+    if (section !== 'profile') {
+      setViewedReaderUsername(null);
+      setViewedReaderProfile(null);
+      setViewedReaderError(null);
+    }
     setActiveSection(section);
     mobileScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -1230,6 +1331,25 @@ export function DashboardPage({
       window.setTimeout(() => discoverInputRef.current?.focus(), 80);
     }
   };
+
+  const savedToastTimerRef = useRef<number | null>(null);
+  const triggerSavedToast = useCallback(() => {
+    setSettingsSaved(true);
+    if (savedToastTimerRef.current) {
+      window.clearTimeout(savedToastTimerRef.current);
+    }
+    savedToastTimerRef.current = window.setTimeout(() => {
+      setSettingsSaved(false);
+    }, 2400);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (savedToastTimerRef.current) {
+        window.clearTimeout(savedToastTimerRef.current);
+      }
+    };
+  }, []);
 
   const persistPrefs = (
     nextScale: 'Standard' | 'Editorial' | 'Large',
@@ -1240,6 +1360,7 @@ export function DashboardPage({
     nextReminders: boolean = readingRemindersEnabled
   ) => {
     try {
+      window.localStorage.setItem(THEME_STORAGE_KEY, nextTheme);
       window.localStorage.setItem(
         PREFS_STORAGE_KEY,
         JSON.stringify({
@@ -1260,23 +1381,7 @@ export function DashboardPage({
       dailyPageGoal: nextGoal,
       readingRemindersEnabled: nextReminders,
     });
-  };
-
-  const handleSavePrefs = () => {
-    try {
-      window.localStorage.setItem(THEME_STORAGE_KEY, dashTheme);
-    } catch {
-      // Ignore storage error
-    }
-    persistPrefs(
-      fontScale,
-      readerFont,
-      audioSpeed,
-      dailyPageGoal,
-      dashTheme,
-      readingRemindersEnabled
-    );
-    setSettingsSaved(true);
+    triggerSavedToast();
   };
 
   const handleSendReminderTest = async () => {
@@ -1882,11 +1987,55 @@ export function DashboardPage({
                 />
               </div>
 
-              <div className="pt-4 mt-6 border-t border-[#141414]/10 dark:border-white/8">
+              <div className="pt-4 mt-6 border-t border-[#141414]/10 dark:border-white/8 space-y-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setViewedReaderUsername(null);
+                    setViewedReaderProfile(null);
+                    setViewedReaderError(null);
+                    selectSection('profile');
+                    void loadMyProfile(Boolean(myProfile));
+                  }}
+                  className={`w-full px-2.5 py-2 rounded-xl flex items-center gap-3 text-left transition-colors cursor-pointer ${
+                    activeSection === 'profile' && !viewedReaderUsername
+                      ? 'bg-[#141414] text-[#F5F2EE] dark:bg-[#F3F4F6] dark:text-[#111318]'
+                      : 'text-[#141414] dark:text-[#F3F4F6] hover:bg-[#141414]/6 dark:hover:bg-white/6'
+                  }`}
+                >
+                  <div className="w-9 h-9 rounded-full overflow-hidden shrink-0 border border-[#141414]/15 dark:border-white/15 bg-[#141414] dark:bg-[#F2EFE9] flex items-center justify-center">
+                    {myProfile?.avatarUrl ? (
+                      <img
+                        src={myProfile.avatarUrl}
+                        alt={myProfile.name}
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <span className="font-display text-[12px] font-black text-white dark:text-[#141414]">
+                        {(myProfile?.name || user.name).trim().slice(0, 2).toUpperCase()}
+                      </span>
+                    )}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-[13px] font-bold truncate leading-tight">
+                      {myProfile?.name || user.name}
+                    </p>
+                    <p
+                      className={`text-[11.5px] font-mono truncate leading-tight mt-0.5 ${
+                        activeSection === 'profile' && !viewedReaderUsername
+                          ? 'text-[#D6D2CB] dark:text-[#4B5563]'
+                          : 'text-[#6A655F] dark:text-[#9CA3AF]'
+                      }`}
+                    >
+                      {myProfile?.username ? `@${myProfile.username}` : 'My Profile'}
+                    </p>
+                  </div>
+                </button>
+
                 <button
                   type="button"
                   onClick={onSignOut}
-                  className="w-full h-10 px-3.5 rounded-xl flex items-center gap-3 text-[13.5px] font-semibold text-[#4A4641] dark:text-[#9CA3AF] hover:text-[#141414] dark:hover:text-white hover:bg-[#141414]/6 dark:hover:bg-white/6 transition-colors cursor-pointer"
+                  className="w-full h-9 px-3 rounded-xl flex items-center gap-3 text-[13px] font-semibold text-[#4A4641] dark:text-[#9CA3AF] hover:text-[#141414] dark:hover:text-white hover:bg-[#141414]/6 dark:hover:bg-white/6 transition-colors cursor-pointer"
                 >
                   <LogOut className="w-4 h-4 shrink-0" strokeWidth={2} />
                   <span>Sign Out</span>
@@ -4062,8 +4211,63 @@ export function DashboardPage({
                       onBrowseBooks={() => selectSection('all-books')}
                     />
                   </motion.div>
+                ) : activeSection === 'global' ? (
+                  <motion.div
+                    key="dash-global"
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    transition={{
+                      duration: isMobileViewport ? 0.11 : 0.18,
+                      ease: GPU_EASE,
+                    }}
+                    className="transform-gpu"
+                  >
+                    <GlobalView
+                      currentUserId={myProfile?.userId}
+                      onOpenReaderProfile={handleOpenReaderProfile}
+                      onOpenPrivacySettings={() => selectSection('settings')}
+                    />
+                  </motion.div>
+                ) : activeSection === 'profile' ? (
+                  <motion.div
+                    key={
+                      viewedReaderUsername
+                        ? `dash-profile-${viewedReaderUsername}`
+                        : 'dash-profile-own'
+                    }
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    transition={{
+                      duration: isMobileViewport ? 0.11 : 0.18,
+                      ease: GPU_EASE,
+                    }}
+                    className="transform-gpu"
+                  >
+                    <ProfileView
+                      profile={viewedReaderUsername ? viewedReaderProfile : myProfile}
+                      isLoading={
+                        viewedReaderUsername ? viewedReaderLoading : myProfileLoading
+                      }
+                      error={viewedReaderUsername ? viewedReaderError : myProfileError}
+                      isOwnProfile={!viewedReaderUsername}
+                      onBackToGlobal={
+                        viewedReaderUsername ? () => selectSection('global') : undefined
+                      }
+                      onOpenSettings={
+                        !viewedReaderUsername ? () => selectSection('settings') : undefined
+                      }
+                      onSelectBook={handleOpenBookDetail}
+                      onRetry={
+                        viewedReaderUsername
+                          ? () => handleOpenReaderProfile(viewedReaderUsername)
+                          : () => void loadMyProfile(false)
+                      }
+                    />
+                  </motion.div>
                 ) : (
-                  /* SETTINGS / PREFERENCES VIEW */
+                  /* MODERN SEARCHABLE SETTINGS VIEW */
                   <motion.div
                     key="dash-settings"
                     initial={{ opacity: 0 }}
@@ -4073,287 +4277,100 @@ export function DashboardPage({
                       duration: isMobileViewport ? 0.11 : 0.18,
                       ease: GPU_EASE,
                     }}
-                    className="space-y-8 transform-gpu"
+                    className="transform-gpu"
                   >
-                    <div className="pb-5 border-b border-[#141414]/10 dark:border-white/8">
-                      <h1 className="font-display font-bold text-[25px] sm:text-[32px] tracking-[-0.02em] text-[#141414] dark:text-[#F9FAFB]">
-                        Settings
-                      </h1>
-                      <p className="text-[14px] text-[#55514C] dark:text-[#9CA3AF] mt-1">
-                        Customize appearance, default reading typeface, and daily goals.
-                      </p>
-                    </div>
-
-                    <div className="max-w-[780px] space-y-7">
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pb-6 border-b border-[#141414]/10 dark:border-white/8">
-                        <div>
-                          <div className="text-[12px] font-semibold text-[#5E5A54] dark:text-[#9CA3AF]">
-                            Account Name
-                          </div>
-                          <div className="mt-1 font-display font-bold text-[16px] text-[#141414] dark:text-[#F3F4F6]">
-                            {user.name}
-                          </div>
-                        </div>
-                        <div>
-                          <div className="text-[12px] font-semibold text-[#5E5A54] dark:text-[#9CA3AF]">
-                            Signed In Via
-                          </div>
-                          <div className="mt-1 text-[14.5px] font-semibold text-[#141414] dark:text-[#F3F4F6]">
-                            {user.provider} · {user.email}
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* Dashboard Theme Toggle (Light Mode Default) */}
-                      <div className="space-y-2.5">
-                        <div className="text-[13.5px] font-semibold text-[#141414] dark:text-[#F3F4F6]">
-                          Dashboard Appearance
-                        </div>
-                        <div className="flex flex-wrap gap-2.5">
-                          <button
-                            type="button"
-                            onClick={() => selectDashboardTheme('light')}
-                            className={`h-10 px-4 rounded-xl border text-[13px] font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer ${
-                              dashTheme === 'light'
-                                ? 'bg-[#141414] text-[#F5F2EE] border-[#141414] dark:bg-[#F3F4F6] dark:text-[#111318] dark:border-[#F3F4F6]'
-                                : 'bg-[#ECE7E2] dark:bg-[#15171D] text-[#141414] dark:text-[#D1D5DB] border-[#141414]/15 dark:border-white/12'
-                            }`}
-                          >
-                            <Sun className="w-4 h-4" />
-                            <span>Light Mode</span>
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => selectDashboardTheme('dark')}
-                            className={`h-10 px-4 rounded-xl border text-[13px] font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer ${
-                              dashTheme === 'dark'
-                                ? 'bg-[#141414] text-[#F5F2EE] border-[#141414] dark:bg-[#F3F4F6] dark:text-[#111318] dark:border-[#F3F4F6]'
-                                : 'bg-[#ECE7E2] dark:bg-[#15171D] text-[#141414] dark:text-[#D1D5DB] border-[#141414]/15 dark:border-white/12'
-                            }`}
-                          >
-                            <Moon className="w-4 h-4" />
-                            <span>Dark Mode</span>
-                          </button>
-                        </div>
-                      </div>
-
-                      {/* Default Reading Font Dropdown (Literata, Merriweather, Lora, Georgia) */}
-                      <div className="space-y-2">
-                        <label
-                          htmlFor="settings-reading-font"
-                          className="block text-[13.5px] font-semibold text-[#141414] dark:text-[#F3F4F6]"
-                        >
-                          Default Reading Font
-                        </label>
-                        <select
-                          id="settings-reading-font"
-                          value={readerFont}
-                          onChange={(e) => {
-                            const nextFont = e.target.value as ReaderFontPref;
-                            setReaderFont(nextFont);
-                            persistPrefs(fontScale, nextFont, audioSpeed, dailyPageGoal);
-                            setSettingsSaved(false);
-                          }}
-                          className="w-full max-w-[300px] h-10 px-3.5 rounded-xl border border-[#141414]/18 dark:border-white/15 bg-[#ECE7E2] dark:bg-[#15171D] text-[13.5px] font-medium text-[#141414] dark:text-[#F3F4F6] cursor-pointer focus:outline-none focus:border-[#00A9B5]"
-                        >
-                          {READER_FONT_OPTIONS.map((opt) => (
-                            <option
-                              key={opt.id}
-                              value={opt.id}
-                              className="bg-white text-[#141414] dark:bg-[#15171D] dark:text-[#F3F4F6]"
-                            >
-                              {opt.label}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-
-                      <div className="space-y-2.5">
-                        <div className="text-[13.5px] font-semibold text-[#141414] dark:text-[#F3F4F6]">
-                          Reading Typography Scale
-                        </div>
-                        <div className="flex flex-wrap gap-2">
-                          {(['Standard', 'Editorial', 'Large'] as const).map(
-                            (scale) => (
-                              <button
-                                key={scale}
-                                type="button"
-                                onClick={() => {
-                                  setFontScale(scale);
-                                  setSettingsSaved(false);
-                                }}
-                                className={`h-10 px-4 rounded-xl border text-[13px] font-semibold transition-colors cursor-pointer ${
-                                  fontScale === scale
-                                    ? 'bg-[#141414] text-[#F5F2EE] border-[#141414] dark:bg-[#F3F4F6] dark:text-[#111318] dark:border-[#F3F4F6]'
-                                    : 'bg-[#ECE7E2] dark:bg-[#15171D] text-[#141414] dark:text-[#D1D5DB] border-[#141414]/15 dark:border-white/12'
-                                }`}
-                              >
-                                {scale}
-                              </button>
-                            )
-                          )}
-                        </div>
-                      </div>
-
-                      <div className="space-y-2.5">
-                        <div className="text-[13.5px] font-semibold text-[#141414] dark:text-[#F3F4F6]">
-                          Audiobook Playback Speed
-                        </div>
-                        <div className="flex flex-wrap gap-2">
-                          {(['1.0x', '1.25x', '1.5x'] as const).map((speed) => (
-                            <button
-                              key={speed}
-                              type="button"
-                              onClick={() => {
-                                setAudioSpeed(speed);
-                                setSettingsSaved(false);
-                              }}
-                              className={`h-10 px-4 rounded-xl border text-[13px] font-semibold tabular-nums transition-colors cursor-pointer ${
-                                audioSpeed === speed
-                                  ? 'bg-[#141414] text-[#F5F2EE] border-[#141414] dark:bg-[#F3F4F6] dark:text-[#111318] dark:border-[#F3F4F6]'
-                                  : 'bg-[#ECE7E2] dark:bg-[#15171D] text-[#141414] dark:text-[#D1D5DB] border-[#141414]/15 dark:border-white/12'
-                              }`}
-                            >
-                              {speed}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-
-                      <div className="space-y-2">
-                        <div className="flex items-center justify-between text-[13.5px] font-semibold text-[#141414] dark:text-[#F3F4F6]">
-                          <span>Daily Reading Goal</span>
-                          <span className="tabular-nums text-[#00A9B5]">
-                            {dailyPageGoal} pages / day
-                          </span>
-                        </div>
-                        <input
-                          type="range"
-                          min={10}
-                          max={80}
-                          step={5}
-                          value={dailyPageGoal}
-                          onChange={(e) => {
-                            setDailyPageGoal(Number(e.target.value));
-                            setSettingsSaved(false);
-                          }}
-                          className="w-full accent-[#141414] dark:accent-[#00A9B5] cursor-pointer"
-                        />
-                      </div>
-
-                      <div className="space-y-3 pt-4 border-t border-[#141414]/10 dark:border-white/8">
-                        <div>
-                          <div className="text-[13.5px] font-semibold text-[#141414] dark:text-[#F3F4F6]">
-                            Unfinished Book Email Reminders
-                          </div>
-                          <p className="text-[12.5px] text-[#55514C] dark:text-[#9CA3AF] mt-0.5 leading-relaxed">
-                            Sends an email to {user.email} every 2 days when you have unfinished books waiting, with a direct button to open your Reading History.
-                          </p>
-                        </div>
-
-                        <div className="flex flex-wrap items-center gap-2.5">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setReadingRemindersEnabled(true);
-                              setSettingsSaved(false);
-                              persistPrefs(
-                                fontScale,
-                                readerFont,
-                                audioSpeed,
-                                dailyPageGoal,
-                                dashTheme,
-                                true
-                              );
-                            }}
-                            className={`h-10 px-4 rounded-xl border text-[13px] font-semibold transition-colors cursor-pointer ${
-                              readingRemindersEnabled
-                                ? 'bg-[#141414] text-[#F5F2EE] border-[#141414] dark:bg-[#F3F4F6] dark:text-[#111318] dark:border-[#F3F4F6]'
-                                : 'bg-[#ECE7E2] dark:bg-[#15171D] text-[#141414] dark:text-[#D1D5DB] border-[#141414]/15 dark:border-white/12'
-                            }`}
-                          >
-                            Every 2 Days
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setReadingRemindersEnabled(false);
-                              setSettingsSaved(false);
-                              persistPrefs(
-                                fontScale,
-                                readerFont,
-                                audioSpeed,
-                                dailyPageGoal,
-                                dashTheme,
-                                false
-                              );
-                            }}
-                            className={`h-10 px-4 rounded-xl border text-[13px] font-semibold transition-colors cursor-pointer ${
-                              !readingRemindersEnabled
-                                ? 'bg-[#141414] text-[#F5F2EE] border-[#141414] dark:bg-[#F3F4F6] dark:text-[#111318] dark:border-[#F3F4F6]'
-                                : 'bg-[#ECE7E2] dark:bg-[#15171D] text-[#141414] dark:text-[#D1D5DB] border-[#141414]/15 dark:border-white/12'
-                            }`}
-                          >
-                            Paused
-                          </button>
-
-                          <button
-                            type="button"
-                            disabled={sendingReminderNow}
-                            onClick={() => void handleSendReminderTest()}
-                            className="h-10 px-4 rounded-xl border border-[#141414]/20 dark:border-white/15 bg-transparent text-[13px] font-semibold text-[#141414] dark:text-[#F3F4F6] hover:bg-[#141414]/6 dark:hover:bg-white/8 disabled:opacity-50 inline-flex items-center gap-2 transition-colors cursor-pointer"
-                          >
-                            <Mail className="w-3.5 h-3.5" />
-                            <span>
-                              {sendingReminderNow ? 'Sending...' : 'Send Reminder Now'}
-                            </span>
-                          </button>
-                        </div>
-
-                        {reminderFeedback && (
-                          <p
-                            className={`text-[12.5px] font-medium ${
-                              reminderFeedback.type === 'success'
-                                ? 'text-[#008C96] dark:text-[#00A9B5]'
-                                : 'text-[#B91C1C] dark:text-[#FCA5A5]'
-                            }`}
-                          >
-                            {reminderFeedback.text}
-                          </p>
-                        )}
-                      </div>
-
-                      <SupportContactPanel userName={user.name} userEmail={user.email} />
-
-                      <div className="pt-5 border-t border-[#141414]/10 dark:border-white/8 flex flex-wrap items-center justify-between gap-4">
-                        <div className="flex items-center gap-4">
-                          <button
-                            type="button"
-                            onClick={handleSavePrefs}
-                            className="h-10 px-6 rounded-xl bg-[#141414] dark:bg-[#F3F4F6] text-[#F5F2EE] dark:text-[#111318] text-[13.5px] font-semibold cursor-pointer hover:opacity-90 transition-opacity"
-                          >
-                            Save Preferences
-                          </button>
-                          {settingsSaved && (
-                            <span className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-[#00A9B5]">
-                              <Check className="w-4 h-4" />
-                              <span>Preferences saved</span>
-                            </span>
-                          )}
-                        </div>
-
-                        <button
-                          type="button"
-                          onClick={onSignOut}
-                          className="h-10 px-5 rounded-xl border border-[#141414]/25 dark:border-white/15 text-[13.5px] font-semibold text-[#141414] dark:text-[#F3F4F6] hover:bg-[#141414] hover:text-[#F5F2EE] dark:hover:bg-white/10 inline-flex items-center gap-2 transition-colors cursor-pointer"
-                        >
-                          <LogOut className="w-4 h-4" strokeWidth={2} />
-                          <span>Sign Out</span>
-                        </button>
-                      </div>
-                    </div>
+                    <SettingsView
+                      user={user}
+                      myProfile={myProfile}
+                      onProfileUpdated={(updated) => {
+                        setMyProfile(updated);
+                        if (updated.name && updated.name !== user.name) {
+                          onUpdateUserName?.(updated.name);
+                        }
+                      }}
+                      onOpenProfile={() => {
+                        setViewedReaderUsername(null);
+                        selectSection('profile');
+                      }}
+                      dashTheme={dashTheme}
+                      onChangeDashTheme={(nextTheme) => selectDashboardTheme(nextTheme)}
+                      readerFont={readerFont}
+                      onChangeReaderFont={(nextFont) => {
+                        setReaderFont(nextFont);
+                        persistPrefs(
+                          fontScale,
+                          nextFont,
+                          audioSpeed,
+                          dailyPageGoal,
+                          dashTheme,
+                          readingRemindersEnabled
+                        );
+                      }}
+                      fontScale={fontScale}
+                      onChangeFontScale={(nextScale) => {
+                        setFontScale(nextScale);
+                        persistPrefs(
+                          nextScale,
+                          readerFont,
+                          audioSpeed,
+                          dailyPageGoal,
+                          dashTheme,
+                          readingRemindersEnabled
+                        );
+                      }}
+                      audioSpeed={audioSpeed}
+                      onChangeAudioSpeed={(nextSpeed) => {
+                        setAudioSpeed(nextSpeed);
+                        const numericRate = Number.parseFloat(nextSpeed);
+                        if (Number.isFinite(numericRate)) {
+                          audioPlayer.setPlaybackRateValue(numericRate);
+                        }
+                        persistPrefs(
+                          fontScale,
+                          readerFont,
+                          nextSpeed,
+                          dailyPageGoal,
+                          dashTheme,
+                          readingRemindersEnabled
+                        );
+                      }}
+                      dailyPageGoal={dailyPageGoal}
+                      onChangeDailyPageGoal={(nextGoal) => {
+                        setDailyPageGoal(nextGoal);
+                        persistPrefs(
+                          fontScale,
+                          readerFont,
+                          audioSpeed,
+                          nextGoal,
+                          dashTheme,
+                          readingRemindersEnabled
+                        );
+                      }}
+                      readingRemindersEnabled={readingRemindersEnabled}
+                      onChangeReadingRemindersEnabled={(nextEnabled) => {
+                        setReadingRemindersEnabled(nextEnabled);
+                        persistPrefs(
+                          fontScale,
+                          readerFont,
+                          audioSpeed,
+                          dailyPageGoal,
+                          dashTheme,
+                          nextEnabled
+                        );
+                      }}
+                      sendingReminderNow={sendingReminderNow}
+                      reminderFeedback={
+                        reminderFeedback
+                          ? {
+                              type: reminderFeedback.type === 'success' ? 'ok' : 'err',
+                              text: reminderFeedback.text,
+                            }
+                          : null
+                      }
+                      onSendReminderNow={() => void handleSendReminderTest()}
+                      prefsSavedToast={settingsSaved}
+                      onSignOut={onSignOut}
+                    />
                   </motion.div>
                 )}
               </AnimatePresence>
@@ -4373,8 +4390,16 @@ export function DashboardPage({
             aria-label="Mobile Navigation"
             className="w-full touch-manipulation overscroll-none select-none border-t border-[#141414]/15 dark:border-white/10 bg-[#DFD9D3]/98 dark:bg-[#0D0E11]/98 backdrop-blur-md shadow-[0_-4px_18px_-6px_rgba(0,0,0,0.16)] pb-[env(safe-area-inset-bottom)]"
           >
-            <div className="grid grid-cols-9 w-full h-[58px]">
-              {SIDEBAR_ITEMS.map((item) => {
+            <div className="flex items-stretch overflow-x-auto no-scrollbar w-full h-[58px]">
+              {[
+                ...SIDEBAR_ITEMS,
+                {
+                  id: 'profile' as SidebarSection,
+                  label: 'Profile',
+                  shortLabel: 'Profile',
+                  icon: User,
+                },
+              ].map((item) => {
                 const Icon = item.icon;
                 const active = activeSection === item.id;
                 const badgeCount =
@@ -4387,9 +4412,16 @@ export function DashboardPage({
                   <button
                     key={`mob-tab-${item.id}`}
                     type="button"
-                    onClick={() => selectSection(item.id)}
+                    onClick={() => {
+                      if (item.id === 'profile') {
+                        setViewedReaderUsername(null);
+                        setViewedReaderProfile(null);
+                        setViewedReaderError(null);
+                      }
+                      selectSection(item.id);
+                    }}
                     aria-current={active ? 'page' : undefined}
-                    className={`relative min-w-0 px-0 flex flex-col items-center justify-center gap-1 text-[8.5px] min-[380px]:text-[9.5px] sm:text-[10.5px] leading-none font-semibold tracking-[-0.025em] transition-colors cursor-pointer ${
+                    className={`relative flex-1 min-w-[56px] shrink-0 px-1 flex flex-col items-center justify-center gap-1 text-[9.5px] sm:text-[10.5px] leading-none font-semibold tracking-[-0.02em] transition-colors cursor-pointer ${
                       active
                         ? 'text-[#141414] dark:text-[#F9FAFB]'
                         : 'text-[#615C56] dark:text-[#9CA3AF]'
@@ -4398,14 +4430,22 @@ export function DashboardPage({
                     {active && (
                       <span
                         aria-hidden="true"
-                        className="absolute top-0 left-1 right-1 h-[2px] bg-[#141414] dark:bg-[#00A9B5]"
+                        className="absolute top-0 left-1.5 right-1.5 h-[2px] bg-[#141414] dark:bg-[#00A9B5]"
                       />
                     )}
                     <div className="relative">
-                      <Icon
-                        className="w-[17px] h-[17px] sm:w-[18px] sm:h-[18px]"
-                        strokeWidth={active ? 2.25 : 1.8}
-                      />
+                      {item.id === 'profile' && myProfile?.avatarUrl ? (
+                        <img
+                          src={myProfile.avatarUrl}
+                          alt="Profile"
+                          className="w-[18px] h-[18px] rounded-full object-cover border border-[#141414]/20 dark:border-white/25"
+                        />
+                      ) : (
+                        <Icon
+                          className="w-[17px] h-[17px] sm:w-[18px] sm:h-[18px]"
+                          strokeWidth={active ? 2.25 : 1.8}
+                        />
+                      )}
                       {badgeCount > 0 && (
                         <span className="absolute -top-1.5 -right-2 min-w-[14px] h-[14px] px-0.5 rounded-full bg-[#141414] dark:bg-[#00A9B5] text-[#F7E300] dark:text-white text-[8.5px] font-extrabold leading-none flex items-center justify-center tabular-nums">
                           {badgeCount > 99 ? '99+' : badgeCount}

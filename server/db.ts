@@ -155,6 +155,17 @@ export async function ensureDatabaseSchema(): Promise<void> {
           last_book_ids_json TEXT NOT NULL DEFAULT '[]',
           updated_at INTEGER NOT NULL
         )`,
+        `CREATE TABLE IF NOT EXISTS user_profiles (
+          user_id TEXT PRIMARY KEY,
+          username TEXT NOT NULL UNIQUE,
+          bio TEXT NOT NULL DEFAULT '',
+          avatar_url TEXT NOT NULL DEFAULT '',
+          is_public INTEGER NOT NULL DEFAULT 1,
+          downloads_count INTEGER NOT NULL DEFAULT 0,
+          updated_at INTEGER NOT NULL
+        )`,
+        `CREATE INDEX IF NOT EXISTS idx_user_profiles_public
+          ON user_profiles (is_public, username)`,
       ],
       'write'
     );
@@ -1079,3 +1090,665 @@ export async function markReadingReminderSent(
     args: [userId, sentAt, JSON.stringify(bookIds.slice(0, 8)), sentAt],
   });
 }
+
+// ---------------------------------------------------------------------------
+// User Profiles, Achievements, Global Reader Search & Top 100 Leaderboard
+// ---------------------------------------------------------------------------
+
+export interface DbProfileAchievement {
+  id: string;
+  title: string;
+  description: string;
+  category: 'reading' | 'finishing' | 'library' | 'downloads';
+  unlocked: boolean;
+  current: number;
+  target: number;
+}
+
+export interface DbProfileReadingRecord {
+  bookId: string;
+  title: string;
+  author: string;
+  coverUrl?: string;
+  accentHex?: string;
+  chapterTitle?: string;
+  pageIndex: number;
+  totalPages: number;
+  progressPct: number;
+  status: 'reading' | 'completed';
+  updatedAt: number;
+}
+
+export interface DbProfileFavoriteBook {
+  id: string;
+  title: string;
+  author: string;
+  coverUrl?: string;
+  accentHex?: string;
+  category: string;
+  year: number;
+}
+
+export interface DbReaderProfileStats {
+  finishedBooks: number;
+  inProgressBooks: number;
+  totalTrackedBooks: number;
+  favoriteBooksCount: number;
+  totalPagesRead: number;
+  downloadsCount: number;
+  globalRank: number | null;
+}
+
+export interface DbReaderProfileView {
+  userId: string;
+  name: string;
+  username: string;
+  bio: string;
+  avatarUrl: string;
+  isPublic: boolean;
+  joinedAt: number;
+  isOwnProfile?: boolean;
+  stats: DbReaderProfileStats;
+  readingHistory: DbProfileReadingRecord[];
+  favoriteBooks: DbProfileFavoriteBook[];
+  achievements: DbProfileAchievement[];
+}
+
+export interface DbGlobalReaderRow {
+  userId: string;
+  name: string;
+  username: string;
+  bio: string;
+  avatarUrl: string;
+  joinedAt: number;
+  finishedBooks: number;
+  inProgressBooks: number;
+  totalPagesRead: number;
+  favoriteBooksCount: number;
+  downloadsCount: number;
+  rank: number;
+}
+
+function buildBaseUsername(name: string, email: string): string {
+  const source = name.trim() || email.split('@')[0] || 'reader';
+  const cleaned = source
+    .toLowerCase()
+    .replace(/[^a-z0-9._]+/g, '_')
+    .replace(/^[._]+|[._]+$/g, '')
+    .replace(/[._]{2,}/g, '_')
+    .slice(0, 18);
+  return cleaned.length >= 3 ? cleaned : `reader_${cleaned || 'user'}`;
+}
+
+export async function ensureUserProfile(user: {
+  id: string;
+  name: string;
+  email: string;
+}): Promise<{
+  userId: string;
+  username: string;
+  bio: string;
+  avatarUrl: string;
+  isPublic: boolean;
+  downloadsCount: number;
+}> {
+  await ensureDatabaseSchema();
+  const db = getDbClient();
+
+  const existing = await db.execute({
+    sql: `SELECT user_id, username, bio, avatar_url, is_public, downloads_count
+          FROM user_profiles WHERE user_id = ? LIMIT 1`,
+    args: [user.id],
+  });
+  const row = existing.rows[0];
+  if (row) {
+    return {
+      userId: String(row.user_id),
+      username: String(row.username),
+      bio: String(row.bio ?? ''),
+      avatarUrl: String(row.avatar_url ?? ''),
+      isPublic: Number(row.is_public ?? 1) === 1,
+      downloadsCount: Math.max(0, Number(row.downloads_count ?? 0)),
+    };
+  }
+
+  const base = buildBaseUsername(user.name, user.email);
+  const now = Date.now();
+  let candidate = base;
+
+  for (let attempt = 0; attempt < 8; attempt++) {
+    const suffix = attempt === 0 ? '' : `_${Math.floor(100 + Math.random() * 8999)}`;
+    candidate = `${base.slice(0, 22 - suffix.length)}${suffix}`;
+    try {
+      await db.execute({
+        sql: `INSERT INTO user_profiles (user_id, username, bio, avatar_url, is_public, downloads_count, updated_at)
+              VALUES (?, ?, '', '', 1, 0, ?)`,
+        args: [user.id, candidate, now],
+      });
+      return {
+        userId: user.id,
+        username: candidate,
+        bio: '',
+        avatarUrl: '',
+        isPublic: true,
+        downloadsCount: 0,
+      };
+    } catch {
+      // Username collision or concurrent insert — check if profile was created concurrently
+      const retry = await db.execute({
+        sql: `SELECT user_id, username, bio, avatar_url, is_public, downloads_count
+              FROM user_profiles WHERE user_id = ? LIMIT 1`,
+        args: [user.id],
+      });
+      if (retry.rows[0]) {
+        const r = retry.rows[0];
+        return {
+          userId: String(r.user_id),
+          username: String(r.username),
+          bio: String(r.bio ?? ''),
+          avatarUrl: String(r.avatar_url ?? ''),
+          isPublic: Number(r.is_public ?? 1) === 1,
+          downloadsCount: Math.max(0, Number(r.downloads_count ?? 0)),
+        };
+      }
+    }
+  }
+
+  const fallbackUsername = `reader_${user.id.replace(/[^a-z0-9]/gi, '').toLowerCase().slice(0, 10)}`;
+  await db.execute({
+    sql: `INSERT OR IGNORE INTO user_profiles (user_id, username, bio, avatar_url, is_public, downloads_count, updated_at)
+          VALUES (?, ?, '', '', 1, 0, ?)`,
+    args: [user.id, fallbackUsername, now],
+  });
+  return {
+    userId: user.id,
+    username: fallbackUsername,
+    bio: '',
+    avatarUrl: '',
+    isPublic: true,
+    downloadsCount: 0,
+  };
+}
+
+async function ensureAllRegisteredUserProfiles(): Promise<void> {
+  await ensureDatabaseSchema();
+  const db = getDbClient();
+  const missing = await db.execute({
+    sql: `SELECT u.id, u.name, u.email
+          FROM users u
+          LEFT JOIN user_profiles up ON up.user_id = u.id
+          WHERE up.user_id IS NULL
+          LIMIT 200`,
+    args: [],
+  });
+  for (const row of missing.rows) {
+    await ensureUserProfile({
+      id: String(row.id),
+      name: String(row.name || 'Reader'),
+      email: String(row.email || ''),
+    });
+  }
+}
+
+export function computeProfileAchievements(stats: {
+  finishedBooks: number;
+  totalTrackedBooks: number;
+  favoriteBooksCount: number;
+  totalPagesRead: number;
+  downloadsCount: number;
+}): DbProfileAchievement[] {
+  const defs: Array<{
+    id: string;
+    title: string;
+    description: string;
+    category: 'reading' | 'finishing' | 'library' | 'downloads';
+    current: number;
+    target: number;
+  }> = [
+    {
+      id: 'first-page',
+      title: 'First Chapter',
+      description: 'Open and start reading your first book on OpenPages.',
+      category: 'reading',
+      current: stats.totalTrackedBooks,
+      target: 1,
+    },
+    {
+      id: 'first-finish',
+      title: 'Cover to Cover',
+      description: 'Finish reading your first complete book.',
+      category: 'finishing',
+      current: stats.finishedBooks,
+      target: 1,
+    },
+    {
+      id: 'five-finished',
+      title: 'Dedicated Reader',
+      description: 'Complete 5 full books across any category.',
+      category: 'finishing',
+      current: stats.finishedBooks,
+      target: 5,
+    },
+    {
+      id: 'twenty-finished',
+      title: 'Master Scholar',
+      description: 'Complete 20 full books to climb the Global Top 100.',
+      category: 'finishing',
+      current: stats.finishedBooks,
+      target: 20,
+    },
+    {
+      id: 'hundred-pages',
+      title: 'Page Turner',
+      description: 'Read 100 cumulative pages across your reading history.',
+      category: 'reading',
+      current: stats.totalPagesRead,
+      target: 100,
+    },
+    {
+      id: 'thousand-pages',
+      title: 'Marathon Reader',
+      description: 'Read 1,000 cumulative pages on OpenPages.',
+      category: 'reading',
+      current: stats.totalPagesRead,
+      target: 1000,
+    },
+    {
+      id: 'curator',
+      title: 'Library Curator',
+      description: 'Save 5 favorite books to your personal library.',
+      category: 'library',
+      current: stats.favoriteBooksCount,
+      target: 5,
+    },
+    {
+      id: 'offline-collector',
+      title: 'Offline Collector',
+      description: 'Download a book edition locally for offline reading.',
+      category: 'downloads',
+      current: stats.downloadsCount,
+      target: 1,
+    },
+  ];
+
+  return defs.map((d) => ({
+    ...d,
+    unlocked: d.current >= d.target,
+    current: Math.min(d.current, d.target),
+  }));
+}
+
+export async function updateUserProfileRecord(
+  userId: string,
+  updates: {
+    name?: string;
+    username?: string;
+    bio?: string;
+    avatarUrl?: string;
+    isPublic?: boolean;
+  }
+): Promise<{ ok: true } | { ok: false; code: 'USERNAME_TAKEN'; error: string }> {
+  await ensureDatabaseSchema();
+  const db = getDbClient();
+  const user = await findUserById(userId);
+  if (!user) {
+    return { ok: false, code: 'USERNAME_TAKEN', error: 'User not found.' };
+  }
+
+  const currentProfile = await ensureUserProfile({
+    id: user.id,
+    name: user.name,
+    email: user.email,
+  });
+
+  const nextUsername =
+    typeof updates.username === 'string' && updates.username.trim()
+      ? updates.username.trim().toLowerCase()
+      : currentProfile.username;
+
+  if (nextUsername !== currentProfile.username) {
+    const conflict = await db.execute({
+      sql: `SELECT user_id FROM user_profiles WHERE LOWER(username) = LOWER(?) AND user_id != ? LIMIT 1`,
+      args: [nextUsername, userId],
+    });
+    if (conflict.rows.length > 0) {
+      return {
+        ok: false,
+        code: 'USERNAME_TAKEN',
+        error: 'That username is already taken. Please choose another one.',
+      };
+    }
+  }
+
+  const nextBio =
+    typeof updates.bio === 'string' ? updates.bio.trim().slice(0, 280) : currentProfile.bio;
+  const nextAvatar =
+    typeof updates.avatarUrl === 'string' ? updates.avatarUrl : currentProfile.avatarUrl;
+  const nextPublic =
+    typeof updates.isPublic === 'boolean' ? updates.isPublic : currentProfile.isPublic;
+  const now = Date.now();
+
+  if (typeof updates.name === 'string' && updates.name.trim().length >= 2) {
+    await db.execute({
+      sql: `UPDATE users SET name = ? WHERE id = ?`,
+      args: [updates.name.trim().slice(0, 60), userId],
+    });
+  }
+
+  await db.execute({
+    sql: `UPDATE user_profiles
+          SET username = ?, bio = ?, avatar_url = ?, is_public = ?, updated_at = ?
+          WHERE user_id = ?`,
+    args: [nextUsername, nextBio, nextAvatar, nextPublic ? 1 : 0, now, userId],
+  });
+
+  return { ok: true };
+}
+
+export async function recordUserDownloadCount(
+  userId: string,
+  options: { increment?: boolean; minCount?: number }
+): Promise<number> {
+  await ensureDatabaseSchema();
+  const db = getDbClient();
+  const user = await findUserById(userId);
+  if (!user) return 0;
+
+  const current = await ensureUserProfile({
+    id: user.id,
+    name: user.name,
+    email: user.email,
+  });
+
+  let nextCount = current.downloadsCount;
+  if (options.increment) {
+    nextCount += 1;
+  }
+  if (typeof options.minCount === 'number' && Number.isFinite(options.minCount)) {
+    nextCount = Math.max(nextCount, Math.max(0, Math.min(5000, Math.round(options.minCount))));
+  }
+
+  if (nextCount !== current.downloadsCount) {
+    await db.execute({
+      sql: `UPDATE user_profiles SET downloads_count = ?, updated_at = ? WHERE user_id = ?`,
+      args: [nextCount, Date.now(), userId],
+    });
+  }
+  return nextCount;
+}
+
+export async function getGlobalTopReaders(limit = 100): Promise<DbGlobalReaderRow[]> {
+  await ensureAllRegisteredUserProfiles();
+  const db = getDbClient();
+  const safeLimit = Math.min(100, Math.max(1, Math.round(limit)));
+
+  const res = await db.execute({
+    sql: `SELECT
+            u.id AS user_id,
+            u.name AS name,
+            u.created_at AS joined_at,
+            up.username AS username,
+            up.bio AS bio,
+            up.avatar_url AS avatar_url,
+            up.downloads_count AS downloads_count,
+            COALESCE(rp_stats.finished_books, 0) AS finished_books,
+            COALESCE(rp_stats.in_progress_books, 0) AS in_progress_books,
+            COALESCE(rp_stats.total_pages_read, 0) AS total_pages_read,
+            COALESCE(lib_stats.favorite_count, 0) AS favorite_count
+          FROM users u
+          INNER JOIN user_profiles up ON up.user_id = u.id
+          LEFT JOIN (
+            SELECT
+              user_id,
+              SUM(CASE WHEN status = 'completed' OR progress_pct >= 98 THEN 1 ELSE 0 END) AS finished_books,
+              SUM(CASE WHEN status != 'completed' AND progress_pct < 98 AND total_pages > 1 THEN 1 ELSE 0 END) AS in_progress_books,
+              SUM(CASE WHEN total_pages > 1 THEN page_index + 1 ELSE 0 END) AS total_pages_read
+            FROM reading_progress
+            GROUP BY user_id
+          ) rp_stats ON rp_stats.user_id = u.id
+          LEFT JOIN (
+            SELECT user_id, COUNT(*) AS favorite_count
+            FROM user_library
+            GROUP BY user_id
+          ) lib_stats ON lib_stats.user_id = u.id
+          WHERE up.is_public = 1
+          ORDER BY
+            COALESCE(rp_stats.finished_books, 0) DESC,
+            COALESCE(rp_stats.total_pages_read, 0) DESC,
+            COALESCE(lib_stats.favorite_count, 0) DESC,
+            u.created_at ASC
+          LIMIT ?`,
+    args: [safeLimit],
+  });
+
+  return res.rows.map((row, idx) => ({
+    userId: String(row.user_id),
+    name: String(row.name || 'Reader'),
+    username: String(row.username || 'reader'),
+    bio: String(row.bio ?? ''),
+    avatarUrl: String(row.avatar_url ?? ''),
+    joinedAt: Number(row.joined_at ?? Date.now()),
+    finishedBooks: Number(row.finished_books ?? 0),
+    inProgressBooks: Number(row.in_progress_books ?? 0),
+    totalPagesRead: Number(row.total_pages_read ?? 0),
+    favoriteBooksCount: Number(row.favorite_count ?? 0),
+    downloadsCount: Number(row.downloads_count ?? 0),
+    rank: idx + 1,
+  }));
+}
+
+export async function searchPublicReaders(
+  query: string,
+  limit = 30
+): Promise<DbGlobalReaderRow[]> {
+  const leaderboard = await getGlobalTopReaders(100);
+  const rankMap = new Map<string, number>();
+  for (const row of leaderboard) {
+    rankMap.set(row.userId, row.rank);
+  }
+
+  const trimmed = query.trim().toLowerCase().replace(/^@+/, '');
+  if (!trimmed) {
+    return leaderboard.slice(0, Math.min(limit, 12));
+  }
+
+  const db = getDbClient();
+  const safeLimit = Math.min(50, Math.max(1, Math.round(limit)));
+  const pattern = `%${trimmed.replace(/[%_]/g, '')}%`;
+
+  const res = await db.execute({
+    sql: `SELECT
+            u.id AS user_id,
+            u.name AS name,
+            u.created_at AS joined_at,
+            up.username AS username,
+            up.bio AS bio,
+            up.avatar_url AS avatar_url,
+            up.downloads_count AS downloads_count,
+            COALESCE(rp_stats.finished_books, 0) AS finished_books,
+            COALESCE(rp_stats.in_progress_books, 0) AS in_progress_books,
+            COALESCE(rp_stats.total_pages_read, 0) AS total_pages_read,
+            COALESCE(lib_stats.favorite_count, 0) AS favorite_count
+          FROM users u
+          INNER JOIN user_profiles up ON up.user_id = u.id
+          LEFT JOIN (
+            SELECT
+              user_id,
+              SUM(CASE WHEN status = 'completed' OR progress_pct >= 98 THEN 1 ELSE 0 END) AS finished_books,
+              SUM(CASE WHEN status != 'completed' AND progress_pct < 98 AND total_pages > 1 THEN 1 ELSE 0 END) AS in_progress_books,
+              SUM(CASE WHEN total_pages > 1 THEN page_index + 1 ELSE 0 END) AS total_pages_read
+            FROM reading_progress
+            GROUP BY user_id
+          ) rp_stats ON rp_stats.user_id = u.id
+          LEFT JOIN (
+            SELECT user_id, COUNT(*) AS favorite_count
+            FROM user_library
+            GROUP BY user_id
+          ) lib_stats ON lib_stats.user_id = u.id
+          WHERE up.is_public = 1
+            AND (LOWER(u.name) LIKE ? OR LOWER(up.username) LIKE ?)
+          ORDER BY
+            CASE WHEN LOWER(up.username) = ? THEN 0 WHEN LOWER(up.username) LIKE ? THEN 1 ELSE 2 END,
+            COALESCE(rp_stats.finished_books, 0) DESC,
+            u.created_at ASC
+          LIMIT ?`,
+    args: [pattern, pattern, trimmed, `${trimmed}%`, safeLimit],
+  });
+
+  return res.rows.map((row) => {
+    const uid = String(row.user_id);
+    return {
+      userId: uid,
+      name: String(row.name || 'Reader'),
+      username: String(row.username || 'reader'),
+      bio: String(row.bio ?? ''),
+      avatarUrl: String(row.avatar_url ?? ''),
+      joinedAt: Number(row.joined_at ?? Date.now()),
+      finishedBooks: Number(row.finished_books ?? 0),
+      inProgressBooks: Number(row.in_progress_books ?? 0),
+      totalPagesRead: Number(row.total_pages_read ?? 0),
+      favoriteBooksCount: Number(row.favorite_count ?? 0),
+      downloadsCount: Number(row.downloads_count ?? 0),
+      rank: rankMap.get(uid) ?? 0,
+    };
+  });
+}
+
+export async function getReaderProfileView(
+  targetUserId: string,
+  viewerUserId: string
+): Promise<DbReaderProfileView | { privateProfile: true } | null> {
+  await ensureDatabaseSchema();
+  const db = getDbClient();
+
+  const user = await findUserById(targetUserId);
+  if (!user) return null;
+
+  const profile = await ensureUserProfile({
+    id: user.id,
+    name: user.name,
+    email: user.email,
+  });
+
+  const isOwnProfile = targetUserId === viewerUserId;
+  if (!profile.isPublic && !isOwnProfile) {
+    return { privateProfile: true };
+  }
+
+  const [progRes, libRes, leaderboard] = await Promise.all([
+    db.execute({
+      sql: `SELECT book_id, page_index, total_pages, chapter_title, title, author, cover_url, accent_hex, progress_pct, status, updated_at
+            FROM reading_progress
+            WHERE user_id = ? AND total_pages > 1
+            ORDER BY updated_at DESC
+            LIMIT 200`,
+      args: [targetUserId],
+    }),
+    db.execute({
+      sql: `SELECT book_id, book_json, saved_at
+            FROM user_library
+            WHERE user_id = ?
+            ORDER BY saved_at DESC
+            LIMIT 200`,
+      args: [targetUserId],
+    }),
+    getGlobalTopReaders(100),
+  ]);
+
+  let finishedBooks = 0;
+  let inProgressBooks = 0;
+  let totalPagesRead = 0;
+
+  const readingHistory: DbProfileReadingRecord[] = [];
+  for (const row of progRes.rows) {
+    const totalPages = Math.max(1, Number(row.total_pages ?? 1));
+    const pageIndex = Math.max(0, Math.min(totalPages - 1, Number(row.page_index ?? 0)));
+    const progressPct = Math.min(
+      100,
+      Math.max(1, Number(row.progress_pct ?? Math.round(((pageIndex + 1) / totalPages) * 100)))
+    );
+    const isCompleted = String(row.status) === 'completed' || progressPct >= 98;
+    if (isCompleted) finishedBooks += 1;
+    else inProgressBooks += 1;
+    totalPagesRead += pageIndex + 1;
+
+    if (readingHistory.length < 24) {
+      readingHistory.push({
+        bookId: String(row.book_id),
+        title: row.title ? String(row.title) : 'Untitled Book',
+        author: row.author ? String(row.author) : 'OpenPages Library',
+        coverUrl: row.cover_url ? String(row.cover_url) : undefined,
+        accentHex: row.accent_hex ? String(row.accent_hex) : undefined,
+        chapterTitle: row.chapter_title ? String(row.chapter_title) : undefined,
+        pageIndex,
+        totalPages,
+        progressPct: isCompleted ? 100 : progressPct,
+        status: isCompleted ? 'completed' : 'reading',
+        updatedAt: Number(row.updated_at ?? Date.now()),
+      });
+    }
+  }
+
+  const favoriteBooks: DbProfileFavoriteBook[] = [];
+  let favoriteBooksCount = 0;
+  for (const row of libRes.rows) {
+    try {
+      const parsed = JSON.parse(String(row.book_json)) as Record<string, unknown>;
+      favoriteBooksCount += 1;
+      if (favoriteBooks.length < 24) {
+        favoriteBooks.push({
+          id: String(row.book_id),
+          title: typeof parsed.title === 'string' ? parsed.title : 'Saved Book',
+          author: typeof parsed.author === 'string' ? parsed.author : 'OpenPages Library',
+          coverUrl: typeof parsed.coverUrl === 'string' ? parsed.coverUrl : undefined,
+          accentHex: typeof parsed.accentHex === 'string' ? parsed.accentHex : undefined,
+          category: typeof parsed.category === 'string' ? parsed.category : 'Classics',
+          year: Number(parsed.year) || 2020,
+        });
+      }
+    } catch {
+      // Skip malformed entry
+    }
+  }
+
+  const globalRank =
+    leaderboard.find((entry) => entry.userId === targetUserId)?.rank ?? null;
+
+  const stats: DbReaderProfileStats = {
+    finishedBooks,
+    inProgressBooks,
+    totalTrackedBooks: finishedBooks + inProgressBooks,
+    favoriteBooksCount,
+    totalPagesRead,
+    downloadsCount: profile.downloadsCount,
+    globalRank,
+  };
+
+  return {
+    userId: user.id,
+    name: user.name,
+    username: profile.username,
+    bio: profile.bio,
+    avatarUrl: profile.avatarUrl,
+    isPublic: profile.isPublic,
+    joinedAt: user.created_at,
+    isOwnProfile,
+    stats,
+    readingHistory,
+    favoriteBooks,
+    achievements: computeProfileAchievements(stats),
+  };
+}
+
+export async function findUserIdByUsername(username: string): Promise<string | null> {
+  await ensureAllRegisteredUserProfiles();
+  const db = getDbClient();
+  const cleaned = username.trim().toLowerCase().replace(/^@+/, '');
+  if (!cleaned) return null;
+  const res = await db.execute({
+    sql: `SELECT user_id FROM user_profiles WHERE LOWER(username) = LOWER(?) LIMIT 1`,
+    args: [cleaned],
+  });
+  return res.rows[0]?.user_id ? String(res.rows[0].user_id) : null;
+}
+
