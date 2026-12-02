@@ -30,10 +30,12 @@ import {
   findOtpChallengeById,
   findUserByEmail,
   findUserById,
+  getUnfinishedBooksForUser,
   getUserBundle,
   incrementOtpAttempts,
   insertOtpChallenge,
   isTursoConfigured,
+  markReadingReminderSent,
   removeSavedBook,
   revokeAllUserSessions,
   revokeUserSession,
@@ -54,7 +56,13 @@ import {
   sendLoginNotificationEmail,
   sendOtpEmail,
   sendSupportQuestionEmail,
+  sendUnfinishedBooksReminderEmail,
 } from './email.ts';
+import {
+  buildReadingHistoryUrl,
+  processDueReadingReminders,
+  rememberPublicOrigin,
+} from './reminders.ts';
 import {
   authenticateWorkosCallbackCode,
   buildWorkosAuthorizationUrl,
@@ -364,6 +372,7 @@ async function requireAuth(
     provider,
   };
   req.rawToken = token;
+  rememberPublicOrigin(resolveRequestOrigin(req));
   next();
 }
 
@@ -1241,6 +1250,10 @@ export function createApiApp(): express.Express {
             120,
             Math.max(5, Math.round(Number(body.dailyPageGoal) || 25))
           ),
+          readingRemindersEnabled:
+            typeof body.readingRemindersEnabled === 'boolean'
+              ? body.readingRemindersEnabled
+              : undefined,
         };
         await upsertUserPreferences(req.authUser!.sub, prefs);
         res.json({ ok: true, preferences: prefs });
@@ -1250,6 +1263,106 @@ export function createApiApp(): express.Express {
       }
     }
   );
+
+  // Per-user cooldown for manual unfinished-book reminder email tests (60 seconds)
+  const manualReminderCooldowns = new Map<string, number>();
+
+  app.post(
+    '/api/user/reminders/send-now',
+    requireAuth,
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        const userId = req.authUser!.sub;
+        const now = Date.now();
+        const lastAttempt = manualReminderCooldowns.get(userId) ?? 0;
+        const remainingMs = 60_000 - (now - lastAttempt);
+        if (remainingMs > 0) {
+          const secs = Math.ceil(remainingMs / 1000);
+          res.status(429).json({
+            error: `Please wait ${secs}s before sending another reminder email.`,
+          });
+          return;
+        }
+
+        if (!isSmtpConfigured()) {
+          res.status(503).json({
+            error:
+              'Email delivery is not configured yet on the server. Add SMTP_USER and SMTP_APP_PASSWORD in Secrets.',
+          });
+          return;
+        }
+
+        const unfinishedBooks = await getUnfinishedBooksForUser(userId, 4);
+        if (unfinishedBooks.length === 0) {
+          res.status(400).json({
+            error:
+              'You do not have any unfinished books in your Reading History yet. Open a book and read a page first.',
+          });
+          return;
+        }
+
+        const historyUrl = buildReadingHistoryUrl(resolveRequestOrigin(req));
+        await sendUnfinishedBooksReminderEmail({
+          to: req.authUser!.email,
+          name: req.authUser!.name,
+          books: unfinishedBooks,
+          readingHistoryUrl: historyUrl,
+          intervalDays: 2,
+        });
+        await markReadingReminderSent(
+          userId,
+          unfinishedBooks.map((b) => b.bookId),
+          now
+        );
+        if (manualReminderCooldowns.size > 500) {
+          manualReminderCooldowns.clear();
+        }
+        manualReminderCooldowns.set(userId, now);
+
+        res.json({
+          ok: true,
+          sentTo: req.authUser!.email,
+          bookCount: unfinishedBooks.length,
+        });
+      } catch (err) {
+        console.error('[user/reminders/send-now]', err);
+        res.status(500).json({
+          error: 'Could not send reminder email right now. Please try again shortly.',
+        });
+      }
+    }
+  );
+
+  // Optional external cron trigger protected by constant-time secret verification
+  app.post('/api/cron/reading-reminders', async (req, res) => {
+    const configuredSecret = readServerEnv('REMINDER_CRON_SECRET');
+    if (!configuredSecret) {
+      res.status(503).json({
+        error: 'External reminder cron secret is not configured on the server.',
+      });
+      return;
+    }
+
+    const authHeader = req.headers.authorization || '';
+    const bearerSecret = authHeader.startsWith('Bearer ')
+      ? authHeader.slice(7).trim()
+      : '';
+    const headerSecret =
+      typeof req.headers['x-cron-secret'] === 'string'
+        ? req.headers['x-cron-secret'].trim()
+        : '';
+    const provided = bearerSecret || headerSecret;
+
+    const a = Buffer.from(provided, 'utf8');
+    const b = Buffer.from(configuredSecret, 'utf8');
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+      res.status(401).json({ error: 'Unauthorized cron trigger.' });
+      return;
+    }
+
+    const result = await processDueReadingReminders(resolveRequestOrigin(req));
+    res.json({ ok: true, ...result });
+  });
 
   // Record a reader search query to power personalized recommendations and slider
   app.post(

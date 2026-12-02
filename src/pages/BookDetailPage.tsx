@@ -41,6 +41,7 @@ interface BookDetailPageProps {
   onBack: () => void;
   onReadNow: (id: BookCoverId) => void;
   onListenNow?: (id: BookCoverId) => void;
+  onDownloadBook?: (id: BookCoverId) => void;
   onAddToQueue?: (book: CatalogBook) => void;
   onToggleSave: (id: BookCoverId) => void;
   onSelectBook: (id: BookCoverId) => void;
@@ -60,6 +61,7 @@ export function BookDetailPage({
   onBack,
   onReadNow,
   onListenNow,
+  onDownloadBook,
   onAddToQueue,
   onToggleSave,
   onSelectBook,
@@ -458,19 +460,29 @@ export function BookDetailPage({
 
               <button
                 type="button"
-                onClick={() => setDownloadModalOpen(true)}
+                onClick={() => {
+                  if (!isAuthenticated) {
+                    if (onDownloadBook) {
+                      onDownloadBook(book.id);
+                    } else {
+                      onReadNow(book.id);
+                    }
+                    return;
+                  }
+                  setDownloadModalOpen(true);
+                }}
                 className={`w-full sm:w-auto justify-center h-11 sm:h-12 px-5 rounded-xl border text-[14px] font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer whitespace-nowrap ${
-                  isDownloaded
+                  isAuthenticated && isDownloaded
                     ? 'border-[#00A9B5]/60 bg-[#00A9B5]/12 text-[#008C96] dark:text-[#00A9B5] hover:border-[#00A9B5]'
                     : 'border-[#141414]/20 dark:border-white/15 bg-white/75 dark:bg-white/5 text-[#141414] dark:text-[#F3F4F6] hover:border-[#00A9B5] dark:hover:border-[#00A9B5]'
                 }`}
               >
-                {isDownloaded ? (
+                {isAuthenticated && isDownloaded ? (
                   <CheckCircle2 className="w-4 h-4 shrink-0" />
                 ) : (
                   <Download className="w-4 h-4 shrink-0" />
                 )}
-                <span>Download Book</span>
+                <span>{!isAuthenticated ? 'Sign In to Download' : 'Download Book'}</span>
               </button>
             </div>
 
@@ -891,13 +903,15 @@ export function BookDetailPage({
           </div>
         </section>
       )}
-      {/* Select Edition EPUB Download Modal */}
-      <SelectEditionDownloadModal
-        open={downloadModalOpen}
-        details={details}
-        onClose={() => setDownloadModalOpen(false)}
-        onOpenDownloads={onOpenDownloads}
-      />
+      {/* Select Edition EPUB Download Modal (Authenticated Users Only) */}
+      {isAuthenticated && (
+        <SelectEditionDownloadModal
+          open={downloadModalOpen}
+          details={details}
+          onClose={() => setDownloadModalOpen(false)}
+          onOpenDownloads={onOpenDownloads}
+        />
+      )}
     </motion.div>
   );
 }

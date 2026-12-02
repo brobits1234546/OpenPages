@@ -147,6 +147,14 @@ export async function ensureDatabaseSchema(): Promise<void> {
         )`,
         `CREATE INDEX IF NOT EXISTS idx_user_search_recent
           ON user_search_history (user_id, last_searched_at DESC)`,
+        `CREATE TABLE IF NOT EXISTS reading_reminder_state (
+          user_id TEXT PRIMARY KEY,
+          enabled INTEGER NOT NULL DEFAULT 1,
+          interval_days INTEGER NOT NULL DEFAULT 2,
+          last_sent_at INTEGER NOT NULL DEFAULT 0,
+          last_book_ids_json TEXT NOT NULL DEFAULT '[]',
+          updated_at INTEGER NOT NULL
+        )`,
       ],
       'write'
     );
@@ -188,6 +196,27 @@ export interface DbUserPreferences {
   fontScale: 'Standard' | 'Editorial' | 'Large';
   audioSpeed: '1.0x' | '1.25x' | '1.5x';
   dailyPageGoal: number;
+  readingRemindersEnabled?: boolean;
+}
+
+export interface DbUnfinishedBookRow {
+  bookId: string;
+  title: string;
+  author: string;
+  chapterTitle?: string;
+  pageIndex: number;
+  totalPages: number;
+  progressPct: number;
+  updatedAt: number;
+}
+
+export interface DbDueReminderCandidate {
+  userId: string;
+  email: string;
+  name: string;
+  intervalDays: number;
+  lastSentAt: number;
+  books: DbUnfinishedBookRow[];
 }
 
 export async function findUserByEmail(email: string): Promise<DbUserRow | null> {
@@ -571,7 +600,7 @@ export async function getUserBundle(userId: string): Promise<{
   await ensureDatabaseSchema();
   const db = getDbClient();
 
-  const [libRes, progRes, prefRes, searchRes] = await Promise.all([
+  const [libRes, progRes, prefRes, searchRes, reminderRes] = await Promise.all([
     db.execute({
       sql: `SELECT book_id, book_json, saved_at FROM user_library WHERE user_id = ? ORDER BY saved_at DESC`,
       args: [userId],
@@ -589,6 +618,11 @@ export async function getUserBundle(userId: string): Promise<{
     db.execute({
       sql: `SELECT query_norm, query_text, subjects_json, authors_json, search_count, last_searched_at
             FROM user_search_history WHERE user_id = ? ORDER BY last_searched_at DESC LIMIT 20`,
+      args: [userId],
+    }),
+    db.execute({
+      sql: `SELECT enabled, interval_days, last_sent_at
+            FROM reading_reminder_state WHERE user_id = ? LIMIT 1`,
       args: [userId],
     }),
   ]);
@@ -626,6 +660,7 @@ export async function getUserBundle(userId: string): Promise<{
   }
 
   const prefRow = prefRes.rows[0];
+  const reminderRow = reminderRes.rows[0];
   const preferences: DbUserPreferences = {
     dashTheme: prefRow?.dash_theme === 'dark' ? 'dark' : 'light',
     readerFont:
@@ -646,6 +681,8 @@ export async function getUserBundle(userId: string): Promise<{
       120,
       Math.max(5, Number(prefRow?.daily_page_goal ?? 25))
     ),
+    readingRemindersEnabled:
+      reminderRow === undefined ? true : Number(reminderRow.enabled ?? 1) === 1,
   };
 
   const searchHistory: DbSearchHistoryEntry[] = [];
@@ -798,6 +835,7 @@ export async function upsertUserPreferences(
 ): Promise<void> {
   await ensureDatabaseSchema();
   const db = getDbClient();
+  const now = Date.now();
   await db.execute({
     sql: `INSERT INTO user_preferences (
             user_id, dash_theme, reader_font, font_scale, audio_speed, daily_page_goal, updated_at
@@ -816,9 +854,21 @@ export async function upsertUserPreferences(
       prefs.fontScale,
       prefs.audioSpeed,
       prefs.dailyPageGoal,
-      Date.now(),
+      now,
     ],
   });
+
+  if (typeof prefs.readingRemindersEnabled === 'boolean') {
+    await db.execute({
+      sql: `INSERT INTO reading_reminder_state (
+              user_id, enabled, interval_days, last_sent_at, last_book_ids_json, updated_at
+            ) VALUES (?, ?, 2, 0, '[]', ?)
+            ON CONFLICT(user_id) DO UPDATE SET
+              enabled = excluded.enabled,
+              updated_at = excluded.updated_at`,
+      args: [userId, prefs.readingRemindersEnabled ? 1 : 0, now],
+    });
+  }
 }
 
 export async function saveSupportMessage(entry: {
@@ -917,5 +967,115 @@ export async function clearUserSearchHistory(userId: string): Promise<void> {
   await db.execute({
     sql: `DELETE FROM user_search_history WHERE user_id = ?`,
     args: [userId],
+  });
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+export async function getUnfinishedBooksForUser(
+  userId: string,
+  limit = 4
+): Promise<DbUnfinishedBookRow[]> {
+  await ensureDatabaseSchema();
+  const db = getDbClient();
+  const safeLimit = Math.min(10, Math.max(1, Math.round(limit)));
+  const res = await db.execute({
+    sql: `SELECT book_id, title, author, chapter_title, page_index, total_pages, progress_pct, updated_at
+          FROM reading_progress
+          WHERE user_id = ?
+            AND status != 'completed'
+            AND progress_pct < 98
+            AND total_pages > 1
+          ORDER BY updated_at DESC
+          LIMIT ?`,
+    args: [userId, safeLimit],
+  });
+
+  return res.rows.map((row) => {
+    const totalPages = Math.max(1, Number(row.total_pages ?? 1));
+    const pageIndex = Math.max(0, Math.min(totalPages - 1, Number(row.page_index ?? 0)));
+    const progressPct = Math.min(
+      99,
+      Math.max(1, Number(row.progress_pct ?? Math.round(((pageIndex + 1) / totalPages) * 100)))
+    );
+    return {
+      bookId: String(row.book_id),
+      title: row.title ? String(row.title) : 'Untitled Book',
+      author: row.author ? String(row.author) : 'OpenPages Library',
+      chapterTitle: row.chapter_title ? String(row.chapter_title) : undefined,
+      pageIndex,
+      totalPages,
+      progressPct,
+      updatedAt: Number(row.updated_at ?? Date.now()),
+    };
+  });
+}
+
+export async function findDueUnfinishedBookReminders(
+  nowMs = Date.now()
+): Promise<DbDueReminderCandidate[]> {
+  await ensureDatabaseSchema();
+  const db = getDbClient();
+
+  // Select users with reminders enabled who have unfinished books untouched for >= interval_days (default 2 days)
+  // and haven't already been emailed within the last interval_days.
+  const eligibleRes = await db.execute({
+    sql: `SELECT
+            u.id AS user_id,
+            u.email AS email,
+            u.name AS name,
+            COALESCE(rrs.interval_days, 2) AS interval_days,
+            COALESCE(rrs.last_sent_at, 0) AS last_sent_at,
+            MAX(rp.updated_at) AS latest_read_at
+          FROM users u
+          INNER JOIN reading_progress rp
+            ON rp.user_id = u.id
+            AND rp.status != 'completed'
+            AND rp.progress_pct < 98
+            AND rp.total_pages > 1
+          LEFT JOIN reading_reminder_state rrs
+            ON rrs.user_id = u.id
+          WHERE COALESCE(rrs.enabled, 1) = 1
+          GROUP BY u.id, u.email, u.name, rrs.interval_days, rrs.last_sent_at
+          HAVING (? - MAX(rp.updated_at)) >= (COALESCE(rrs.interval_days, 2) * ?)
+             AND (? - COALESCE(rrs.last_sent_at, 0)) >= (COALESCE(rrs.interval_days, 2) * ?)
+          LIMIT 50`,
+    args: [nowMs, DAY_MS, nowMs, DAY_MS],
+  });
+
+  const candidates: DbDueReminderCandidate[] = [];
+  for (const row of eligibleRes.rows) {
+    const userId = String(row.user_id);
+    const books = await getUnfinishedBooksForUser(userId, 4);
+    if (books.length === 0) continue;
+    candidates.push({
+      userId,
+      email: String(row.email),
+      name: String(row.name || 'Reader'),
+      intervalDays: Math.max(1, Number(row.interval_days ?? 2)),
+      lastSentAt: Number(row.last_sent_at ?? 0),
+      books,
+    });
+  }
+
+  return candidates;
+}
+
+export async function markReadingReminderSent(
+  userId: string,
+  bookIds: string[],
+  sentAt = Date.now()
+): Promise<void> {
+  await ensureDatabaseSchema();
+  const db = getDbClient();
+  await db.execute({
+    sql: `INSERT INTO reading_reminder_state (
+            user_id, enabled, interval_days, last_sent_at, last_book_ids_json, updated_at
+          ) VALUES (?, 1, 2, ?, ?, ?)
+          ON CONFLICT(user_id) DO UPDATE SET
+            last_sent_at = excluded.last_sent_at,
+            last_book_ids_json = excluded.last_book_ids_json,
+            updated_at = excluded.updated_at`,
+    args: [userId, sentAt, JSON.stringify(bookIds.slice(0, 8)), sentAt],
   });
 }

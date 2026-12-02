@@ -1,10 +1,15 @@
 import { useState } from 'react';
 import { motion } from 'motion/react';
 import { ArrowUpLeft, Bell } from 'lucide-react';
+import { LandingPlansSection } from './LandingPlansSection';
 
 const MARQUEE_ITEMS = Array.from({ length: 12 }, (_, index) => index);
 
-export function TrendingSection() {
+interface TrendingSectionProps {
+  onStartFree?: () => void;
+}
+
+export function TrendingSection({ onStartFree }: TrendingSectionProps) {
   const [bellNotified, setBellNotified] = useState(false);
   const [bellRingCount, setBellRingCount] = useState(0);
 
@@ -63,6 +68,9 @@ export function TrendingSection() {
           ))}
         </div>
       </motion.div>
+
+      {/* Free, Monthly (Blurred), and Yearly (Blurred) Plans Directly Under the Marquee */}
+      <LandingPlansSection onStartFree={onStartFree ?? (() => {})} />
 
       {/* Editorial Statement & Dual-Square Action Cluster */}
       <div className="pt-8 sm:pt-10 lg:pt-12 flex flex-col sm:flex-row sm:items-center justify-between gap-7 sm:gap-10">

@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { createApiApp } from './server/app.ts';
 import { ensureDatabaseSchema, isTursoConfigured } from './server/db.ts';
+import { startReadingReminderScheduler } from './server/reminders.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT) || 3000;
@@ -47,6 +48,7 @@ async function startServer() {
         isTursoConfigured() ? 'turso' : 'local'
       })`
     );
+    startReadingReminderScheduler();
   });
 }
 

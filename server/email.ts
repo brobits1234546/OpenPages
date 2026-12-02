@@ -436,3 +436,223 @@ export async function sendSupportQuestionEmail(options: {
     html,
   });
 }
+
+export interface UnfinishedBookReminderItem {
+  title: string;
+  author: string;
+  chapterTitle?: string;
+  pageIndex: number;
+  totalPages: number;
+  progressPct: number;
+  updatedAt: number;
+}
+
+function sanitizeHttpUrl(rawUrl: string): string {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return parsed.toString();
+    }
+  } catch {
+    // Fall back below
+  }
+  return 'http://localhost:3000/?section=history';
+}
+
+function describeIdleDuration(updatedAtMs: number): string {
+  const diffDays = Math.max(0, Math.floor((Date.now() - updatedAtMs) / (24 * 60 * 60 * 1000)));
+  if (diffDays === 0) return 'Read today';
+  if (diffDays === 1) return 'Last read 1 day ago';
+  return `Last read ${diffDays} days ago`;
+}
+
+export async function sendUnfinishedBooksReminderEmail(options: {
+  to: string;
+  name?: string;
+  books: UnfinishedBookReminderItem[];
+  readingHistoryUrl: string;
+  intervalDays?: number;
+}): Promise<void> {
+  if (options.books.length === 0) return;
+
+  const transporter = getTransporter();
+  const sender = readServerEnv('SMTP_USER');
+  const supportEmail = getSupportEmailAddress();
+  const intervalDays = Math.max(1, options.intervalDays ?? 2);
+
+  const firstName = (options.name || options.to.split('@')[0] || 'Reader')
+    .trim()
+    .split(/\s+/)[0];
+
+  const featuredBooks = options.books.slice(0, 4);
+  const topBook = featuredBooks[0];
+  const remainingCount = Math.max(0, options.books.length - 1);
+
+  const subject =
+    remainingCount > 0
+      ? `Continue reading "${topBook.title}" + ${remainingCount} more on OpenPages`
+      : `Continue reading "${topBook.title}" on OpenPages`;
+
+  const safeHistoryUrl = sanitizeHttpUrl(options.readingHistoryUrl);
+  const safeHistoryUrlAttr = escapeHtml(safeHistoryUrl);
+  const safeFirstName = escapeHtml(firstName);
+  const safeSupportEmail = escapeHtml(supportEmail);
+
+  const headline =
+    featuredBooks.length === 1
+      ? 'Your unfinished book is waiting'
+      : `You have ${featuredBooks.length} unfinished books waiting`;
+
+  const leadCopy =
+    featuredBooks.length === 1
+      ? `You left off on page ${topBook.pageIndex + 1} of ${topBook.totalPages} in "${topBook.title}". Jump back in whenever you have a few quiet minutes.`
+      : 'Pick up right where you left off in your library. Here are the unfinished books currently in your Reading History:';
+
+  const bookRowsHtml = featuredBooks
+    .map((book) => {
+      const safeTitle = escapeHtml(book.title);
+      const safeAuthor = escapeHtml(book.author);
+      const safeChapter = book.chapterTitle ? escapeHtml(book.chapterTitle) : '';
+      const pct = Math.min(99, Math.max(1, Math.round(book.progressPct)));
+      const idleLabel = escapeHtml(describeIdleDuration(book.updatedAt));
+      return `
+        <tr>
+          <td style="padding:14px 16px;border-bottom:1px solid #EAE4DB;">
+            <div style="font-family:Georgia,'Times New Roman',serif;font-size:16px;font-weight:700;color:#141414;line-height:1.3;">
+              ${safeTitle}
+            </div>
+            <div style="font-size:13px;color:#555049;margin-top:2px;">
+              ${safeAuthor}${safeChapter ? ` &middot; ${safeChapter}` : ''}
+            </div>
+            <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin-top:10px;">
+              <tr>
+                <td style="font-size:12px;font-weight:600;color:#4E4A43;">
+                  Page ${book.pageIndex + 1} of ${book.totalPages} &middot; ${idleLabel}
+                </td>
+                <td align="right" style="font-size:12px;font-weight:700;color:#008C96;">
+                  ${pct}%
+                </td>
+              </tr>
+            </table>
+            <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin-top:6px;background-color:#E5DFD6;border-radius:999px;overflow:hidden;">
+              <tr>
+                <td width="${pct}%" style="height:6px;background-color:#141414;font-size:0;line-height:0;">&nbsp;</td>
+                <td width="${100 - pct}%" style="height:6px;font-size:0;line-height:0;">&nbsp;</td>
+              </tr>
+            </table>
+          </td>
+        </tr>`;
+    })
+    .join('');
+
+  const html = `<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>${escapeHtml(subject)}</title>
+  </head>
+  <body style="margin:0;padding:0;background-color:#F4F1EC;color:#141414;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;">
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#F4F1EC;padding:40px 16px;">
+      <tr>
+        <td align="center">
+          <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width:540px;background-color:#FFFFFF;border:1px solid #E2DCD3;border-radius:14px;overflow:hidden;">
+            <tr>
+              <td style="padding:26px 32px 20px;border-bottom:1px solid #EFECE6;">
+                <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
+                  <tr>
+                    <td style="font-size:23px;font-weight:800;letter-spacing:-0.04em;color:#141414;line-height:1;">
+                      OpenPages<span style="color:#00A9B5;">.</span>
+                    </td>
+                    <td align="right" style="font-size:12px;font-weight:600;color:#6E685F;">
+                      Reading Reminder
+                    </td>
+                  </tr>
+                </table>
+              </td>
+            </tr>
+
+            <tr>
+              <td style="padding:30px 32px 26px;">
+                <h1 style="margin:0 0 12px;font-family:Georgia,'Times New Roman',serif;font-size:24px;line-height:1.25;font-weight:700;color:#141414;">
+                  ${escapeHtml(headline)}
+                </h1>
+                <p style="margin:0 0 22px;font-size:15px;line-height:1.65;color:#3C3934;">
+                  Hi ${safeFirstName},<br /><br />
+                  ${escapeHtml(leadCopy)}
+                </p>
+
+                <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin:0 0 26px;background-color:#FAF8F5;border:1px solid #E2DCD3;border-radius:10px;overflow:hidden;">
+                  ${bookRowsHtml}
+                </table>
+
+                <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin:0 0 18px;">
+                  <tr>
+                    <td align="center">
+                      <a
+                        href="${safeHistoryUrlAttr}"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        style="display:inline-block;padding:13px 26px;background-color:#141414;color:#F5F2EE;font-size:14px;font-weight:700;text-decoration:none;border-radius:10px;letter-spacing:-0.01em;"
+                      >
+                        Go to Reading History &rarr;
+                      </a>
+                    </td>
+                  </tr>
+                </table>
+
+                <p style="margin:0;font-size:12.5px;line-height:1.55;color:#6E685F;text-align:center;">
+                  Or open this link directly:<br />
+                  <a href="${safeHistoryUrlAttr}" style="color:#008C96;text-decoration:underline;word-break:break-all;">
+                    ${safeHistoryUrlAttr}
+                  </a>
+                </p>
+              </td>
+            </tr>
+
+            <tr>
+              <td style="padding:20px 32px 26px;background-color:#FAF8F5;border-top:1px solid #EFECE6;">
+                <p style="margin:0 0 6px;font-size:12.5px;line-height:1.5;color:#4E4A43;">
+                  OpenPages sends a friendly reminder every ${intervalDays} days while you have unfinished books in progress. You can pause reminders anytime in Dashboard &rarr; Settings.
+                </p>
+                <p style="margin:0;font-size:12px;color:#8A8379;">
+                  Need help? Contact
+                  <a href="mailto:${safeSupportEmail}" style="color:#008C96;font-weight:600;text-decoration:underline;">
+                    ${safeSupportEmail}
+                  </a>
+                </p>
+              </td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+    </table>
+  </body>
+</html>`;
+
+  const textLines = [
+    `OpenPages — ${headline}`,
+    '',
+    `Hi ${firstName},`,
+    '',
+    leadCopy,
+    '',
+    ...featuredBooks.map(
+      (b) =>
+        `- ${b.title} by ${b.author} (Page ${b.pageIndex + 1} of ${b.totalPages}, ${Math.round(b.progressPct)}% complete)`
+    ),
+    '',
+    `Go to Reading History: ${safeHistoryUrl}`,
+    '',
+    `You receive this reminder every ${intervalDays} days for unfinished books. You can turn reminders off anytime in Settings.`,
+  ];
+
+  await transporter.sendMail({
+    from: `OpenPages <${sender}>`,
+    to: options.to,
+    replyTo: supportEmail,
+    subject,
+    text: textLines.join('\n'),
+    html,
+  });
+}

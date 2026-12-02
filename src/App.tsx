@@ -57,8 +57,26 @@ export default function App() {
     }
     return null;
   });
+  const [pendingDashboardSection, setPendingDashboardSection] = useState<
+    'history' | null
+  >(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const section = params.get('section')?.trim().toLowerCase();
+      if (section === 'history') {
+        params.delete('section');
+        const qs = params.toString();
+        const nextUrl = `${window.location.pathname}${qs ? `?${qs}` : ''}${window.location.hash}`;
+        window.history.replaceState({}, '', nextUrl);
+        return 'history';
+      }
+    } catch {
+      // Ignore query parse error
+    }
+    return null;
+  });
   const [currentRoute, setCurrentRoute] = useState<PageRoute>(() =>
-    authErrorNotice ? 'login' : 'home'
+    authErrorNotice || pendingDashboardSection === 'history' ? 'login' : 'home'
   );
   const [searchQuery, setSearchQuery] = useState('');
   const [savedIds, setSavedIds] = useState<BookCoverId[]>([
@@ -72,6 +90,7 @@ export default function App() {
   >(undefined);
   const [pendingReadBookId, setPendingReadBookId] = useState<BookCoverId | null>(null);
   const [pendingListenBookId, setPendingListenBookId] = useState<BookCoverId | null>(null);
+  const [pendingDownloadBookId, setPendingDownloadBookId] = useState<BookCoverId | null>(null);
   const [syncedPrefs, setSyncedPrefs] = useState<UserPreferencesPayload | null>(null);
   const [syncVersion, setSyncVersion] = useState(0);
   const audioPlayer = useAudiobookPlayer();
@@ -195,6 +214,7 @@ export default function App() {
     if (!signedInUser) {
       setPendingReadBookId(id);
       setPendingListenBookId(null);
+      setPendingDownloadBookId(null);
       setSelectedBookId(null);
       setCurrentRoute('login');
       return;
@@ -207,6 +227,7 @@ export default function App() {
     if (!signedInUser) {
       setPendingListenBookId(id);
       setPendingReadBookId(null);
+      setPendingDownloadBookId(null);
       setSelectedBookId(null);
       setCurrentRoute('login');
       return;
@@ -221,6 +242,18 @@ export default function App() {
     }
   };
 
+  const handleRequestDownloadBook = (id: BookCoverId) => {
+    if (!signedInUser) {
+      setPendingDownloadBookId(id);
+      setPendingReadBookId(null);
+      setPendingListenBookId(null);
+      setSelectedBookId(null);
+      setCurrentRoute('login');
+      return;
+    }
+    setSelectedBookId(id);
+  };
+
   const handleAddBookToQueue = (book: CatalogBook) => {
     registerBooks([book]);
     void audioPlayer.enqueueBook(book);
@@ -230,10 +263,12 @@ export default function App() {
     setMemoryAuthToken(token);
     const nextBookToRead = pendingReadBookId;
     const nextBookToListen = pendingListenBookId;
+    const nextBookToDownload = pendingDownloadBookId;
     setSignedInUser(user);
     setPendingReadBookId(null);
     setPendingListenBookId(null);
-    setSelectedBookId(nextBookToListen ?? null);
+    setPendingDownloadBookId(null);
+    setSelectedBookId(nextBookToListen ?? nextBookToDownload ?? null);
     setReadingBookId(nextBookToRead ?? null);
     setCurrentRoute('dashboard');
     void hydrateFromDatabase(user.email);
@@ -259,6 +294,7 @@ export default function App() {
     setReadingBookId(null);
     setPendingReadBookId(null);
     setPendingListenBookId(null);
+    setPendingDownloadBookId(null);
     setCurrentRoute('home');
   };
 
@@ -268,6 +304,7 @@ export default function App() {
     if (route === 'home') {
       setPendingReadBookId(null);
       setPendingListenBookId(null);
+      setPendingDownloadBookId(null);
     }
     if (signedInUser) {
       setCurrentRoute('dashboard');
@@ -380,6 +417,8 @@ export default function App() {
                 selectedBookId={selectedBookId}
                 audioPlayer={audioPlayer}
                 initialPreferences={syncedPrefs}
+                initialSection={pendingDashboardSection ?? undefined}
+                onConsumeInitialSection={() => setPendingDashboardSection(null)}
                 syncVersion={syncVersion}
                 onSelectBook={setSelectedBookId}
                 onCloseBook={() => setSelectedBookId(null)}
@@ -421,6 +460,7 @@ export default function App() {
                         onBack={() => setSelectedBookId(null)}
                         onReadNow={handleRequestReadBook}
                         onListenNow={handleRequestListenBook}
+                        onDownloadBook={handleRequestDownloadBook}
                         onToggleSave={handleToggleSave}
                         onSelectBook={setSelectedBookId}
                         onRegisterBooks={registerBooks}
@@ -439,7 +479,7 @@ export default function App() {
                         onExplore={scrollToCatalog}
                         onSelectBook={setSelectedBookId}
                       />
-                      <TrendingSection />
+                      <TrendingSection onStartFree={() => handleNavigate('login')} />
                       <HomeCuratedCatalog
                         searchQuery={searchQuery}
                         onClearSearch={() => setSearchQuery('')}
@@ -471,6 +511,10 @@ export default function App() {
                             ? 'Sign in or create an account to read this book.'
                             : pendingListenBookId
                             ? 'Sign in or create an account to listen to this audiobook.'
+                            : pendingDownloadBookId
+                            ? 'Sign in or create an account to download this book.'
+                            : pendingDashboardSection === 'history'
+                            ? 'Sign in to open your Reading History and continue your unfinished books.'
                             : undefined
                         }
                         initialError={authErrorNotice}

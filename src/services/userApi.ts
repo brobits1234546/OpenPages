@@ -8,6 +8,7 @@ export interface UserPreferencesPayload {
   fontScale: 'Standard' | 'Editorial' | 'Large';
   audioSpeed: '1.0x' | '1.25x' | '1.5x';
   dailyPageGoal: number;
+  readingRemindersEnabled?: boolean;
 }
 
 export interface SearchHistoryEntryPayload {
@@ -281,6 +282,16 @@ export async function syncUserPreferencesToDb(
   await apiFetch('/api/user/preferences', {
     method: 'PUT',
     body: JSON.stringify(prefs),
+  });
+}
+
+export async function sendReadingReminderNow(): Promise<{
+  ok: boolean;
+  sentTo: string;
+  bookCount: number;
+}> {
+  return apiFetch('/api/user/reminders/send-now', {
+    method: 'POST',
   });
 }
 
