@@ -1,6 +1,6 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { ArrowUpRight, Check } from 'lucide-react';
+import { ArrowUpRight } from 'lucide-react';
 import {
   CATALOG_BOOKS,
   type BookCategory,
@@ -9,8 +9,12 @@ import {
   type PageRoute,
 } from '../data/books';
 import { fetchRecommendedBooks, searchBooksApi } from '../services/booksApi';
+import { fetchReaderReviews, type ReaderReview } from '../services/reviewsApi';
 import { BookCoverArt } from './BookCoverArt';
 import { TiltBookCard } from './TiltBookCard';
+import { ReviewsMarquee } from './ReviewsMarquee';
+import { ReviewFormSection } from './ReviewFormSection';
+import { LandingStatsSection } from './LandingStatsSection';
 
 const FILTER_OPTIONS: ('All' | BookCategory)[] = [
   'All',
@@ -39,8 +43,28 @@ export function HomeCuratedCatalog({
   const [apiBooks, setApiBooks] = useState<CatalogBook[]>(() =>
     CATALOG_BOOKS.filter((book) => book.id !== 'psychology-of-money').slice(0, 8)
   );
-  const [digestEmail, setDigestEmail] = useState('');
-  const [digestJoined, setDigestJoined] = useState(false);
+  const [reviews, setReviews] = useState<ReaderReview[]>([]);
+  const [loadingReviews, setLoadingReviews] = useState(true);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setLoadingReviews(true);
+    fetchReaderReviews(controller.signal)
+      .then((rows) => {
+        if (!controller.signal.aborted) {
+          setReviews(rows);
+        }
+      })
+      .catch(() => {
+        // Keep empty list silently if offline
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setLoadingReviews(false);
+        }
+      });
+    return () => controller.abort();
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -72,11 +96,14 @@ export function HomeCuratedCatalog({
 
   const visibleBooks = apiBooks.slice(0, 8);
 
-  const handleDigestSubmit = (e: FormEvent) => {
-    e.preventDefault();
-    if (!digestEmail.trim()) return;
-    setDigestJoined(true);
-    setDigestEmail('');
+  const handleReviewSubmitted = (newReview: ReaderReview) => {
+    setReviews((prev) => [newReview, ...prev.filter((r) => r.id !== newReview.id)]);
+  };
+
+  const scrollToReviewForm = () => {
+    document
+      .getElementById('reader-review-form')
+      ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
   return (
@@ -95,7 +122,14 @@ export function HomeCuratedCatalog({
           className="h-[1px] w-full origin-left bg-[#B9B2AA]/90"
         />
 
-        <div className="pt-9 sm:pt-12 lg:pt-16 flex flex-col lg:flex-row lg:items-end justify-between gap-5 sm:gap-8">
+        {/* Live Reader Reviews Marquee directly on top of TOP BOOKS */}
+        <ReviewsMarquee
+          reviews={reviews}
+          loading={loadingReviews}
+          onScrollToForm={scrollToReviewForm}
+        />
+
+        <div className="pt-9 sm:pt-12 lg:pt-14 flex flex-col lg:flex-row lg:items-end justify-between gap-5 sm:gap-8">
           <div>
             <h2 className="font-display font-black uppercase tracking-[-0.03em] leading-[0.98] text-[clamp(1.85rem,6vw,3.1rem)] text-[#141414]">
               TOP BOOKS
@@ -246,91 +280,14 @@ export function HomeCuratedCatalog({
         </div>
       </section>
 
-      {/* Editorial Manifesto & Weekly Reading Digest Band */}
-      <section
-        aria-label="OpenPages Weekly Dispatch"
-        className="relative w-full px-4 sm:px-10 lg:px-14 pb-14 lg:pb-24"
-      >
-        <div className="border-t-[1.5px] border-b-[1.5px] border-[#181716] py-10 sm:py-14 lg:py-16 grid grid-cols-1 lg:grid-cols-12 gap-8 sm:gap-10 items-center">
-          <div className="lg:col-span-6 space-y-4 sm:space-y-5">
-            <div className="text-[12px] sm:text-[12.5px] font-semibold tracking-[0.14em] uppercase text-[#5A5651]">
-              02. Weekly Dispatch
-            </div>
-            <h2 className="font-display font-black uppercase tracking-[-0.03em] leading-[0.98] text-[clamp(1.7rem,6.5vw,2.95rem)] text-[#141414]">
-              CURATED BOOKS DELIVERED EVERY SUNDAY
-            </h2>
-            <p className="text-[14.5px] sm:text-[15.5px] leading-[1.6] text-[#3B3835] max-w-[490px]">
-              One Sunday essay, three hand-picked editions from our volunteer curators, and early access to newly restored classics.
-            </p>
-          </div>
+      {/* Sleek Reader Review Form (replaces Weekly Dispatch) */}
+      <ReviewFormSection
+        reviews={reviews}
+        onReviewSubmitted={handleReviewSubmitted}
+      />
 
-          <div className="lg:col-span-6 space-y-6 sm:space-y-7">
-            {/* Editorial Stats Strip */}
-            <div className="grid grid-cols-3 gap-3 sm:gap-6 pb-5 sm:pb-6 border-b border-[#B9B2AA]">
-              <div>
-                <div className="font-display font-black text-[22px] sm:text-[32px] leading-none text-[#141414] tabular-nums">
-                  20k+
-                </div>
-                <div className="mt-1.5 text-[11.5px] sm:text-[13px] font-medium text-[#4E4A45]">
-                  Open Titles
-                </div>
-              </div>
-              <div>
-                <div className="font-display font-black text-[22px] sm:text-[32px] leading-none text-[#00A9B5] tabular-nums">
-                  180+
-                </div>
-                <div className="mt-1.5 text-[11.5px] sm:text-[13px] font-medium text-[#4E4A45]">
-                  Volunteer Curators
-                </div>
-              </div>
-              <div>
-                <div className="font-display font-black text-[22px] sm:text-[32px] leading-none text-[#141414] tabular-nums">
-                  $0
-                </div>
-                <div className="mt-1.5 text-[11.5px] sm:text-[13px] font-medium text-[#4E4A45]">
-                  Always No Fees
-                </div>
-              </div>
-            </div>
-
-            {/* Crisp Newsletter Form */}
-            {digestJoined ? (
-              <motion.div
-                initial={{ opacity: 0, y: 8 }}
-                animate={{ opacity: 1, y: 0 }}
-                className="flex items-center gap-3 bg-white border-[1.5px] border-[#141414] px-5 py-4 text-[14.5px] font-semibold text-[#141414]"
-              >
-                <span className="w-6 h-6 bg-[#00A9B5] text-white inline-flex items-center justify-center shrink-0">
-                  <Check className="w-4 h-4" strokeWidth={2.5} />
-                </span>
-                <span>You&apos;re on the Sunday Dispatch list. Happy reading.</span>
-              </motion.div>
-            ) : (
-              <form
-                onSubmit={handleDigestSubmit}
-                className="flex flex-col sm:flex-row items-stretch gap-3"
-              >
-                <input
-                  type="email"
-                  required
-                  value={digestEmail}
-                  onChange={(e) => setDigestEmail(e.target.value)}
-                  placeholder="Enter your email address..."
-                  aria-label="Email address for Sunday Dispatch"
-                  className="flex-1 h-[48px] sm:h-[52px] bg-white px-4 text-[16px] sm:text-[14.5px] text-[#141414] placeholder:text-[#8E8983] border border-[#141414]/15 focus:border-[#141414] focus:outline-none transition-colors"
-                />
-                <motion.button
-                  type="submit"
-                  whileTap={{ scale: 0.97 }}
-                  className="h-[48px] sm:h-[52px] px-7 bg-[#141414] text-[#F5F2EE] text-[14px] font-semibold whitespace-nowrap shrink-0 hover:bg-[#242220] transition-colors cursor-pointer"
-                >
-                  Subscribe
-                </motion.button>
-              </form>
-            )}
-          </div>
-        </div>
-      </section>
+      {/* Live Community Ledger under the Review Form */}
+      <LandingStatsSection />
     </>
   );
 }

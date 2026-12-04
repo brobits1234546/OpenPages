@@ -78,8 +78,17 @@
   animation-play-state: paused;
 }
 
+.animate-reviews-marquee {
+  animation: horizontal-marquee 38s linear infinite;
+}
+
+.group\/reviews:hover .animate-reviews-marquee {
+  animation-play-state: paused;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .animate-horizontal-marquee {
+  .animate-horizontal-marquee,
+  .animate-reviews-marquee {
     animation: none;
   }
 }

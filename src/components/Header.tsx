@@ -167,7 +167,7 @@ export function Header({
                       : 'group-hover:text-[#F4F0EC]'
                   }`}
                 >
-                  Join
+                  Get Started
                 </span>
               </motion.button>
             )}
@@ -196,7 +196,7 @@ export function Header({
                     : 'text-[#141414] hover:bg-[#141414] hover:text-[#F4F0EC]'
                 }`}
               >
-                Join
+                Get Started
               </button>
             )}
 
@@ -284,7 +284,7 @@ export function Header({
                     }}
                     className="h-11 px-6 border-[1.5px] border-[#141414] text-[14px] font-semibold text-[#141414] hover:bg-[#141414] hover:text-[#F4F0EC] transition-colors cursor-pointer whitespace-nowrap"
                   >
-                    Join
+                    Get Started
                   </button>
                 )}
               </form>

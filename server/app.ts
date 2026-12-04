@@ -22,6 +22,7 @@ import {
   consumeOtpChallenge,
   countRecentOtpChallenges,
   createOrActivateUser,
+  createSiteReview,
   createUserSession,
   deleteReadingProgressBook,
   deleteUserSearch,
@@ -33,12 +34,14 @@ import {
   findUserById,
   findUserIdByUsername,
   getGlobalTopReaders,
+  getPublicPlatformStats,
   getReaderProfileView,
   getUnfinishedBooksForUser,
   getUserBundle,
   incrementOtpAttempts,
   insertOtpChallenge,
   isTursoConfigured,
+  listSiteReviews,
   markReadingReminderSent,
   recordUserDownloadCount,
   removeSavedBook,
@@ -1875,6 +1878,81 @@ export function createApiApp(): express.Express {
       }
     } finally {
       if (inactivityTimer) clearTimeout(inactivityTimer);
+    }
+  });
+
+  // Landing page Reader Reviews (GET for marquee, POST for review submission)
+  const reviewIpCooldown = new Map<string, number>();
+
+  app.get('/api/reviews', async (_req, res) => {
+    try {
+      res.setHeader('Cache-Control', 'no-store');
+      const reviews = await listSiteReviews(30);
+      res.json({ reviews });
+    } catch (err) {
+      console.error('[reviews GET]', err);
+      res.status(500).json({ error: 'Could not load reader reviews.' });
+    }
+  });
+
+  app.post('/api/reviews', async (req, res) => {
+    try {
+      const meta = getClientRequestMeta(req);
+      const clientKey = meta.ipAddress || 'anon';
+      const now = Date.now();
+      const lastPostAt = reviewIpCooldown.get(clientKey) ?? 0;
+      if (now - lastPostAt < 4000) {
+        res.status(429).json({ error: 'Please wait a moment before submitting another review.' });
+        return;
+      }
+
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const rawName = typeof body.name === 'string' ? body.name.trim().replace(/\s+/g, ' ') : '';
+      const rawComment = typeof body.comment === 'string' ? body.comment.trim().replace(/\s+/g, ' ') : '';
+      const numericRating = Number(body.rating);
+
+      if (rawName.length < 2 || rawName.length > 60) {
+        res.status(400).json({ error: 'Please enter your name (2–60 characters).' });
+        return;
+      }
+      if (!Number.isInteger(numericRating) || numericRating < 1 || numericRating > 5) {
+        res.status(400).json({ error: 'Please select a rating from 1 to 5.' });
+        return;
+      }
+      if (rawComment.length < 3 || rawComment.length > 280) {
+        res.status(400).json({ error: 'Please write a comment (3–280 characters).' });
+        return;
+      }
+
+      const review = await createSiteReview({
+        id: crypto.randomUUID(),
+        name: rawName,
+        rating: numericRating,
+        comment: rawComment,
+        createdAt: now,
+      });
+
+      if (reviewIpCooldown.size > 500) {
+        reviewIpCooldown.clear();
+      }
+      reviewIpCooldown.set(clientKey, now);
+
+      res.status(201).json({ ok: true, review });
+    } catch (err) {
+      console.error('[reviews POST]', err);
+      res.status(500).json({ error: 'Could not submit your review right now.' });
+    }
+  });
+
+  // Public platform aggregate stats (total readers, finished books, downloaded books)
+  app.get('/api/stats', async (_req, res) => {
+    try {
+      res.setHeader('Cache-Control', 'no-store');
+      const stats = await getPublicPlatformStats();
+      res.json(stats);
+    } catch (err) {
+      console.error('[stats GET]', err);
+      res.status(500).json({ error: 'Could not load platform statistics.' });
     }
   });
 

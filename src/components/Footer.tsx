@@ -36,7 +36,7 @@ export function Footer({ onNavigate }: FooterProps) {
             onClick={() => onNavigate('login')}
             className="inline-flex items-center gap-2 text-[14px] font-semibold text-[#141414] border-b-[1.5px] border-[#141414] pb-0.5 hover:opacity-70 transition-opacity cursor-pointer"
           >
-            <span>Sign In or Join</span>
+            <span>Get Started</span>
             <ArrowUpRight className="w-4 h-4" strokeWidth={2.2} />
           </button>
         </div>

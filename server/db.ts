@@ -174,6 +174,15 @@ export async function ensureDatabaseSchema(): Promise<void> {
         )`,
         `CREATE INDEX IF NOT EXISTS idx_profile_likes_target
           ON profile_likes (target_user_id)`,
+        `CREATE TABLE IF NOT EXISTS site_reviews (
+          id TEXT PRIMARY KEY,
+          name TEXT NOT NULL,
+          rating INTEGER NOT NULL,
+          comment TEXT NOT NULL,
+          created_at INTEGER NOT NULL
+        )`,
+        `CREATE INDEX IF NOT EXISTS idx_site_reviews_created
+          ON site_reviews (created_at DESC)`,
       ],
       'write'
     );
@@ -1870,4 +1879,101 @@ export async function findUserIdByUsername(username: string): Promise<string | n
   });
   return res.rows[0]?.user_id ? String(res.rows[0].user_id) : null;
 }
+
+// ---------------------------------------------------------------------------
+// Landing Page Reader Reviews (Review Form + Live Marquee)
+// ---------------------------------------------------------------------------
+
+export interface DbSiteReview {
+  id: string;
+  name: string;
+  rating: number;
+  comment: string;
+  createdAt: number;
+}
+
+export async function listSiteReviews(limit = 30): Promise<DbSiteReview[]> {
+  await ensureDatabaseSchema();
+  const db = getDbClient();
+  const safeLimit = Math.min(60, Math.max(1, Math.round(limit)));
+
+  const res = await db.execute({
+    sql: `SELECT id, name, rating, comment, created_at
+          FROM site_reviews
+          ORDER BY created_at DESC
+          LIMIT ?`,
+    args: [safeLimit],
+  });
+
+  return res.rows.map((row) => ({
+    id: String(row.id),
+    name: String(row.name || 'Reader'),
+    rating: Math.min(5, Math.max(1, Math.round(Number(row.rating ?? 5)))),
+    comment: String(row.comment || ''),
+    createdAt: Number(row.created_at ?? Date.now()),
+  }));
+}
+
+export async function createSiteReview(input: {
+  id: string;
+  name: string;
+  rating: number;
+  comment: string;
+  createdAt?: number;
+}): Promise<DbSiteReview> {
+  await ensureDatabaseSchema();
+  const db = getDbClient();
+  const createdAt = input.createdAt ?? Date.now();
+  const cleanName = input.name.trim().slice(0, 60);
+  const cleanRating = Math.min(5, Math.max(1, Math.round(input.rating)));
+  const cleanComment = input.comment.trim().slice(0, 320);
+
+  await db.execute({
+    sql: `INSERT INTO site_reviews (id, name, rating, comment, created_at)
+          VALUES (?, ?, ?, ?, ?)`,
+    args: [input.id, cleanName, cleanRating, cleanComment, createdAt],
+  });
+
+  return {
+    id: input.id,
+    name: cleanName,
+    rating: cleanRating,
+    comment: cleanComment,
+    createdAt,
+  };
+}
+
+export interface DbPublicPlatformStats {
+  totalReaders: number;
+  totalBooksFinished: number;
+  totalBooksDownloaded: number;
+}
+
+export async function getPublicPlatformStats(): Promise<DbPublicPlatformStats> {
+  await ensureDatabaseSchema();
+  const db = getDbClient();
+
+  const [usersRes, finishedRes, downloadsRes] = await Promise.all([
+    db.execute({
+      sql: `SELECT COUNT(*) AS cnt FROM users`,
+      args: [],
+    }),
+    db.execute({
+      sql: `SELECT COUNT(*) AS cnt FROM reading_progress
+            WHERE status = 'completed' OR progress_pct >= 98`,
+      args: [],
+    }),
+    db.execute({
+      sql: `SELECT COALESCE(SUM(downloads_count), 0) AS total FROM user_profiles`,
+      args: [],
+    }),
+  ]);
+
+  return {
+    totalReaders: Math.max(0, Number(usersRes.rows[0]?.cnt ?? 0)),
+    totalBooksFinished: Math.max(0, Number(finishedRes.rows[0]?.cnt ?? 0)),
+    totalBooksDownloaded: Math.max(0, Number(downloadsRes.rows[0]?.total ?? 0)),
+  };
+}
+
 
