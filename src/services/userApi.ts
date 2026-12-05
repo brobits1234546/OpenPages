@@ -31,6 +31,7 @@ export interface UserEntitlements {
   weeklyDownloadsUsed: number;
   weeklyDownloadLimit: number | null;
   weeklyDownloadsRemaining: number | null;
+  weeklyDownloadResetAt?: number | null;
   canUseAudiobooks: boolean;
   canUseMultiLanguage: boolean;
 }
@@ -43,9 +44,75 @@ export const DEFAULT_FREE_ENTITLEMENTS: UserEntitlements = {
   weeklyDownloadsUsed: 0,
   weeklyDownloadLimit: 4,
   weeklyDownloadsRemaining: 4,
+  weeklyDownloadResetAt: null,
   canUseAudiobooks: false,
   canUseMultiLanguage: false,
 };
+
+export interface DownloadLimitLiftInfo {
+  resetAt: number;
+  remainingMs: number;
+  isLifted: boolean;
+  dateTimeLabel: string;
+  countdownLabel: string;
+  summaryText: string;
+}
+
+export function getDownloadLimitLiftInfo(
+  resetAt?: number | null,
+  nowMs: number = Date.now()
+): DownloadLimitLiftInfo | null {
+  if (typeof resetAt !== 'number' || !Number.isFinite(resetAt) || resetAt <= 0) {
+    return null;
+  }
+
+  const remainingMs = Math.max(0, resetAt - nowMs);
+  const isLifted = remainingMs <= 0;
+
+  const resetDate = new Date(resetAt);
+  const nowDate = new Date(nowMs);
+  const showYear = resetDate.getFullYear() !== nowDate.getFullYear();
+
+  const dateTimeLabel = resetDate.toLocaleString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    ...(showYear ? { year: 'numeric' } : {}),
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+
+  let countdownLabel = 'now';
+  if (!isLifted) {
+    const totalSeconds = Math.ceil(remainingMs / 1000);
+    const days = Math.floor(totalSeconds / 86400);
+    const hours = Math.floor((totalSeconds % 86400) / 3600);
+    const minutes = Math.floor((totalSeconds % 3600) / 60);
+    const seconds = totalSeconds % 60;
+
+    if (days > 0) {
+      countdownLabel = `in ${days}d ${hours}h ${minutes}m`;
+    } else if (hours > 0) {
+      countdownLabel = `in ${hours}h ${minutes}m`;
+    } else if (minutes > 0) {
+      countdownLabel = `in ${minutes}m ${seconds}s`;
+    } else {
+      countdownLabel = `in ${seconds}s`;
+    }
+  }
+
+  const summaryText = isLifted
+    ? 'Your download limit has lifted — refresh to continue.'
+    : `Limit will be lifted off at ${dateTimeLabel} (${countdownLabel})`;
+
+  return {
+    resetAt,
+    remainingMs,
+    isLifted,
+    dateTimeLabel,
+    countdownLabel,
+    summaryText,
+  };
+}
 
 export interface UserDataBundle {
   savedBookIds: string[];
@@ -104,8 +171,15 @@ async function apiFetch<T>(
         : res.status === 404
         ? 'API server route not found (404). Make sure the app is running with the Node backend (npm start) rather than static-only hosting.'
         : `Request failed (${res.status})`;
-    const err = new Error(errMsg) as Error & { code?: string; status?: number };
+    const err = new Error(errMsg) as Error & {
+      code?: string;
+      status?: number;
+      entitlements?: UserEntitlements;
+    };
     if (typeof data.code === 'string') err.code = data.code;
+    if (data.entitlements && typeof data.entitlements === 'object') {
+      err.entitlements = data.entitlements as UserEntitlements;
+    }
     err.status = res.status;
     throw err;
   }

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
   BookOpen,
+  Clock,
   Download,
   FileCheck2,
   FolderDown,
@@ -35,6 +36,7 @@ import { formatEpubSize } from '../services/epubService';
 import type { UserEntitlements } from '../services/userApi';
 import { BookCoverArt } from './BookCoverArt';
 import { TiltBookCard } from './TiltBookCard';
+import { useDownloadLimitLift } from '../hooks/useDownloadLimitLift';
 
 interface DownloadsViewProps {
   entitlements?: UserEntitlements;
@@ -84,6 +86,10 @@ export function DownloadsView({
   const [searchQuery, setSearchQuery] = useState('');
   const [filterTab, setFilterTab] = useState<DownloadFilterTab>('all');
   const [sortOrder, setSortOrder] = useState<DownloadSortOrder>('newest');
+  const { isAtFreeLimit, liftInfo } = useDownloadLimitLift(
+    entitlements,
+    !entitlements?.isPro
+  );
 
   useEffect(() => {
     let mounted = true;
@@ -265,18 +271,42 @@ export function DownloadsView({
               <div className="font-display font-bold text-[24px] sm:text-[28px] leading-none text-[#141414] dark:text-[#F9FAFB] tabular-nums mt-1.5">
                 {entitlements?.weeklyDownloadsUsed ?? 0} / {entitlements?.weeklyDownloadLimit ?? 4}
               </div>
-              <div className="text-[12px] text-[#6A655F] dark:text-[#9CA3AF] mt-1 flex flex-wrap items-center gap-x-2">
-                <span>Free Plan</span>
-                {onUpgradePro && (
-                  <button
-                    type="button"
-                    onClick={onUpgradePro}
-                    className="font-semibold text-[#008C96] dark:text-[#29C8D3] hover:underline cursor-pointer"
-                  >
-                    Unlock Unlimited
-                  </button>
-                )}
-              </div>
+              {isAtFreeLimit && liftInfo ? (
+                <div className="text-[12px] text-[#92400E] dark:text-[#FCD34D] mt-1.5 space-y-0.5 tabular-nums">
+                  <div className="inline-flex items-center gap-1 font-semibold">
+                    <Clock className="w-3 h-3 shrink-0" />
+                    <span>
+                      {liftInfo.isLifted
+                        ? 'Limit lifted · Refresh'
+                        : `Lifts ${liftInfo.dateTimeLabel} (${liftInfo.countdownLabel})`}
+                    </span>
+                  </div>
+                  {onUpgradePro && (
+                    <div>
+                      <button
+                        type="button"
+                        onClick={onUpgradePro}
+                        className="font-semibold text-[#008C96] dark:text-[#29C8D3] hover:underline cursor-pointer"
+                      >
+                        Unlock Unlimited
+                      </button>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div className="text-[12px] text-[#6A655F] dark:text-[#9CA3AF] mt-1 flex flex-wrap items-center gap-x-2 tabular-nums">
+                  <span>Free Plan</span>
+                  {onUpgradePro && (
+                    <button
+                      type="button"
+                      onClick={onUpgradePro}
+                      className="font-semibold text-[#008C96] dark:text-[#29C8D3] hover:underline cursor-pointer"
+                    >
+                      Unlock Unlimited
+                    </button>
+                  )}
+                </div>
+              )}
             </>
           )}
         </div>

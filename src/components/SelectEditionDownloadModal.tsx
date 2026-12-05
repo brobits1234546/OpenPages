@@ -8,6 +8,7 @@ import {
   Calendar,
   Check,
   CheckCircle2,
+  Clock,
   Download,
   FileText,
   FolderDown,
@@ -48,6 +49,7 @@ import {
   normalizeDashboardTheme,
   type DashboardTheme,
 } from '../constants/themes';
+import { useDownloadLimitLift } from '../hooks/useDownloadLimitLift';
 
 interface SelectEditionDownloadModalProps {
   open: boolean;
@@ -112,6 +114,7 @@ export function SelectEditionDownloadModal({
     ? null
     : Math.max(0, entitlements?.weeklyDownloadsRemaining ?? weeklyLimit - weeklyUsed);
   const isAtFreeLimit = !isPro && weeklyRemaining !== null && weeklyRemaining <= 0;
+  const { liftInfo } = useDownloadLimitLift(entitlements, open && !isPro);
 
   const targetFileName = buildCorrectEpubFilename(details.book.title);
 
@@ -221,8 +224,15 @@ export function SelectEditionDownloadModal({
         onEntitlementsChange?.(quotaRes.entitlements);
       }
     } catch (err) {
-      const typedErr = err as Error & { code?: string; status?: number };
+      const typedErr = err as Error & {
+        code?: string;
+        status?: number;
+        entitlements?: UserEntitlements;
+      };
       setCheckingQuota(false);
+      if (typedErr.entitlements) {
+        onEntitlementsChange?.(typedErr.entitlements);
+      }
       if (typedErr.code === 'PRO_REQUIRED' || typedErr.status === 403) {
         onClose();
         onRequireProUpgrade?.();
@@ -313,11 +323,15 @@ export function SelectEditionDownloadModal({
                     >
                       Select Edition
                     </h2>
-                    <p className="text-[13.5px] font-semibold leading-snug text-[#2F2C28] dark:text-[#CBD5E1] mt-1">
+                    <p className="text-[13.5px] font-semibold leading-snug text-[#2F2C28] dark:text-[#CBD5E1] mt-1 tabular-nums">
                       {isPro
                         ? 'Unlimited offline EPUB downloads · OpenPages Pro'
                         : isAtFreeLimit
-                        ? 'Free weekly download limit reached (4 / 4)'
+                        ? `Free weekly download limit reached (${weeklyUsed} / ${weeklyLimit})${
+                            liftInfo && !liftInfo.isLifted
+                              ? ` · Lifts ${liftInfo.dateTimeLabel}`
+                              : ''
+                          }`
                         : `${weeklyRemaining} of ${weeklyLimit} weekly downloads left on Free Plan`}
                     </p>
                   </div>
@@ -367,6 +381,35 @@ export function SelectEditionDownloadModal({
 
               {/* Scrollable Content */}
               <div className="flex-1 overflow-y-auto px-5 sm:px-6 py-5 space-y-5">
+                {isAtFreeLimit && (
+                  <div className="rounded-xl border border-[#D97706]/35 bg-[#FEF3C7]/75 dark:bg-[#2A2012]/90 px-4 py-3.5 space-y-1.5 text-[13px] text-[#78350F] dark:text-[#FDE68A] tabular-nums">
+                    <div className="flex items-center gap-2 font-bold text-[#92400E] dark:text-[#FCD34D]">
+                      <Clock className="w-4 h-4 shrink-0" />
+                      <span>
+                        Weekly Download Limit Reached ({weeklyUsed} / {weeklyLimit})
+                      </span>
+                    </div>
+                    <p className="leading-relaxed">
+                      {liftInfo ? (
+                        liftInfo.isLifted ? (
+                          liftInfo.summaryText
+                        ) : (
+                          <>
+                            Your limit will be lifted off at{' '}
+                            <strong className="font-bold text-[#141414] dark:text-white">
+                              {liftInfo.dateTimeLabel}
+                            </strong>{' '}
+                            ({liftInfo.countdownLabel}) — or upgrade to Pro for unlimited
+                            downloads.
+                          </>
+                        )
+                      ) : (
+                        'You have used all 4 free weekly downloads. Upgrade to Pro for unlimited downloads.'
+                      )}
+                    </p>
+                  </div>
+                )}
+
                 {completedRecord && (
                   <div className="rounded-2xl border-2 border-[#00A9B5]/45 bg-[#00A9B5]/10 dark:bg-[#00A9B5]/15 p-4 space-y-3">
                     <div className="flex items-start gap-3">
@@ -738,7 +781,13 @@ export function SelectEditionDownloadModal({
                       className="flex-1 h-11 px-5 rounded-xl bg-[#141414] dark:bg-[#00A9B5] text-white dark:text-[#0B0E14] hover:bg-[#00A9B5] hover:text-white dark:hover:bg-[#19C4D0] disabled:opacity-45 text-[14px] font-bold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors whitespace-nowrap shadow-sm"
                     >
                       <Download className="w-4 h-4" strokeWidth={2.4} />
-                      <span>{completedRecord ? 'Download Again' : 'Download Book'}</span>
+                      <span>
+                        {isAtFreeLimit
+                          ? 'Limit Reached · Upgrade to Pro'
+                          : completedRecord
+                          ? 'Download Again'
+                          : 'Download Book'}
+                      </span>
                     </button>
                   )}
                 </div>

@@ -30,6 +30,7 @@ import {
   isDarkDashboardTheme,
   type DashboardTheme,
 } from '../constants/themes';
+import { useDownloadLimitLift } from '../hooks/useDownloadLimitLift';
 
 type ReaderFontPref = 'literata' | 'merriweather' | 'lora' | 'georgia';
 type FontScalePref = 'Standard' | 'Editorial' | 'Large';
@@ -173,6 +174,10 @@ export function SettingsView({
     text: string;
   } | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const { isAtFreeLimit, liftInfo } = useDownloadLimitLift(
+    entitlements,
+    !entitlements?.isPro
+  );
 
   useEffect(() => {
     if (!myProfile) return;
@@ -271,7 +276,9 @@ export function SettingsView({
               }.`
             : `${entitlements?.weeklyDownloadsUsed ?? 0} of ${
                 entitlements?.weeklyDownloadLimit ?? 4
-              } weekly downloads used. Upgrade via Chapa for audiobooks, unlimited downloads & multiple languages.`}
+              } weekly downloads used.${
+                isAtFreeLimit && liftInfo ? ` ${liftInfo.summaryText}.` : ''
+              } Upgrade via Chapa for audiobooks, unlimited downloads & multiple languages.`}
         </p>
       </div>
 

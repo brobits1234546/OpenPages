@@ -5,6 +5,7 @@ import {
   ArrowUpRight,
   Check,
   CheckCircle2,
+  Clock,
   Download,
   Globe,
   Headphones,
@@ -25,6 +26,7 @@ import {
   type DashboardTheme,
 } from '../constants/themes';
 import { SearchingDots } from './SearchingDots';
+import { useDownloadLimitLift } from '../hooks/useDownloadLimitLift';
 
 export type ProUpgradeReason = 'audiobook' | 'languages' | 'downloads' | 'general';
 
@@ -273,6 +275,10 @@ export function ProUpgradeModal({
   const isDark = isDarkDashboardTheme(activeTheme);
   const copy = REASON_COPY[reason] ?? REASON_COPY.general;
   const isProActive = upgradedNow || entitlements.isPro;
+  const { isAtFreeLimit, liftInfo } = useDownloadLimitLift(
+    entitlements,
+    open && !isProActive
+  );
 
   return createPortal(
     <div data-dash-theme={activeTheme} className={isDark ? 'dark' : ''}>
@@ -315,6 +321,24 @@ export function ProUpgradeModal({
                         ? 'Your OpenPages Pro membership is active across your entire library.'
                         : copy.subtitle}
                     </p>
+                    {!isProActive && (reason === 'downloads' || isAtFreeLimit) && isAtFreeLimit && liftInfo && (
+                      <p className="mt-2.5 inline-flex flex-wrap items-center gap-1.5 text-[12.5px] font-medium text-[#92400E] dark:text-[#FCD34D] tabular-nums">
+                        <Clock className="w-3.5 h-3.5 shrink-0" />
+                        <span>
+                          {liftInfo.isLifted ? (
+                            liftInfo.summaryText
+                          ) : (
+                            <>
+                              Your limit will be lifted off at{' '}
+                              <strong className="font-semibold text-[#141414] dark:text-[#F5F2EE]">
+                                {liftInfo.dateTimeLabel}
+                              </strong>{' '}
+                              ({liftInfo.countdownLabel}).
+                            </>
+                          )}
+                        </span>
+                      </p>
+                    )}
                   </div>
 
                   <button

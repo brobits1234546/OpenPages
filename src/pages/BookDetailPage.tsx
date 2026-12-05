@@ -5,6 +5,7 @@ import {
   BookOpen,
   Bookmark,
   CheckCircle2,
+  Clock,
   Download,
   ExternalLink,
   Globe,
@@ -45,6 +46,7 @@ import {
   getTranslationLanguageMeta,
 } from '../constants/languages';
 import type { ProUpgradeReason } from '../components/ProUpgradeModal';
+import { useDownloadLimitLift } from '../hooks/useDownloadLimitLift';
 
 interface BookDetailPageProps {
   book: CatalogBook;
@@ -103,6 +105,10 @@ export function BookDetailPage({
       entitlements &&
       !entitlements.isPro &&
       (entitlements.weeklyDownloadsRemaining ?? 0) <= 0
+  );
+  const { liftInfo: downloadLiftInfo } = useDownloadLimitLift(
+    entitlements,
+    isAtFreeDownloadLimit
   );
   const [details, setDetails] = useState<FullBookDetails>(() => ({
     book,
@@ -656,6 +662,38 @@ export function BookDetailPage({
                 </span>
               </button>
             </div>
+
+            {isAtFreeDownloadLimit && (
+              <div
+                role="status"
+                className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] font-medium text-[#92400E] dark:text-[#FCD34D] tabular-nums"
+              >
+                <Clock className="w-3.5 h-3.5 shrink-0" />
+                <span>
+                  Weekly download limit reached ({entitlements?.weeklyDownloadsUsed ?? 4} /{' '}
+                  {entitlements?.weeklyDownloadLimit ?? 4}).
+                  {downloadLiftInfo && (
+                    <>
+                      {' '}
+                      {downloadLiftInfo.isLifted ? (
+                        downloadLiftInfo.summaryText
+                      ) : (
+                        <>
+                          Limit will be lifted off at{' '}
+                          <strong className="font-semibold text-[#141414] dark:text-[#F9FAFB]">
+                            {downloadLiftInfo.dateTimeLabel}
+                          </strong>{' '}
+                          <span className="opacity-85">
+                            ({downloadLiftInfo.countdownLabel})
+                          </span>
+                          .
+                        </>
+                      )}
+                    </>
+                  )}
+                </span>
+              </div>
+            )}
 
             {/* Book Translation Selector (Pro Feature · Backed by Library DB) */}
             <div className="pt-1">

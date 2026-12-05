@@ -2114,6 +2114,7 @@ export interface DbUserEntitlements {
   weeklyDownloadsUsed: number;
   weeklyDownloadLimit: number | null;
   weeklyDownloadsRemaining: number | null;
+  weeklyDownloadResetAt: number | null;
   canUseAudiobooks: boolean;
   canUseMultiLanguage: boolean;
 }
@@ -2149,9 +2150,10 @@ export async function getUserEntitlements(
       args: [userId],
     }),
     db.execute({
-      sql: `SELECT COUNT(*) AS cnt
+      sql: `SELECT created_at
             FROM user_download_events
-            WHERE user_id = ? AND created_at >= ?`,
+            WHERE user_id = ? AND created_at >= ?
+            ORDER BY created_at DESC`,
       args: [userId, weekStart],
     }),
   ]);
@@ -2170,11 +2172,28 @@ export async function getUserEntitlements(
       : 'monthly'
     : null;
 
-  const weeklyDownloadsUsed = Math.max(0, Number(dlRes.rows[0]?.cnt ?? 0));
+  const downloadTimestamps = dlRes.rows
+    .map((row) => Number(row.created_at ?? 0))
+    .filter((ts) => Number.isFinite(ts) && ts > 0);
+  const weeklyDownloadsUsed = downloadTimestamps.length;
   const weeklyDownloadLimit = isPro ? null : FREE_WEEKLY_DOWNLOAD_LIMIT;
   const weeklyDownloadsRemaining = isPro
     ? null
     : Math.max(0, FREE_WEEKLY_DOWNLOAD_LIMIT - weeklyDownloadsUsed);
+
+  let weeklyDownloadResetAt: number | null = null;
+  if (!isPro && weeklyDownloadsUsed > 0) {
+    // When at/over the free weekly limit, the limit lifts as soon as the 4th newest
+    // download ages past the 7-day rolling window (bringing active count below 4).
+    const thresholdIdx =
+      weeklyDownloadsUsed >= FREE_WEEKLY_DOWNLOAD_LIMIT
+        ? FREE_WEEKLY_DOWNLOAD_LIMIT - 1
+        : downloadTimestamps.length - 1;
+    const thresholdCreatedAt = downloadTimestamps[thresholdIdx];
+    if (Number.isFinite(thresholdCreatedAt) && thresholdCreatedAt > 0) {
+      weeklyDownloadResetAt = thresholdCreatedAt + ROLLING_WEEK_MS;
+    }
+  }
 
   return {
     planTier: isPro ? 'pro' : 'free',
@@ -2184,6 +2203,7 @@ export async function getUserEntitlements(
     weeklyDownloadsUsed,
     weeklyDownloadLimit,
     weeklyDownloadsRemaining,
+    weeklyDownloadResetAt,
     canUseAudiobooks: isPro,
     canUseMultiLanguage: isPro,
   };

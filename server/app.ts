@@ -1692,11 +1692,19 @@ export function createApiApp(): express.Express {
       if (increment) {
         const result = await recordDownloadEventWithQuota(userId, bookId);
         if (!result.allowed) {
+          const resetAt = result.entitlements.weeklyDownloadResetAt;
+          const resetHint = resetAt
+            ? ` Your limit will be lifted off at ${new Date(resetAt).toLocaleString('en-US', {
+                month: 'short',
+                day: 'numeric',
+                hour: 'numeric',
+                minute: '2-digit',
+              })}.`
+            : '';
           res.status(403).json({
             ok: false,
             code: 'PRO_REQUIRED',
-            error:
-              'Free Plan allows up to 4 book downloads per week. Upgrade to OpenPages Pro for unlimited downloads.',
+            error: `Free Plan allows up to 4 book downloads per week.${resetHint} Upgrade to OpenPages Pro for unlimited downloads.`,
             downloadsCount: result.downloadsCount,
             entitlements: result.entitlements,
           });

@@ -26,6 +26,7 @@ import {
 import { hydrateReaderSearchesFromServer } from './services/searchFeedService';
 import {
   DEFAULT_FREE_ENTITLEMENTS,
+  fetchUserEntitlements,
   fetchUserLibraryData,
   hasMemoryAuthToken,
   logoutServerSession,
@@ -367,6 +368,17 @@ export default function App() {
   const openProUpgradeModal = useCallback((reason: ProUpgradeReason = 'general') => {
     setProModalReason(reason);
     setProModalOpen(true);
+    if (hasMemoryAuthToken()) {
+      void fetchUserEntitlements()
+        .then((res) => {
+          if (res?.entitlements) {
+            setEntitlements(res.entitlements);
+          }
+        })
+        .catch(() => {
+          // Ignore transient refresh failures
+        });
+    }
   }, []);
 
   const handleRequestListenBook = (id: BookCoverId) => {
