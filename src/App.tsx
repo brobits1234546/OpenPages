@@ -112,6 +112,7 @@ export default function App() {
     authErrorNotice || pendingDashboardSection === 'history' ? 'login' : 'home'
   );
   const [searchQuery, setSearchQuery] = useState('');
+  const [landingSearching, setLandingSearching] = useState(false);
   const [savedIds, setSavedIds] = useState<BookCoverId[]>([
     'first-90-days',
     'atomic-habits',
@@ -540,6 +541,7 @@ export default function App() {
                 onSearchSubmit={handleSearchSubmit}
                 user={null}
                 onSignOut={handleSignOut}
+                isSearching={landingSearching}
               />
 
               <main className="flex-1">
@@ -600,6 +602,7 @@ export default function App() {
                         onSelectBook={setSelectedBookId}
                         onRegisterBooks={registerBooks}
                         onNavigate={handleNavigate}
+                        onSearchingChange={setLandingSearching}
                       />
                     </motion.div>
                   ) : (

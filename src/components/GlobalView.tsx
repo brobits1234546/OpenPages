@@ -15,6 +15,7 @@ import {
   type GlobalReaderRow,
 } from '../services/userApi';
 import { ServerRankingDrawer } from './ServerRankingDrawer';
+import { SearchingDots } from './SearchingDots';
 
 interface GlobalViewProps {
   currentUserId?: string;
@@ -282,8 +283,16 @@ export function GlobalView({
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search readers by name or @username..."
             aria-label="Search registered OpenPages readers"
-            className="w-full h-11 pl-10 pr-10 rounded-lg border border-[#D4CEC4] dark:border-[#2E2A25] bg-white dark:bg-[#161513] text-[14px] text-[#141414] dark:text-[#F5F3EE] placeholder:text-[#8E887E] focus:outline-none focus:border-[#141414] dark:focus:border-[#F5F3EE] transition-colors"
+            className="w-full h-11 pl-10 pr-20 rounded-lg border border-[#D4CEC4] dark:border-[#2E2A25] bg-white dark:bg-[#161513] text-[14px] text-[#141414] dark:text-[#F5F3EE] placeholder:text-[#8E887E] focus:outline-none focus:border-[#141414] dark:focus:border-[#F5F3EE] transition-colors"
           />
+          {isSearching && (
+            <SearchingDots
+              size="sm"
+              className={`absolute top-1/2 -translate-y-1/2 pointer-events-none ${
+                query ? 'right-10' : 'right-3.5'
+              }`}
+            />
+          )}
           {query && (
             <button
               type="button"
@@ -324,15 +333,22 @@ export function GlobalView({
       {/* Directory Status Line */}
       <div className="flex items-center justify-between text-[12.5px] text-[#756F67] dark:text-[#969086]">
         <span>
-          {query.trim()
-            ? isSearching
-              ? `Searching for "${query.trim()}"...`
-              : `${displayedDirectory.length} ${
-                  displayedDirectory.length === 1 ? 'reader' : 'readers'
-                } matching "${query.trim()}"`
-            : `${displayedDirectory.length} public ${
+          {query.trim() ? (
+            isSearching ? (
+              <SearchingDots
+                label={`Searching for "${query.trim()}"`}
+                size="sm"
+              />
+            ) : (
+              `${displayedDirectory.length} ${
                 displayedDirectory.length === 1 ? 'reader' : 'readers'
-              } in directory`}
+              } matching "${query.trim()}"`
+            )
+          ) : (
+            `${displayedDirectory.length} public ${
+              displayedDirectory.length === 1 ? 'reader' : 'readers'
+            } in directory`
+          )}
         </span>
         <button
           type="button"

@@ -8,8 +8,8 @@ import {
   Download,
   Globe,
   Headphones,
-  Loader2,
   RefreshCw,
+  ShieldCheck,
   X,
 } from 'lucide-react';
 import {
@@ -24,6 +24,7 @@ import {
   normalizeDashboardTheme,
   type DashboardTheme,
 } from '../constants/themes';
+import { SearchingDots } from './SearchingDots';
 
 export type ProUpgradeReason = 'audiobook' | 'languages' | 'downloads' | 'general';
 
@@ -40,25 +41,27 @@ interface ProUpgradeModalProps {
 const PLAN_PRICING = {
   monthly: {
     label: 'Monthly',
-    durationLabel: '30 Days',
+    cadence: 'Billed monthly · 30 days',
     etb: 130,
     usd: 1,
     etbDisplay: '130 ETB',
     usdDisplay: '$1',
     regularEtbDisplay: null as string | null,
     regularUsdDisplay: null as string | null,
-    periodSuffix: '/ month',
+    periodSuffix: '/mo',
+    savingsLabel: null as string | null,
   },
   yearly: {
-    label: 'Yearly · Save 20%',
-    durationLabel: '365 Days',
+    label: 'Yearly',
+    cadence: '$0.80/mo · 365 days',
     etb: 1248,
     usd: 9.6,
     etbDisplay: '1,248 ETB',
     usdDisplay: '$9.60',
     regularEtbDisplay: '1,560 ETB',
     regularUsdDisplay: '$12',
-    periodSuffix: '/ year',
+    periodSuffix: '/yr',
+    savingsLabel: 'Save 20%',
   },
 } as const;
 
@@ -68,29 +71,47 @@ const REASON_COPY: Record<
 > = {
   audiobook: {
     eyebrow: 'OpenPages Pro',
-    title: 'Listen to Real Audiobooks',
+    title: 'Listen to Full Audiobooks',
     subtitle:
-      'Stream full LibriVox and Internet Archive audiobook recordings directly inside your library.',
+      'Stream complete LibriVox and Internet Archive audiobook recordings right inside your library.',
   },
   languages: {
     eyebrow: 'OpenPages Pro',
-    title: 'Translate Books into Any Language',
+    title: 'Read Books in Any Language',
     subtitle:
       'Translate book overviews, excerpts, and reader pages into Spanish, French, Amharic, Arabic, German, Japanese, and more.',
   },
   downloads: {
     eyebrow: 'OpenPages Pro',
-    title: 'Weekly Download Limit Reached',
+    title: 'Unlock Unlimited Downloads',
     subtitle:
-      'The Free Plan includes 4 book downloads per week. Upgrade to OpenPages Pro for unlimited EPUB downloads.',
+      'You have reached the 4 weekly downloads on the Free plan. Upgrade for unlimited offline EPUB downloads.',
   },
   general: {
     eyebrow: 'OpenPages Pro',
-    title: 'Upgrade to OpenPages Pro',
+    title: 'Read, Listen, and Translate Without Limits',
     subtitle:
-      'Full access to real audiobooks, unlimited offline EPUB downloads, and instant book translation.',
+      'Unlock full audiobooks, unlimited offline EPUB downloads, and instant multi-language reading.',
   },
 };
+
+const PRO_BENEFITS = [
+  {
+    icon: Headphones,
+    title: 'Full Audiobooks',
+    detail: 'Stream LibriVox & Internet Archive recordings anywhere',
+  },
+  {
+    icon: Download,
+    title: 'Unlimited EPUB Downloads',
+    detail: 'Save offline editions to your library with no weekly cap',
+  },
+  {
+    icon: Globe,
+    title: '11+ Reading Languages',
+    detail: 'Translate overviews, excerpts, and full reader pages',
+  },
+] as const;
 
 function detectActiveDashboardTheme(): DashboardTheme {
   if (typeof document === 'undefined') return 'light';
@@ -130,8 +151,6 @@ export function ProUpgradeModal({
   const activePlan = PLAN_PRICING[billingCycle];
   const activePriceDisplay =
     currency === 'USD' ? activePlan.usdDisplay : activePlan.etbDisplay;
-  const regularPriceDisplay =
-    currency === 'USD' ? activePlan.regularUsdDisplay : activePlan.regularEtbDisplay;
 
   // Sync preferred billing cycle when modal opens
   useEffect(() => {
@@ -267,7 +286,7 @@ export function ProUpgradeModal({
               exit={{ opacity: 0 }}
               transition={{ duration: 0.16 }}
               onClick={onClose}
-              className="fixed inset-0 bg-[#141414]/60 backdrop-blur-[2px]"
+              className="fixed inset-0 bg-[#141414]/60 backdrop-blur-[3px]"
             />
 
             {/* Editorial Sheet Dialog */}
@@ -275,25 +294,25 @@ export function ProUpgradeModal({
               role="dialog"
               aria-modal="true"
               aria-label="OpenPages Pro Subscription"
-              initial={{ opacity: 0, y: 14 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: 10 }}
-              transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-              className="relative z-10 w-full max-w-[520px] max-h-[92vh] overflow-y-auto rounded-xl bg-[#F5F2EE] dark:bg-[#141312] text-[#141414] dark:text-[#F5F2EE] border border-[#141414]/15 dark:border-white/12 shadow-[0_24px_70px_rgba(0,0,0,0.28)]"
+              initial={{ opacity: 0, y: 14, scale: 0.985 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 10, scale: 0.985 }}
+              transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+              className="relative z-10 w-full max-w-[540px] max-h-[92vh] overflow-y-auto rounded-2xl bg-[#F5F2EE] dark:bg-[#141312] text-[#141414] dark:text-[#F5F2EE] border border-[#141414]/15 dark:border-white/12 shadow-[0_28px_80px_-18px_rgba(0,0,0,0.34)]"
             >
-              <div className="p-6 sm:p-7 space-y-5">
+              <div className="p-6 sm:p-8 space-y-6">
                 {/* Header */}
-                <div className="flex items-start justify-between gap-4 pb-5 border-b border-[#141414]/12 dark:border-white/10">
-                  <div>
-                    <p className="text-[11.5px] font-semibold uppercase tracking-[0.1em] text-[#008C96] dark:text-[#29C8D3]">
+                <div className="flex items-start justify-between gap-4 pb-5 border-b border-[#141414]/10 dark:border-white/10">
+                  <div className="min-w-0">
+                    <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-[#008C96] dark:text-[#29C8D3]">
                       {copy.eyebrow}
                     </p>
-                    <h2 className="mt-1 font-display text-[24px] sm:text-[26px] font-black tracking-[-0.03em] leading-[1.12] text-[#141414] dark:text-[#F5F2EE] text-balance">
+                    <h2 className="mt-1.5 font-display text-[23px] sm:text-[26px] font-black tracking-[-0.03em] leading-[1.12] text-[#141414] dark:text-[#F5F2EE] text-balance">
                       {isProActive ? 'OpenPages Pro Active' : copy.title}
                     </h2>
-                    <p className="mt-1.5 text-[13.5px] leading-[1.55] text-[#5C5750] dark:text-[#9E978D]">
+                    <p className="mt-2 text-[13.5px] leading-[1.55] text-[#5C5750] dark:text-[#A19B91]">
                       {isProActive
-                        ? 'Your OpenPages Pro subscription is active across your library.'
+                        ? 'Your OpenPages Pro membership is active across your entire library.'
                         : copy.subtitle}
                     </p>
                   </div>
@@ -302,255 +321,259 @@ export function ProUpgradeModal({
                     type="button"
                     onClick={onClose}
                     aria-label="Close dialog"
-                    className="w-8 h-8 rounded-lg border border-[#141414]/15 dark:border-white/12 bg-[#ECE7E2]/70 dark:bg-[#1D1B19] flex items-center justify-center text-[#5E5952] dark:text-[#A49E94] hover:text-[#141414] dark:hover:text-[#F5F2EE] transition-colors cursor-pointer shrink-0"
+                    className="w-9 h-9 rounded-full border border-[#141414]/14 dark:border-white/12 bg-[#ECE7E2]/70 dark:bg-[#1D1B19] flex items-center justify-center text-[#5E5952] dark:text-[#A49E94] hover:text-[#141414] dark:hover:text-[#F5F2EE] hover:border-[#141414]/35 dark:hover:border-white/30 transition-colors cursor-pointer shrink-0"
                   >
                     <X className="w-4 h-4" />
                   </button>
                 </div>
 
                 {isProActive ? (
-                  <div className="space-y-5">
-                    <div className="rounded-lg p-5 bg-[#ECE7E2]/80 dark:bg-[#1B1A18] border border-[#141414]/12 dark:border-white/10 space-y-3">
-                      <div className="flex items-center gap-2 text-[#008C96] dark:text-[#29C8D3] font-display font-bold text-[15px]">
-                        <CheckCircle2 className="w-4 h-4 shrink-0" />
-                        <span>
-                          Included in your{' '}
-                          {entitlements.billingCycle === 'yearly' ? 'Yearly ' : ''}
-                          plan
-                        </span>
+                  <div className="space-y-6">
+                    <div className="space-y-4">
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="flex items-center gap-2 text-[#008C96] dark:text-[#29C8D3] font-display font-bold text-[15px]">
+                          <CheckCircle2 className="w-4.5 h-4.5 shrink-0" />
+                          <span>
+                            {entitlements.billingCycle === 'yearly' ? 'Yearly' : 'Monthly'} Pro
+                            Membership
+                          </span>
+                        </div>
+                        {entitlements.proExpiresAt && (
+                          <span className="text-[12px] font-medium text-[#6A645C] dark:text-[#989288] tabular-nums">
+                            Valid until{' '}
+                            {new Date(entitlements.proExpiresAt).toLocaleDateString(undefined, {
+                              month: 'short',
+                              day: 'numeric',
+                              year: 'numeric',
+                            })}
+                          </span>
+                        )}
                       </div>
-                      <ul className="space-y-2 text-[13.5px] text-[#2D2A26] dark:text-[#E2DDD5]">
-                        <li className="flex items-center gap-2.5">
-                          <Check className="w-4 h-4 text-[#008C96] dark:text-[#29C8D3] shrink-0" />
-                          <span>Audiobook streaming from Archive.org &amp; LibriVox</span>
-                        </li>
-                        <li className="flex items-center gap-2.5">
-                          <Check className="w-4 h-4 text-[#008C96] dark:text-[#29C8D3] shrink-0" />
-                          <span>Unlimited offline EPUB downloads</span>
-                        </li>
-                        <li className="flex items-center gap-2.5">
-                          <Check className="w-4 h-4 text-[#008C96] dark:text-[#29C8D3] shrink-0" />
-                          <span>Books in 11+ different languages</span>
-                        </li>
-                      </ul>
-                      {entitlements.proExpiresAt && (
-                        <p className="pt-2.5 border-t border-[#141414]/10 dark:border-white/10 text-[12px] text-[#6A645C] dark:text-[#989288] tabular-nums">
-                          Active until{' '}
-                          {new Date(entitlements.proExpiresAt).toLocaleDateString(undefined, {
-                            month: 'short',
-                            day: 'numeric',
-                            year: 'numeric',
-                          })}
-                        </p>
-                      )}
+
+                      <div className="divide-y divide-[#141414]/8 dark:divide-white/8 border-y border-[#141414]/10 dark:border-white/10">
+                        {PRO_BENEFITS.map((benefit) => {
+                          const Icon = benefit.icon;
+                          return (
+                            <div key={benefit.title} className="py-3 flex items-center gap-3">
+                              <span className="w-8 h-8 rounded-lg bg-[#00A9B5]/12 text-[#008C96] dark:text-[#29C8D3] inline-flex items-center justify-center shrink-0">
+                                <Icon className="w-4 h-4" />
+                              </span>
+                              <div className="min-w-0 flex-1">
+                                <p className="text-[13.5px] font-semibold text-[#141414] dark:text-[#F5F2EE]">
+                                  {benefit.title}
+                                </p>
+                                <p className="text-[12.5px] text-[#5E5952] dark:text-[#989288]">
+                                  {benefit.detail}
+                                </p>
+                              </div>
+                              <Check className="w-4 h-4 text-[#008C96] dark:text-[#29C8D3] shrink-0" />
+                            </div>
+                          );
+                        })}
+                      </div>
                     </div>
 
                     <button
                       type="button"
                       onClick={onClose}
-                      className="w-full h-11 rounded-lg bg-[#141414] dark:bg-[#F5F2EE] text-[#F5F2EE] dark:text-[#141414] font-semibold text-[14px] hover:bg-[#008C96] dark:hover:bg-[#00A9B5] dark:hover:text-white transition-colors cursor-pointer"
+                      className="w-full h-11.5 rounded-xl bg-[#141414] dark:bg-[#F5F2EE] text-[#F5F2EE] dark:text-[#141414] font-semibold text-[14px] hover:bg-[#008C96] dark:hover:bg-[#00A9B5] dark:hover:text-white transition-colors cursor-pointer"
                     >
                       Continue Reading
                     </button>
                   </div>
                 ) : (
                   <>
-                    {/* Core Pro Features */}
-                    <ul className="space-y-2.5 text-[13.5px]">
-                      <li className="flex items-start gap-3">
-                        <Headphones className="w-4 h-4 text-[#008C96] dark:text-[#29C8D3] shrink-0 mt-0.5" />
-                        <div>
-                          <strong className="font-semibold text-[#141414] dark:text-[#F5F2EE]">
-                            Audiobook
-                          </strong>
-                          <span className="text-[#5E5952] dark:text-[#989288]">
-                            {' '}
-                            — Listen to full LibriVox &amp; Internet Archive recordings
-                          </span>
-                        </div>
-                      </li>
-                      <li className="flex items-start gap-3">
-                        <Download className="w-4 h-4 text-[#008C96] dark:text-[#29C8D3] shrink-0 mt-0.5" />
-                        <div>
-                          <strong className="font-semibold text-[#141414] dark:text-[#F5F2EE]">
-                            Unlimited Download
-                          </strong>
-                          <span className="text-[#5E5952] dark:text-[#989288]">
-                            {' '}
-                            — Save offline EPUB editions with no weekly cap
-                          </span>
-                        </div>
-                      </li>
-                      <li className="flex items-start gap-3">
-                        <Globe className="w-4 h-4 text-[#008C96] dark:text-[#29C8D3] shrink-0 mt-0.5" />
-                        <div>
-                          <strong className="font-semibold text-[#141414] dark:text-[#F5F2EE]">
-                            Books in different languages
-                          </strong>
-                          <span className="text-[#5E5952] dark:text-[#989288]">
-                            {' '}
-                            — Spanish, French, Amharic, Arabic, German, Japanese &amp; more
-                          </span>
-                        </div>
-                      </li>
-                    </ul>
+                    {/* Plan Header Row + Compact Currency Toggle */}
+                    <div className="space-y-3">
+                      <div className="flex items-center justify-between gap-3">
+                        <span className="text-[12px] font-semibold uppercase tracking-[0.08em] text-[#5E5952] dark:text-[#A19B91]">
+                          Select Billing Cycle
+                        </span>
 
-                    {/* Billing Cycle Selector: Monthly vs Yearly (Save 20%) */}
-                    <div
-                      role="radiogroup"
-                      aria-label="Billing cycle"
-                      className="grid grid-cols-2 gap-2.5"
-                    >
-                      {(['monthly', 'yearly'] as const).map((cycle) => {
-                        const selected = billingCycle === cycle;
-                        const plan = PLAN_PRICING[cycle];
-                        const priceText = currency === 'USD' ? plan.usdDisplay : plan.etbDisplay;
-                        const regularText =
-                          currency === 'USD' ? plan.regularUsdDisplay : plan.regularEtbDisplay;
-                        return (
-                          <button
-                            key={cycle}
-                            type="button"
-                            role="radio"
-                            aria-checked={selected}
-                            disabled={initializing || Boolean(checkout)}
-                            onClick={() => {
-                              setBillingCycle(cycle);
-                              setErrorMsg(null);
-                            }}
-                            className={`text-left p-3.5 rounded-lg border transition-colors cursor-pointer disabled:opacity-60 ${
-                              selected
-                                ? 'bg-[#141414] text-[#F5F2EE] border-[#141414] dark:bg-[#F5F2EE] dark:text-[#141414] dark:border-[#F5F2EE]'
-                                : 'bg-[#ECE7E2]/70 text-[#141414] border-[#141414]/15 hover:border-[#141414]/40 dark:bg-[#1B1A18] dark:text-[#F5F2EE] dark:border-white/12 dark:hover:border-white/30'
-                            }`}
-                          >
-                            <div className="flex items-center justify-between gap-2">
-                              <span
-                                className={`text-[11px] font-semibold uppercase tracking-[0.09em] ${
-                                  cycle === 'yearly'
-                                    ? selected
-                                      ? 'text-[#29C8D3] dark:text-[#007D87]'
-                                      : 'text-[#008C96] dark:text-[#29C8D3]'
-                                    : selected
-                                    ? 'text-[#CFC8BF] dark:text-[#5A5651]'
+                        <div
+                          role="radiogroup"
+                          aria-label="Checkout currency"
+                          className="inline-flex items-center p-0.5 rounded-lg bg-[#E5DFD7] dark:bg-[#1E1C1A] border border-[#141414]/10 dark:border-white/10 shrink-0"
+                        >
+                          {(['ETB', 'USD'] as const).map((curr) => (
+                            <button
+                              key={curr}
+                              type="button"
+                              role="radio"
+                              aria-checked={currency === curr}
+                              disabled={initializing || Boolean(checkout)}
+                              onClick={() => {
+                                setCurrency(curr);
+                                setErrorMsg(null);
+                              }}
+                              className={`px-3 py-1 rounded-md text-[11.5px] font-bold tabular-nums transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap ${
+                                currency === curr
+                                  ? 'bg-[#141414] text-[#F5F2EE] dark:bg-[#F5F2EE] dark:text-[#141414] shadow-xs'
+                                  : 'text-[#5C5750] dark:text-[#989288] hover:text-[#141414] dark:hover:text-[#F5F2EE]'
+                              }`}
+                            >
+                              {curr}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      {/* Monthly vs Yearly Plan Cards */}
+                      <div
+                        role="radiogroup"
+                        aria-label="Billing cycle"
+                        className="grid grid-cols-1 sm:grid-cols-2 gap-3"
+                      >
+                        {(['monthly', 'yearly'] as const).map((cycle) => {
+                          const selected = billingCycle === cycle;
+                          const plan = PLAN_PRICING[cycle];
+                          const priceText = currency === 'USD' ? plan.usdDisplay : plan.etbDisplay;
+                          const regularText =
+                            currency === 'USD' ? plan.regularUsdDisplay : plan.regularEtbDisplay;
+                          return (
+                            <button
+                              key={cycle}
+                              type="button"
+                              role="radio"
+                              aria-checked={selected}
+                              disabled={initializing || Boolean(checkout)}
+                              onClick={() => {
+                                setBillingCycle(cycle);
+                                setErrorMsg(null);
+                              }}
+                              className={`relative text-left p-4 rounded-xl border transition-all cursor-pointer disabled:opacity-60 ${
+                                selected
+                                  ? 'bg-[#141414] text-[#F5F2EE] border-[#141414] dark:bg-[#F5F2EE] dark:text-[#141414] dark:border-[#F5F2EE] shadow-[0_12px_28px_-14px_rgba(0,0,0,0.45)]'
+                                  : 'bg-[#ECE7E2]/65 text-[#141414] border-[#141414]/12 hover:border-[#141414]/38 dark:bg-[#1B1A18] dark:text-[#F5F2EE] dark:border-white/10 dark:hover:border-white/28'
+                              }`}
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span
+                                  className={`text-[12px] font-bold tracking-[0.02em] ${
+                                    selected
+                                      ? 'text-[#F5F2EE] dark:text-[#141414]'
+                                      : 'text-[#141414] dark:text-[#F5F2EE]'
+                                  }`}
+                                >
+                                  {plan.label}
+                                  {plan.savingsLabel && (
+                                    <span
+                                      className={`ml-1.5 font-semibold ${
+                                        selected
+                                          ? 'text-[#29C8D3] dark:text-[#007D87]'
+                                          : 'text-[#008C96] dark:text-[#29C8D3]'
+                                      }`}
+                                    >
+                                      · {plan.savingsLabel}
+                                    </span>
+                                  )}
+                                </span>
+
+                                <span
+                                  aria-hidden="true"
+                                  className={`w-4.5 h-4.5 rounded-full border inline-flex items-center justify-center shrink-0 transition-colors ${
+                                    selected
+                                      ? 'bg-[#00A9B5] border-[#00A9B5] text-white'
+                                      : 'border-[#141414]/25 dark:border-white/25'
+                                  }`}
+                                >
+                                  {selected && <Check className="w-2.5 h-2.5" strokeWidth={3} />}
+                                </span>
+                              </div>
+
+                              <div className="mt-2.5 flex items-baseline gap-1.5 tabular-nums">
+                                <span className="font-display text-[25px] font-black tracking-[-0.03em] leading-none">
+                                  {priceText}
+                                </span>
+                                <span
+                                  className={`text-[12px] font-medium ${
+                                    selected
+                                      ? 'text-[#CFC8BF] dark:text-[#5A5651]'
+                                      : 'text-[#6A645C] dark:text-[#989288]'
+                                  }`}
+                                >
+                                  {plan.periodSuffix}
+                                </span>
+                                {regularText && (
+                                  <span
+                                    className={`ml-1 text-[12px] line-through ${
+                                      selected
+                                        ? 'text-[#9A938A] dark:text-[#78726A]'
+                                        : 'text-[#8B857D]'
+                                    }`}
+                                  >
+                                    {regularText}
+                                  </span>
+                                )}
+                              </div>
+
+                              <p
+                                className={`mt-1.5 text-[11.5px] tabular-nums ${
+                                  selected
+                                    ? 'text-[#B5AEA4] dark:text-[#5C5750]'
                                     : 'text-[#6A645C] dark:text-[#989288]'
                                 }`}
                               >
-                                {plan.label}
-                              </span>
+                                {plan.cadence}
+                              </p>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* Pro Features List */}
+                    <div className="pt-4 border-t border-[#141414]/10 dark:border-white/10 space-y-3">
+                      {PRO_BENEFITS.map((benefit) => {
+                        const Icon = benefit.icon;
+                        return (
+                          <div key={benefit.title} className="flex items-start gap-3">
+                            <span className="w-8 h-8 rounded-lg bg-[#00A9B5]/12 text-[#008C96] dark:text-[#29C8D3] inline-flex items-center justify-center shrink-0 mt-0.5">
+                              <Icon className="w-4 h-4" />
+                            </span>
+                            <div className="min-w-0">
+                              <p className="text-[13.5px] font-semibold text-[#141414] dark:text-[#F5F2EE] leading-snug">
+                                {benefit.title}
+                              </p>
+                              <p className="text-[12.5px] text-[#5E5952] dark:text-[#989288] leading-snug mt-0.5">
+                                {benefit.detail}
+                              </p>
                             </div>
-                            <div className="mt-1.5 flex items-baseline gap-1.5 tabular-nums">
-                              <span className="font-display text-[19px] font-black tracking-[-0.02em]">
-                                {priceText}
-                              </span>
-                              {regularText && (
-                                <span
-                                  className={`text-[12px] line-through ${
-                                    selected
-                                      ? 'text-[#8F8980] dark:text-[#78726A]'
-                                      : 'text-[#8B857D]'
-                                  }`}
-                                >
-                                  {regularText}
-                                </span>
-                              )}
-                            </div>
-                            <div
-                              className={`mt-0.5 text-[11.5px] tabular-nums ${
-                                selected
-                                  ? 'text-[#B5AEA4] dark:text-[#5C5750]'
-                                  : 'text-[#6A645C] dark:text-[#989288]'
-                              }`}
-                            >
-                              {cycle === 'yearly' ? '$0.80/mo · 365 days' : 'Billed monthly · 30 days'}
-                            </div>
-                          </button>
+                          </div>
                         );
                       })}
                     </div>
 
-                    {/* Selected Summary + Currency Switcher */}
-                    <div className="rounded-lg bg-[#ECE7E2] dark:bg-[#1B1A18] border border-[#141414]/10 dark:border-white/8 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                      <div>
-                        <p className="text-[11.5px] font-medium text-[#6A645C] dark:text-[#989288]">
-                          {billingCycle === 'yearly'
-                            ? 'Yearly Plan · 365 Days · 20% Off'
-                            : 'Monthly Plan · 30 Days'}
-                        </p>
-                        <div className="mt-0.5 flex items-baseline gap-2 tabular-nums">
-                          {regularPriceDisplay && (
-                            <span className="text-[14px] font-medium text-[#8B857D] line-through">
-                              {regularPriceDisplay}
-                            </span>
-                          )}
-                          <span className="font-display text-[28px] font-black tracking-[-0.03em] text-[#141414] dark:text-[#F5F2EE] leading-none">
-                            {activePriceDisplay}
-                          </span>
-                          <span className="text-[12.5px] font-medium text-[#6A645C] dark:text-[#989288]">
-                            {activePlan.periodSuffix}
-                          </span>
-                        </div>
-                      </div>
-
-                      <div
-                        role="radiogroup"
-                        aria-label="Checkout currency"
-                        className="inline-flex items-center p-1 rounded-md bg-[#E1DBD3] dark:bg-[#121110] self-start sm:self-auto shrink-0"
-                      >
-                        {(['ETB', 'USD'] as const).map((curr) => (
-                          <button
-                            key={curr}
-                            type="button"
-                            role="radio"
-                            aria-checked={currency === curr}
-                            disabled={initializing || Boolean(checkout)}
-                            onClick={() => {
-                              setCurrency(curr);
-                              setErrorMsg(null);
-                            }}
-                            className={`px-3 py-1 rounded text-[12px] font-bold tabular-nums transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap ${
-                              currency === curr
-                                ? 'bg-[#141414] text-[#F5F2EE] dark:bg-[#F5F2EE] dark:text-[#141414]'
-                                : 'text-[#5C5750] dark:text-[#989288] hover:text-[#141414] dark:hover:text-[#F5F2EE]'
-                            }`}
-                          >
-                            {curr === 'ETB'
-                              ? `ETB · ${activePlan.etb.toLocaleString()}`
-                              : `USD · ${activePlan.usdDisplay}`}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-
                     {/* Status / Error feedback */}
                     {errorMsg && (
-                      <div className="rounded-lg border border-[#DC2626]/30 bg-[#FEF2F2] dark:bg-[#2B1616] px-3.5 py-2.5 text-[13px] text-[#991B1B] dark:text-[#FCA5A5]">
+                      <div className="rounded-xl border border-[#DC2626]/30 bg-[#FEF2F2] dark:bg-[#2B1616] px-4 py-3 text-[13px] text-[#991B1B] dark:text-[#FCA5A5]">
                         {errorMsg}
                       </div>
                     )}
                     {statusMsg && !errorMsg && (
-                      <div className="rounded-lg border border-[#008C96]/30 bg-[#00A9B5]/8 px-3.5 py-2.5 text-[13px] text-[#007780] dark:text-[#5EEAD4]">
+                      <div className="rounded-xl border border-[#008C96]/30 bg-[#00A9B5]/8 px-4 py-3 text-[13px] text-[#007780] dark:text-[#5EEAD4]">
                         {statusMsg}
                       </div>
                     )}
 
                     {/* Chapa Checkout Actions */}
-                    <div className="space-y-2.5 pt-1">
+                    <div className="space-y-3 pt-1">
                       {!checkout ? (
                         <button
                           type="button"
                           disabled={initializing}
                           onClick={() => void handleStartChapaCheckout()}
-                          className="w-full h-11 px-5 rounded-lg bg-[#141414] dark:bg-[#F5F2EE] text-[#F5F2EE] dark:text-[#141414] hover:bg-[#008C96] dark:hover:bg-[#00A9B5] dark:hover:text-white font-semibold text-[14px] inline-flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-60"
+                          className="w-full h-12 px-5 rounded-xl bg-[#141414] dark:bg-[#F5F2EE] text-[#F5F2EE] dark:text-[#141414] hover:bg-[#008C96] dark:hover:bg-[#00A9B5] dark:hover:text-white font-semibold text-[14.5px] inline-flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-65 shadow-[0_10px_24px_-12px_rgba(0,0,0,0.35)]"
                         >
                           {initializing ? (
-                            <>
-                              <Loader2 className="w-4 h-4 animate-spin" />
-                              <span>Redirecting to Chapa...</span>
-                            </>
+                            <SearchingDots
+                              label="Connecting to Chapa"
+                              size="md"
+                              dotClassName="bg-current"
+                            />
                           ) : (
                             <>
-                              <span>Continue with Chapa ({activePriceDisplay})</span>
+                              <span>Continue with Chapa · {activePriceDisplay}</span>
                               <ArrowUpRight className="w-4 h-4" />
                             </>
                           )}
@@ -561,7 +584,7 @@ export function ProUpgradeModal({
                             href={checkout.checkoutUrl}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="w-full h-11 px-5 rounded-lg bg-[#008C96] hover:bg-[#00767F] text-white font-semibold text-[14px] inline-flex items-center justify-center gap-2 transition-colors"
+                            className="w-full h-12 px-5 rounded-xl bg-[#008C96] hover:bg-[#00767F] text-white font-semibold text-[14.5px] inline-flex items-center justify-center gap-2 transition-colors"
                           >
                             <span>Open Chapa Checkout</span>
                             <ArrowUpRight className="w-4 h-4" />
@@ -572,13 +595,14 @@ export function ProUpgradeModal({
                               type="button"
                               disabled={verifying}
                               onClick={() => void runVerification(checkout.merchantReference, false)}
-                              className="flex-1 h-10 px-4 rounded-lg bg-[#141414] dark:bg-[#F5F2EE] text-[#F5F2EE] dark:text-[#141414] text-[13px] font-semibold inline-flex items-center justify-center gap-2 hover:opacity-90 transition-opacity cursor-pointer disabled:opacity-60"
+                              className="flex-1 h-10 px-4 rounded-xl bg-[#141414] dark:bg-[#F5F2EE] text-[#F5F2EE] dark:text-[#141414] text-[13px] font-semibold inline-flex items-center justify-center gap-2 hover:opacity-90 transition-opacity cursor-pointer disabled:opacity-60"
                             >
                               {verifying ? (
-                                <>
-                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                                  <span>Verifying...</span>
-                                </>
+                                <SearchingDots
+                                  label="Verifying"
+                                  size="sm"
+                                  dotClassName="bg-current"
+                                />
                               ) : (
                                 <>
                                   <RefreshCw className="w-3.5 h-3.5" />
@@ -595,7 +619,7 @@ export function ProUpgradeModal({
                                 setErrorMsg(null);
                                 setStatusMsg(null);
                               }}
-                              className="h-10 px-4 rounded-lg border border-[#141414]/15 dark:border-white/15 text-[13px] font-semibold text-[#5E5952] dark:text-[#A49E94] hover:text-[#141414] dark:hover:text-[#F5F2EE] transition-colors cursor-pointer"
+                              className="h-10 px-4 rounded-xl border border-[#141414]/15 dark:border-white/15 text-[13px] font-semibold text-[#5E5952] dark:text-[#A49E94] hover:text-[#141414] dark:hover:text-[#F5F2EE] transition-colors cursor-pointer"
                             >
                               Change Plan
                             </button>
@@ -612,20 +636,27 @@ export function ProUpgradeModal({
                           type="button"
                           disabled={verifying}
                           onClick={() => void runVerification(initialVerifyRef, false)}
-                          className="w-full h-10 px-4 rounded-lg border border-[#141414]/18 dark:border-white/18 text-[13px] font-semibold text-[#141414] dark:text-[#F5F2EE] inline-flex items-center justify-center gap-2 cursor-pointer"
+                          className="w-full h-10 px-4 rounded-xl border border-[#141414]/18 dark:border-white/18 text-[13px] font-semibold text-[#141414] dark:text-[#F5F2EE] inline-flex items-center justify-center gap-2 cursor-pointer"
                         >
                           {verifying ? (
-                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            <SearchingDots
+                              label="Verifying"
+                              size="sm"
+                              dotClassName="bg-current"
+                            />
                           ) : (
-                            <RefreshCw className="w-3.5 h-3.5" />
+                            <>
+                              <RefreshCw className="w-3.5 h-3.5" />
+                              <span>Verify Reference {initialVerifyRef}</span>
+                            </>
                           )}
-                          <span>Verify Reference {initialVerifyRef}</span>
                         </button>
                       )}
 
-                      <p className="text-[11.5px] text-[#7A746B] dark:text-[#8E887E] text-center pt-1">
-                        Securely processed through Chapa
-                      </p>
+                      <div className="flex items-center justify-center gap-1.5 text-[11.5px] text-[#7A746B] dark:text-[#8E887E] pt-0.5">
+                        <ShieldCheck className="w-3.5 h-3.5 text-[#008C96] dark:text-[#29C8D3]" />
+                        <span>Secure checkout via Chapa · Instant activation</span>
+                      </div>
                     </div>
                   </>
                 )}

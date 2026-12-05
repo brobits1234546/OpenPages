@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { LogOut, Menu, Search, X } from 'lucide-react';
 import type { PageRoute } from '../data/books';
+import { SearchingDots } from './SearchingDots';
 
 export interface SignedInUser {
   name: string;
@@ -17,6 +18,7 @@ interface HeaderProps {
   onSearchSubmit: () => void;
   user: SignedInUser | null;
   onSignOut: () => void;
+  isSearching?: boolean;
 }
 
 export function Header({
@@ -27,6 +29,7 @@ export function Header({
   onSearchSubmit,
   user,
   onSignOut,
+  isSearching = false,
 }: HeaderProps) {
   const [searchFocused, setSearchFocused] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -90,8 +93,9 @@ export function Header({
                 onBlur={() => setSearchFocused(false)}
                 placeholder="Search book here..."
                 aria-label="Search books"
-                className="w-full bg-transparent text-[13.5px] text-[#141414] placeholder:text-[#8E8983] focus:outline-none pr-6"
+                className="w-full bg-transparent text-[13.5px] text-[#141414] placeholder:text-[#8E8983] focus:outline-none pr-3"
               />
+              {isSearching && <SearchingDots size="sm" className="mr-1.5" />}
               {searchQuery ? (
                 <button
                   type="button"
@@ -246,6 +250,7 @@ export function Header({
                     aria-label="Search books"
                     className="w-full bg-transparent text-[16px] sm:text-[14px] text-[#141414] placeholder:text-[#8E8983] focus:outline-none pr-2"
                   />
+                  {isSearching && <SearchingDots size="sm" className="mr-1.5" />}
                   {searchQuery && (
                     <button
                       type="button"

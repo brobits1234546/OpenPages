@@ -95,6 +95,7 @@ import { ProfileView } from '../components/ProfileView';
 import { GlobalView } from '../components/GlobalView';
 import { SettingsView } from '../components/SettingsView';
 import type { ProUpgradeReason } from '../components/ProUpgradeModal';
+import { SearchingDots } from '../components/SearchingDots';
 import type { AudiobookPlayerController } from '../hooks/useAudiobookPlayer';
 import { BookDetailPage } from './BookDetailPage';
 import {
@@ -684,6 +685,10 @@ export function DashboardPage({
   const [discoverPage, setDiscoverPage] = useState(1);
   const [discoverHasMore, setDiscoverHasMore] = useState(true);
   const [discoverLoading, setDiscoverLoading] = useState(false);
+  const isDiscoverSearching =
+    discoverLoading ||
+    (activeSection === 'discover' &&
+      discoverInput.trim() !== debouncedDiscoverQuery);
   const discoverInputRef = useRef<HTMLInputElement | null>(null);
   const mobileScrollRef = useRef<HTMLDivElement | null>(null);
 
@@ -1776,6 +1781,9 @@ export function DashboardPage({
                 aria-label="Search library"
                 className="w-full min-w-0 bg-transparent text-[13.5px] text-[#141414] dark:text-[#F3F4F6] placeholder:text-[#76716B] dark:placeholder:text-[#6B7280] focus:outline-none"
               />
+              {isDiscoverSearching && discoverInput.trim().length > 0 && (
+                <SearchingDots size="sm" className="mr-1.5" />
+              )}
               {discoverInput && (
                 <button
                   type="button"
@@ -2833,6 +2841,9 @@ export function DashboardPage({
                           aria-label="Search books in Discover"
                           className="w-full min-w-0 bg-transparent text-[16px] sm:text-[15px] text-[#141414] dark:text-[#F3F4F6] placeholder:text-[#76716B] dark:placeholder:text-[#6B7280] focus:outline-none"
                         />
+                        {isDiscoverSearching && (
+                          <SearchingDots size="sm" className="mr-1.5" />
+                        )}
                         {discoverInput && (
                           <button
                             type="button"
@@ -2927,15 +2938,26 @@ export function DashboardPage({
                       </div>
                     </div>
 
-                    {discoverLoading && discoverResults.length === 0 ? (
-                      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-3.5 gap-y-6 sm:gap-x-5 sm:gap-y-8 lg:gap-x-7 lg:gap-y-10">
-                        {Array.from({ length: 8 }).map((_, idx) => (
-                          <div key={`disc-skel-${idx}`} className="space-y-3 animate-pulse">
-                            <div className="w-full aspect-[0.68] bg-[#CFC8BF] dark:bg-[#1E2129]" />
-                            <div className="h-3 w-24 bg-[#CFC8BF] dark:bg-[#1E2129]" />
-                            <div className="h-4 w-4/5 bg-[#CFC8BF] dark:bg-[#1E2129]" />
-                          </div>
-                        ))}
+                    {isDiscoverSearching && discoverResults.length === 0 ? (
+                      <div className="space-y-5">
+                        <SearchingDots
+                          label={
+                            discoverInput.trim()
+                              ? `Searching for "${discoverInput.trim()}"`
+                              : 'Searching library'
+                          }
+                          size="md"
+                          className="text-[13px] font-medium text-[#5A5651] dark:text-[#9CA3AF]"
+                        />
+                        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-3.5 gap-y-6 sm:gap-x-5 sm:gap-y-8 lg:gap-x-7 lg:gap-y-10">
+                          {Array.from({ length: 8 }).map((_, idx) => (
+                            <div key={`disc-skel-${idx}`} className="space-y-3 animate-pulse">
+                              <div className="w-full aspect-[0.68] bg-[#CFC8BF] dark:bg-[#1E2129]" />
+                              <div className="h-3 w-24 bg-[#CFC8BF] dark:bg-[#1E2129]" />
+                              <div className="h-4 w-4/5 bg-[#CFC8BF] dark:bg-[#1E2129]" />
+                            </div>
+                          ))}
+                        </div>
                       </div>
                     ) : discoverResults.length === 0 ? (
                       <div className="py-16 text-center space-y-3.5">
@@ -2958,7 +2980,24 @@ export function DashboardPage({
                       </div>
                     ) : (
                       <>
-                        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-3.5 gap-y-6 sm:gap-x-5 sm:gap-y-8 lg:gap-x-7 lg:gap-y-10">
+                        {isDiscoverSearching && (
+                          <div className="pb-1">
+                            <SearchingDots
+                              label={
+                                discoverInput.trim()
+                                  ? `Searching for "${discoverInput.trim()}"`
+                                  : 'Updating library'
+                              }
+                              size="md"
+                              className="text-[13px] font-medium text-[#5A5651] dark:text-[#9CA3AF]"
+                            />
+                          </div>
+                        )}
+                        <div
+                          className={`grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-3.5 gap-y-6 sm:gap-x-5 sm:gap-y-8 lg:gap-x-7 lg:gap-y-10 transition-opacity duration-200 ${
+                            isDiscoverSearching ? 'opacity-60' : 'opacity-100'
+                          }`}
+                        >
                           {discoverResults.map((book, idx) =>
                             renderBookGridCard(book, `disc-${book.id}`, idx)
                           )}
@@ -2970,9 +3009,17 @@ export function DashboardPage({
                               type="button"
                               disabled={discoverLoading}
                               onClick={() => void loadMoreDiscoverResults()}
-                              className="h-10 px-6 rounded-xl bg-[#141414] dark:bg-[#F3F4F6] text-[#F5F2EE] dark:text-[#111318] text-[13px] font-semibold hover:opacity-90 disabled:opacity-50 transition-opacity cursor-pointer"
+                              className="h-10 px-6 rounded-xl bg-[#141414] dark:bg-[#F3F4F6] text-[#F5F2EE] dark:text-[#111318] text-[13px] font-semibold hover:opacity-90 disabled:opacity-70 transition-opacity inline-flex items-center justify-center cursor-pointer"
                             >
-                              {discoverLoading ? 'Loading more...' : 'Load More Books'}
+                              {discoverLoading ? (
+                                <SearchingDots
+                                  label="Loading more"
+                                  size="sm"
+                                  dotClassName="bg-current"
+                                />
+                              ) : (
+                                'Load More Books'
+                              )}
                             </button>
                           </div>
                         )}

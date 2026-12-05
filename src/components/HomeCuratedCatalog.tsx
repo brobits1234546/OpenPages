@@ -15,6 +15,7 @@ import { TiltBookCard } from './TiltBookCard';
 import { ReviewsMarquee } from './ReviewsMarquee';
 import { ReviewFormSection } from './ReviewFormSection';
 import { LandingStatsSection } from './LandingStatsSection';
+import { SearchingDots } from './SearchingDots';
 
 const FILTER_OPTIONS: ('All' | BookCategory)[] = [
   'All',
@@ -30,6 +31,7 @@ interface HomeCuratedCatalogProps {
   onSelectBook: (id: BookCoverId) => void;
   onRegisterBooks?: (books: CatalogBook[]) => void;
   onNavigate: (route: PageRoute) => void;
+  onSearchingChange?: (searching: boolean) => void;
 }
 
 export function HomeCuratedCatalog({
@@ -38,11 +40,13 @@ export function HomeCuratedCatalog({
   onSelectBook,
   onRegisterBooks,
   onNavigate,
+  onSearchingChange,
 }: HomeCuratedCatalogProps) {
   const [activeFilter, setActiveFilter] = useState<'All' | BookCategory>('All');
   const [apiBooks, setApiBooks] = useState<CatalogBook[]>(() =>
     CATALOG_BOOKS.filter((book) => book.id !== 'psychology-of-money').slice(0, 8)
   );
+  const [isSearching, setIsSearching] = useState(false);
   const [reviews, setReviews] = useState<ReaderReview[]>([]);
   const [loadingReviews, setLoadingReviews] = useState(true);
 
@@ -69,20 +73,33 @@ export function HomeCuratedCatalog({
   useEffect(() => {
     const controller = new AbortController();
     const trimmed = searchQuery.trim();
+    const shouldReportSearching = trimmed.length > 0 || activeFilter !== 'All';
+
+    if (shouldReportSearching) {
+      setIsSearching(true);
+    }
+    onSearchingChange?.(trimmed.length > 0);
 
     const timer = window.setTimeout(
       async () => {
-        const results = trimmed
-          ? await searchBooksApi(trimmed, 8, controller.signal)
-          : await fetchRecommendedBooks(activeFilter, 8, controller.signal);
+        try {
+          const results = trimmed
+            ? await searchBooksApi(trimmed, 8, controller.signal)
+            : await fetchRecommendedBooks(activeFilter, 8, controller.signal);
 
-        if (controller.signal.aborted) return;
-        const filtered = trimmed
-          ? results
-          : results.filter((b) => b.id !== 'psychology-of-money');
-        setApiBooks(filtered.slice(0, 8));
-        if (filtered.length > 0) {
-          onRegisterBooks?.(filtered);
+          if (controller.signal.aborted) return;
+          const filtered = trimmed
+            ? results
+            : results.filter((b) => b.id !== 'psychology-of-money');
+          setApiBooks(filtered.slice(0, 8));
+          if (filtered.length > 0) {
+            onRegisterBooks?.(filtered);
+          }
+        } finally {
+          if (!controller.signal.aborted) {
+            setIsSearching(false);
+            onSearchingChange?.(false);
+          }
         }
       },
       trimmed ? 260 : 0
@@ -91,8 +108,9 @@ export function HomeCuratedCatalog({
     return () => {
       window.clearTimeout(timer);
       controller.abort();
+      onSearchingChange?.(false);
     };
-  }, [activeFilter, searchQuery, onRegisterBooks]);
+  }, [activeFilter, searchQuery, onRegisterBooks, onSearchingChange]);
 
   const visibleBooks = apiBooks.slice(0, 8);
 
@@ -171,10 +189,27 @@ export function HomeCuratedCatalog({
           </div>
         </div>
 
+        {/* Search / Collection Status Strip */}
+        {isSearching && (
+          <div className="mt-5">
+            <SearchingDots
+              label={
+                searchQuery.trim()
+                  ? `Searching for "${searchQuery.trim()}"`
+                  : 'Updating collection'
+              }
+              size="md"
+              className="text-[13px] font-medium text-[#4E4A45]"
+            />
+          </div>
+        )}
+
         {/* 2-Column Mobile / 4-Column Desktop Editorial Book Grid */}
         <motion.div
           layout
-          className="mt-8 sm:mt-12 grid grid-cols-2 lg:grid-cols-4 gap-x-3.5 gap-y-7 sm:gap-x-7 sm:gap-y-12"
+          className={`mt-8 sm:mt-12 grid grid-cols-2 lg:grid-cols-4 gap-x-3.5 gap-y-7 sm:gap-x-7 sm:gap-y-12 transition-opacity duration-200 ${
+            isSearching ? 'opacity-60' : 'opacity-100'
+          }`}
         >
           <AnimatePresence mode="popLayout">
             {visibleBooks.map((book, idx) => (
@@ -241,7 +276,7 @@ export function HomeCuratedCatalog({
         </motion.div>
 
         {/* Empty Search State */}
-        {visibleBooks.length === 0 && (
+        {visibleBooks.length === 0 && !isSearching && (
           <div className="mt-10 border border-[#B9B2AA] bg-[#E8E2DC]/60 p-10 text-center space-y-3">
             <p className="font-display font-bold text-[18px] text-[#141414]">
               No matching books found for &ldquo;{searchQuery}&rdquo;
