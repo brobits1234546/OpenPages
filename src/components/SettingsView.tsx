@@ -211,6 +211,49 @@ export function SettingsView({
 
   const showReminders = tabAllows('reminders') && matches('email', 'reminder', 'unfinished', 'notification', 'alert', '2 days', 'two days', 'send');
   const showSupportAccount = tabAllows('account') && matches('support', 'help', 'contact', 'account', 'email', 'sign out', 'logout', 'session', 'plan', 'pro', 'subscription', 'chapa', 'billing', 'upgrade');
+  const showPlanInProfileTab = !isSearching && activeTab === 'profile';
+
+  const planSummaryCard = (
+    <div className="rounded-xl border border-[#141414]/15 dark:border-white/12 bg-[#ECE7E2]/65 dark:bg-[#161513] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="min-w-0">
+        <div className="flex items-center gap-2.5">
+          <p className="text-[15px] font-display font-bold text-[#141414] dark:text-[#F5F3EE]">
+            {entitlements?.isPro ? 'OpenPages Pro' : 'Free Plan'}
+          </p>
+          {entitlements?.isPro && (
+            <span className="text-[11px] font-semibold uppercase tracking-[0.1em] text-[#008C96] dark:text-[#29C8D3]">
+              Active
+            </span>
+          )}
+        </div>
+        <p className="text-[12.5px] text-[#66605A] dark:text-[#9E978D] mt-1 tabular-nums">
+          {entitlements?.isPro
+            ? `Audiobooks, unlimited downloads & multi-language books active${
+                entitlements.proExpiresAt
+                  ? ` until ${new Date(entitlements.proExpiresAt).toLocaleDateString(
+                      undefined,
+                      { month: 'short', day: 'numeric', year: 'numeric' }
+                    )}`
+                  : ''
+              }.`
+            : `${entitlements?.weeklyDownloadsUsed ?? 0} of ${
+                entitlements?.weeklyDownloadLimit ?? 4
+              } weekly downloads used. Upgrade via Chapa for audiobooks, unlimited downloads & multiple languages.`}
+        </p>
+      </div>
+
+      {onUpgradePro && !entitlements?.isPro && (
+        <button
+          type="button"
+          onClick={onUpgradePro}
+          className="h-10 px-4 rounded-lg bg-[#141414] dark:bg-[#F5F2EE] text-[#F5F2EE] dark:text-[#141414] hover:bg-[#008C96] dark:hover:bg-[#00A9B5] dark:hover:text-white text-[13px] font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 self-start sm:self-auto cursor-pointer"
+        >
+          <span>Upgrade to Pro</span>
+          <ArrowUpRight className="w-3.5 h-3.5" />
+        </button>
+      )}
+    </div>
+  );
 
   const hasAnyMatch =
     showProfileSection ||
@@ -696,6 +739,10 @@ export function SettingsView({
                   </p>
                 )}
               </div>
+
+              {showPlanInProfileTab && (
+                <div className="pt-2">{planSummaryCard}</div>
+              )}
             </section>
           )}
 
@@ -1084,45 +1131,7 @@ export function SettingsView({
               </div>
 
               {/* OpenPages Plan & Subscription Panel */}
-              <div className="rounded-xl border border-[#141414]/15 dark:border-white/12 bg-[#ECE7E2]/65 dark:bg-[#161513] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2.5">
-                    <p className="text-[15px] font-display font-bold text-[#141414] dark:text-[#F5F3EE]">
-                      {entitlements?.isPro ? 'OpenPages Pro' : 'Free Plan'}
-                    </p>
-                    {entitlements?.isPro && (
-                      <span className="text-[11px] font-semibold uppercase tracking-[0.1em] text-[#008C96] dark:text-[#29C8D3]">
-                        Active
-                      </span>
-                    )}
-                  </div>
-                  <p className="text-[12.5px] text-[#66605A] dark:text-[#9E978D] mt-1 tabular-nums">
-                    {entitlements?.isPro
-                      ? `Audiobooks, unlimited downloads & multi-language books active${
-                          entitlements.proExpiresAt
-                            ? ` until ${new Date(entitlements.proExpiresAt).toLocaleDateString(
-                                undefined,
-                                { month: 'short', day: 'numeric', year: 'numeric' }
-                              )}`
-                            : ''
-                        }.`
-                      : `${entitlements?.weeklyDownloadsUsed ?? 0} of ${
-                          entitlements?.weeklyDownloadLimit ?? 4
-                        } weekly downloads used. Upgrade via Chapa for audiobooks, unlimited downloads & multiple languages.`}
-                  </p>
-                </div>
-
-                {onUpgradePro && !entitlements?.isPro && (
-                  <button
-                    type="button"
-                    onClick={onUpgradePro}
-                    className="h-10 px-4 rounded-lg bg-[#141414] dark:bg-[#F5F2EE] text-[#F5F2EE] dark:text-[#141414] hover:bg-[#008C96] dark:hover:bg-[#00A9B5] dark:hover:text-white text-[13px] font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 self-start sm:self-auto cursor-pointer"
-                  >
-                    <span>Upgrade to Pro</span>
-                    <ArrowUpRight className="w-3.5 h-3.5" />
-                  </button>
-                )}
-              </div>
+              {planSummaryCard}
 
               <SupportContactPanel userName={user.name} userEmail={user.email} />
 

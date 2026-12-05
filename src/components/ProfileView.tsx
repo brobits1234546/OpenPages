@@ -22,6 +22,7 @@ interface ProfileViewProps {
   isLoading: boolean;
   error: string | null;
   isOwnProfile: boolean;
+  isProOverride?: boolean;
   onBackToGlobal?: () => void;
   onOpenSettings?: () => void;
   onUpgradePro?: () => void;
@@ -114,6 +115,7 @@ export function ProfileView({
   isLoading,
   error,
   isOwnProfile,
+  isProOverride,
   onBackToGlobal,
   onOpenSettings,
   onUpgradePro,
@@ -221,11 +223,23 @@ export function ProfileView({
                 Try Again
               </button>
             )}
+            {isOwnProfile && !isProOverride && onUpgradePro && (
+              <button
+                type="button"
+                onClick={onUpgradePro}
+                className="h-10 px-5 rounded-lg bg-[#141414] dark:bg-[#F2EFE9] text-[#F5F2EE] dark:text-[#141414] text-[13px] font-semibold inline-flex items-center gap-1.5 cursor-pointer hover:bg-[#008C96] dark:hover:bg-[#00A9B5] dark:hover:text-white transition-colors"
+              >
+                <span>Upgrade to Pro</span>
+                <ArrowUpRight className="w-3.5 h-3.5" />
+              </button>
+            )}
           </div>
         </div>
       </div>
     );
   }
+
+  const effectiveIsPro = isProOverride ?? profile.isPro;
 
   const uniqueBookIds = new Set<string>();
   for (const r of profile.readingHistory) uniqueBookIds.add(r.bookId);
@@ -255,12 +269,12 @@ export function ProfileView({
       {/* Editorial Masthead — Pro accounts receive the signature luminous gradient surface */}
       <header
         className={
-          profile.isPro
+          effectiveIsPro
             ? 'relative overflow-hidden rounded-2xl border border-[#00A9B5]/35 dark:border-[#38BDF8]/30 bg-gradient-to-br from-[#00A9B5]/[0.14] via-[#38BDF8]/[0.09] to-[#F59E0B]/[0.14] dark:from-[#00A9B5]/[0.20] dark:via-[#38BDF8]/[0.12] dark:to-[#F59E0B]/[0.16] p-6 sm:p-8'
             : 'pb-8 border-b border-[#141414]/12 dark:border-white/10'
         }
       >
-        {profile.isPro && (
+        {effectiveIsPro && (
           <span
             aria-hidden="true"
             className="absolute inset-x-0 top-0 h-[3.5px] bg-gradient-to-r from-[#00A9B5] via-[#38BDF8] to-[#F59E0B]"
@@ -272,14 +286,14 @@ export function ProfileView({
             {/* Circular Portrait (Luminous gradient ring for Pro accounts) */}
             <div
               className={
-                profile.isPro
+                effectiveIsPro
                   ? 'p-[3px] rounded-full bg-gradient-to-tr from-[#00A9B5] via-[#38BDF8] to-[#F59E0B] shadow-[0_8px_24px_-6px_rgba(0,169,181,0.38)] shrink-0 self-start sm:self-auto'
                   : 'shrink-0 self-start sm:self-auto'
               }
             >
               <div
                 className={`w-24 h-24 sm:w-[104px] sm:h-[104px] rounded-full overflow-hidden bg-[#141414] dark:bg-[#F2EFE9] flex items-center justify-center ${
-                  profile.isPro
+                  effectiveIsPro
                     ? 'ring-2 ring-[#FAF8F5] dark:ring-[#121110]'
                     : 'ring-1 ring-[#141414]/15 dark:ring-white/15'
                 }`}
@@ -300,7 +314,7 @@ export function ProfileView({
 
             {/* Identity Typography */}
             <div className="min-w-0">
-              {profile.isPro && (
+              {effectiveIsPro && (
                 <div className="mb-1.5 text-[11.5px] font-extrabold uppercase tracking-[0.14em] bg-gradient-to-r from-[#008C96] via-[#0284C7] to-[#D97706] dark:from-[#29C8D3] dark:via-[#38BDF8] dark:to-[#FBBF24] bg-clip-text text-transparent">
                   OpenPages Pro
                 </div>
@@ -308,7 +322,7 @@ export function ProfileView({
 
               <h1
                 className={`font-display text-[30px] sm:text-[38px] font-black tracking-[-0.035em] leading-[1.08] text-balance ${
-                  profile.isPro
+                  effectiveIsPro
                     ? 'bg-gradient-to-r from-[#0F172A] via-[#0E7490] to-[#B45309] dark:from-[#F5F3EE] dark:via-[#67E8F9] dark:to-[#FCD34D] bg-clip-text text-transparent'
                     : 'text-[#141414] dark:text-[#F5F3EE]'
                 }`}
@@ -358,7 +372,7 @@ export function ProfileView({
           </div>
 
           {/* Right-Aligned Single-Line Primary Action */}
-          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          <div className="w-full md:w-auto flex flex-wrap items-center gap-2.5 shrink-0">
             {isOwnProfile ? (
               <>
                 <div className="h-10 px-3.5 rounded-lg border border-[#141414]/12 dark:border-white/12 bg-white/50 dark:bg-black/20 inline-flex items-center gap-2 text-[13px] font-semibold text-[#141414] dark:text-[#F2EFE9] tabular-nums">
@@ -368,11 +382,11 @@ export function ProfileView({
                     {likesCount === 1 ? 'Like' : 'Likes'}
                   </span>
                 </div>
-                {!profile.isPro && onUpgradePro && (
+                {!effectiveIsPro && onUpgradePro && (
                   <button
                     type="button"
                     onClick={onUpgradePro}
-                    className="h-10 px-4 rounded-lg border border-[#141414]/20 dark:border-white/20 bg-white/80 dark:bg-[#1B1A18] text-[#141414] dark:text-[#F2EFE9] hover:border-[#008C96] hover:text-[#008C96] dark:hover:border-[#00A9B5] dark:hover:text-[#29C8D3] text-[13px] font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                    className="h-10 px-4 rounded-lg bg-[#008C96] hover:bg-[#00767F] text-white text-[13px] font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                   >
                     <span>Upgrade to Pro</span>
                     <ArrowUpRight className="w-3.5 h-3.5" />

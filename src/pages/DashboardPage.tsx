@@ -1718,7 +1718,18 @@ export function DashboardPage({
               </button>
             </div>
 
-            <div className="flex items-center gap-1 shrink-0">
+            <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+              {!entitlements.isPro && (
+                <button
+                  type="button"
+                  onClick={() => onOpenProUpgrade('general')}
+                  className="lg:hidden h-8 px-2.5 rounded-lg border border-[#141414]/18 dark:border-white/18 bg-[#ECE7E2]/90 dark:bg-white/[0.06] text-[#141414] dark:text-[#F3F4F6] hover:border-[#008C96] text-[12px] font-semibold inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <span>Pro</span>
+                  <ArrowRight className="w-3 h-3 text-[#008C96] dark:text-[#29C8D3]" />
+                </button>
+              )}
+
               <button
                 type="button"
                 onClick={() => selectSection('discover')}
@@ -4405,6 +4416,7 @@ export function DashboardPage({
                       }
                       error={viewedReaderUsername ? viewedReaderError : myProfileError}
                       isOwnProfile={!viewedReaderUsername}
+                      isProOverride={!viewedReaderUsername ? entitlements.isPro : undefined}
                       onUpgradePro={
                         !viewedReaderUsername ? () => onOpenProUpgrade('general') : undefined
                       }
