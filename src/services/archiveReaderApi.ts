@@ -2386,12 +2386,19 @@ function applyCoverHintToTitlePage(
   };
 }
 
+export interface EditionLoadProgress {
+  stage: 'checking' | 'downloading' | 'formatting' | 'ready';
+  percent: number;
+  label: string;
+}
+
 /** Download and parse the actual book content for an Archive.org edition (with streaming fast-start & in-flight deduplication) */
 export async function loadArchiveEditionContent(
   edition: ArchiveEditionSummary,
   signal?: AbortSignal,
   metaHint?: BookMetaHint,
-  onPartialReady?: (partial: LoadedBookContent) => void
+  onPartialReady?: (partial: LoadedBookContent) => void,
+  onProgress?: (progress: EditionLoadProgress) => void
 ): Promise<LoadedBookContent> {
   const resolvedTitle = metaHint?.title?.trim() || edition.title;
   const resolvedAuthor = metaHint?.author?.trim() || edition.creator;
@@ -2402,11 +2409,15 @@ export async function loadArchiveEditionContent(
   const cacheKey = `v4::${edition.identifier}::${resolvedTitle.toLowerCase()}`;
   const cached = contentCache.get(cacheKey);
   if (cached) {
+    onProgress?.({ stage: 'ready', percent: 100, label: 'Opening book' });
     return applyCoverHintToTitlePage(cached, resolvedCoverUrl, fallbackCoverUrl);
   }
 
   const existing = inFlightContent.get(cacheKey);
-  if (existing) return existing;
+  if (existing) {
+    onProgress?.({ stage: 'downloading', percent: 56, label: 'Preparing readable edition' });
+    return existing;
+  }
 
   const fallbackResult: LoadedBookContent = {
     edition,
@@ -2419,8 +2430,10 @@ export async function loadArchiveEditionContent(
 
   const task = (async () => {
     try {
+      onProgress?.({ stage: 'checking', percent: 24, label: 'Checking edition files' });
       const idbCached = await getCachedBookContent<LoadedBookContent>(cacheKey);
       if (idbCached && idbCached.hasReadableText) {
+        onProgress?.({ stage: 'ready', percent: 100, label: 'Opening cached edition' });
         const hydrated = applyCoverHintToTitlePage(
           idbCached,
           resolvedCoverUrl,
@@ -2473,6 +2486,8 @@ export async function loadArchiveEditionContent(
         return fallbackResult;
       }
 
+      onProgress?.({ stage: 'downloading', percent: 36, label: 'Fetching book text' });
+
       const fileUrl = `${ARCHIVE_DOWNLOAD_BASE}/${encodeURIComponent(
         edition.identifier
       )}/${encodeURIComponent(chosenTextFile.name)}`;
@@ -2489,15 +2504,21 @@ export async function loadArchiveEditionContent(
         return fallbackResult;
       }
 
+      const expectedBytes =
+        fileSize > 0
+          ? Math.min(fileSize, 1_200_000)
+          : Number(textRes.headers.get('content-length') ?? 0);
+
       let rawText = '';
       // Stream progressively so the opening ~18 pages display immediately while the rest finishes loading
-      if (onPartialReady && textRes.body && typeof textRes.body.getReader === 'function') {
+      if (textRes.body && typeof textRes.body.getReader === 'function') {
         const reader = textRes.body.getReader();
         const decoder = new TextDecoder('utf-8');
         let bytesReceived = 0;
         let emittedFirstPartial = false;
         let emittedSecondPartial = false;
         let abortedForLanguage = false;
+        let lastEmittedPct = 36;
 
         while (true) {
           const { done, value } = await reader.read();
@@ -2506,7 +2527,22 @@ export async function loadArchiveEditionContent(
             bytesReceived += value.byteLength;
             rawText += decoder.decode(value, { stream: true });
 
-            if (!emittedFirstPartial && bytesReceived >= 22_000) {
+            if (onProgress) {
+              const nextPct =
+                expectedBytes > 0
+                  ? Math.min(84, Math.round(36 + (bytesReceived / expectedBytes) * 48))
+                  : Math.min(82, Math.round(36 + 46 * (1 - Math.exp(-bytesReceived / 280_000))));
+              if (nextPct >= lastEmittedPct + 2) {
+                lastEmittedPct = nextPct;
+                onProgress({
+                  stage: 'downloading',
+                  percent: nextPct,
+                  label: 'Downloading readable text',
+                });
+              }
+            }
+
+            if (onPartialReady && !emittedFirstPartial && bytesReceived >= 22_000) {
               if (looksNonEnglishText(rawText)) {
                 abortedForLanguage = true;
                 try {
@@ -2526,6 +2562,7 @@ export async function loadArchiveEditionContent(
                   fallbackCoverUrl,
                 });
                 if (partialParsed.pages.length > 2 && partialParsed.wordCount >= 220) {
+                  onProgress?.({ stage: 'ready', percent: 100, label: 'Opening book' });
                   onPartialReady({
                     edition,
                     pages: partialParsed.pages,
@@ -2536,7 +2573,12 @@ export async function loadArchiveEditionContent(
                   });
                 }
               }
-            } else if (!emittedSecondPartial && bytesReceived >= 165_000 && fileSize > 260_000) {
+            } else if (
+              onPartialReady &&
+              !emittedSecondPartial &&
+              bytesReceived >= 165_000 &&
+              fileSize > 260_000
+            ) {
               emittedSecondPartial = true;
               const midParsed = parseAndPaginateBookText(rawText, {
                 title: resolvedTitle,
@@ -2572,6 +2614,8 @@ export async function loadArchiveEditionContent(
         return fallbackResult;
       }
 
+      onProgress?.({ stage: 'formatting', percent: 90, label: 'Formatting pages & chapters' });
+
       const { pages, chapters, wordCount } = parseAndPaginateBookText(rawText, {
         title: resolvedTitle,
         author: resolvedAuthor,
@@ -2588,6 +2632,8 @@ export async function loadArchiveEditionContent(
         embedUrl: edition.embedUrl,
         hasReadableText: pages.length > 1 && wordCount >= 120,
       };
+
+      onProgress?.({ stage: 'ready', percent: 100, label: 'Opening book' });
 
       contentCache.set(cacheKey, loaded);
       if (loaded.hasReadableText) {

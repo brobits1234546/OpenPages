@@ -13,6 +13,7 @@ import {
   BookMarked,
   BookOpen,
   Bookmark,
+  Check,
   ChevronLeft,
   ChevronRight,
   FileText,
@@ -46,6 +47,7 @@ import {
   saveReadingState,
   searchArchiveEditions,
   type ArchiveEditionSummary,
+  type EditionLoadProgress,
   type LoadedBookContent,
   type PageBookmarkItem,
   type ReaderPageBlock,
@@ -249,53 +251,119 @@ const READER_FONT_OPTIONS: { id: ReaderFont; label: string }[] = [
 ];
 
 const PREFS_STORAGE_KEY = 'openpages_reader_prefs_v1';
+const READER_TOOLS_STORAGE_KEY = 'openpages_reader_tools_v1';
 
-function loadSavedReaderFont(): ReaderFont {
+interface SavedReadingToolsSettings {
+  theme: ReaderTheme;
+  fontFamily: ReaderFont;
+  fontSize: ReaderSize;
+  lineHeight: ReaderLineHeight;
+  layoutMode: ReaderLayoutMode;
+  showReadingProgress: boolean;
+  toolsPanelOpen: boolean;
+}
+
+function isReaderTheme(val: unknown): val is ReaderTheme {
+  return val === 'paper' || val === 'cream' || val === 'sage' || val === 'night';
+}
+
+function isReaderFont(val: unknown): val is ReaderFont {
+  return (
+    val === 'literata' ||
+    val === 'merriweather' ||
+    val === 'lora' ||
+    val === 'georgia'
+  );
+}
+
+function isReaderSize(val: unknown): val is ReaderSize {
+  return val === 'sm' || val === 'md' || val === 'lg' || val === 'xl';
+}
+
+function isReaderLineHeight(val: unknown): val is ReaderLineHeight {
+  return val === 'compact' || val === 'balanced' || val === 'airy';
+}
+
+function isReaderLayoutMode(val: unknown): val is ReaderLayoutMode {
+  return val === 'landscape' || val === 'single';
+}
+
+function loadSavedReadingTools(): SavedReadingToolsSettings {
+  const defaultPanelOpen =
+    typeof window !== 'undefined' ? window.innerWidth >= 1024 : true;
+
+  let fallbackTheme: ReaderTheme = 'paper';
+  let fallbackFont: ReaderFont = 'literata';
+  let fallbackSize: ReaderSize = 'md';
+
   try {
-    const raw = window.localStorage.getItem(PREFS_STORAGE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      const val = parsed?.readerFont;
-      if (
-        val === 'literata' ||
-        val === 'merriweather' ||
-        val === 'lora' ||
-        val === 'georgia'
-      ) {
-        return val;
+    const rawDashTheme = window.localStorage.getItem('openpages_dashboard_theme_v2');
+    if (rawDashTheme) {
+      fallbackTheme = getDashboardThemeOption(
+        normalizeDashboardTheme(rawDashTheme)
+      ).readerTheme;
+    }
+  } catch {
+    // Ignore storage read error
+  }
+
+  try {
+    const rawPrefs = window.localStorage.getItem(PREFS_STORAGE_KEY);
+    if (rawPrefs) {
+      const parsedPrefs = JSON.parse(rawPrefs) as {
+        readerFont?: unknown;
+        fontScale?: unknown;
+      };
+      if (isReaderFont(parsedPrefs.readerFont)) {
+        fallbackFont = parsedPrefs.readerFont;
       }
+      if (parsedPrefs.fontScale === 'Standard') fallbackSize = 'sm';
+      else if (parsedPrefs.fontScale === 'Editorial') fallbackSize = 'md';
+      else if (parsedPrefs.fontScale === 'Large') fallbackSize = 'lg';
     }
   } catch {
     // Ignore storage read error
   }
-  return 'literata';
-}
 
-function loadSavedReaderSize(): ReaderSize {
   try {
-    const raw = window.localStorage.getItem('openpages_reader_prefs_v1');
-    if (raw) {
-      const parsed = JSON.parse(raw) as { fontScale?: string };
-      if (parsed.fontScale === 'Standard') return 'sm';
-      if (parsed.fontScale === 'Editorial') return 'md';
-      if (parsed.fontScale === 'Large') return 'lg';
+    const rawTools = window.localStorage.getItem(READER_TOOLS_STORAGE_KEY);
+    if (rawTools) {
+      const parsed = JSON.parse(rawTools) as Partial<SavedReadingToolsSettings>;
+      return {
+        theme: isReaderTheme(parsed.theme) ? parsed.theme : fallbackTheme,
+        fontFamily: isReaderFont(parsed.fontFamily)
+          ? parsed.fontFamily
+          : fallbackFont,
+        fontSize: isReaderSize(parsed.fontSize) ? parsed.fontSize : fallbackSize,
+        lineHeight: isReaderLineHeight(parsed.lineHeight)
+          ? parsed.lineHeight
+          : 'balanced',
+        layoutMode: isReaderLayoutMode(parsed.layoutMode)
+          ? parsed.layoutMode
+          : 'single',
+        showReadingProgress:
+          typeof parsed.showReadingProgress === 'boolean'
+            ? parsed.showReadingProgress
+            : true,
+        toolsPanelOpen:
+          typeof parsed.toolsPanelOpen === 'boolean'
+            ? parsed.toolsPanelOpen
+            : defaultPanelOpen,
+      };
     }
   } catch {
     // Ignore storage read error
   }
-  return 'md';
-}
 
-function loadSavedReaderTheme(): ReaderTheme {
-  try {
-    const raw = window.localStorage.getItem('openpages_dashboard_theme_v2');
-    if (raw) {
-      return getDashboardThemeOption(normalizeDashboardTheme(raw)).readerTheme;
-    }
-  } catch {
-    // Ignore storage read error
-  }
-  return 'paper';
+  return {
+    theme: fallbackTheme,
+    fontFamily: fallbackFont,
+    fontSize: fallbackSize,
+    lineHeight: 'balanced',
+    layoutMode: 'single',
+    showReadingProgress: true,
+    toolsPanelOpen: defaultPanelOpen,
+  };
 }
 
 function extractPagePlainText(blocks: ReaderPageBlock[]): string {
@@ -489,6 +557,15 @@ export function BookReaderPage({
   const [status, setStatus] = useState<'searching' | 'loading' | 'ready' | 'empty'>(
     'searching'
   );
+  const [prepProgress, setPrepProgress] = useState<{
+    percent: number;
+    label: string;
+    stepIndex: number;
+  }>({
+    percent: 12,
+    label: 'Locating readable edition',
+    stepIndex: 0,
+  });
   const [pageIndex, setPageIndex] = useState(0);
   const [pageInputText, setPageInputText] = useState('1');
   const [pageDirection, setPageDirection] = useState(1);
@@ -508,21 +585,27 @@ export function BookReaderPage({
   );
   const translatingKeysRef = useRef<Set<string>>(new Set());
 
-  const [layoutMode, setLayoutMode] = useState<ReaderLayoutMode>('single');
+  const initialTools = useMemo(() => loadSavedReadingTools(), []);
+
+  const [layoutMode, setLayoutMode] = useState<ReaderLayoutMode>(initialTools.layoutMode);
   const [isWideViewport, setIsWideViewport] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.innerWidth >= 1024 : true
   );
-  const [theme, setTheme] = useState<ReaderTheme>(() => loadSavedReaderTheme());
-  const [fontFamily, setFontFamily] = useState<ReaderFont>(() => loadSavedReaderFont());
-  const [fontSize, setFontSize] = useState<ReaderSize>(() => loadSavedReaderSize());
-  const [lineHeight, setLineHeight] = useState<ReaderLineHeight>('balanced');
-  const [showReadingProgress, setShowReadingProgress] = useState(true);
+  const [theme, setTheme] = useState<ReaderTheme>(initialTools.theme);
+  const [fontFamily, setFontFamily] = useState<ReaderFont>(initialTools.fontFamily);
+  const [fontSize, setFontSize] = useState<ReaderSize>(initialTools.fontSize);
+  const [lineHeight, setLineHeight] = useState<ReaderLineHeight>(initialTools.lineHeight);
+  const [showReadingProgress, setShowReadingProgress] = useState(
+    initialTools.showReadingProgress
+  );
   const [focusMode, setFocusMode] = useState(false);
 
-  // Side Reading Tools box (open on desktop by default, toggleable anytime; drawer on mobile)
-  const [toolsPanelOpen, setToolsPanelOpen] = useState<boolean>(() =>
-    typeof window !== 'undefined' ? window.innerWidth >= 1024 : true
+  // Side Reading Tools box (auto-persisted open/collapsed state on desktop; drawer on mobile)
+  const [toolsPanelOpen, setToolsPanelOpen] = useState<boolean>(
+    initialTools.toolsPanelOpen
   );
+  const [toolsAutoSavedVisible, setToolsAutoSavedVisible] = useState(false);
+  const toolsHydratedRef = useRef(false);
   const [mobileToolsOpen, setMobileToolsOpen] = useState(false);
   const [headerCoverError, setHeaderCoverError] = useState(false);
 
@@ -667,16 +750,56 @@ export function BookReaderPage({
     return () => mq.removeEventListener('change', onChange);
   }, []);
 
+  // Automatically save all Reading Tools settings whenever any control changes
   useEffect(() => {
     try {
-      const raw = window.localStorage.getItem(PREFS_STORAGE_KEY);
-      const parsed = raw ? JSON.parse(raw) : {};
-      parsed.readerFont = fontFamily;
-      window.localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(parsed));
+      const nextTools: SavedReadingToolsSettings = {
+        theme,
+        fontFamily,
+        fontSize,
+        lineHeight,
+        layoutMode,
+        showReadingProgress,
+        toolsPanelOpen,
+      };
+      window.localStorage.setItem(
+        READER_TOOLS_STORAGE_KEY,
+        JSON.stringify(nextTools)
+      );
+
+      const rawPrefs = window.localStorage.getItem(PREFS_STORAGE_KEY);
+      const parsedPrefs = rawPrefs ? JSON.parse(rawPrefs) : {};
+      parsedPrefs.readerFont = fontFamily;
+      parsedPrefs.fontScale =
+        fontSize === 'sm'
+          ? 'Standard'
+          : fontSize === 'md'
+          ? 'Editorial'
+          : 'Large';
+      window.localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(parsedPrefs));
     } catch {
       // Ignore storage write error
     }
-  }, [fontFamily]);
+
+    if (!toolsHydratedRef.current) {
+      toolsHydratedRef.current = true;
+      return;
+    }
+
+    setToolsAutoSavedVisible(true);
+    const timer = window.setTimeout(() => {
+      setToolsAutoSavedVisible(false);
+    }, 1800);
+    return () => window.clearTimeout(timer);
+  }, [
+    theme,
+    fontFamily,
+    fontSize,
+    lineHeight,
+    layoutMode,
+    showReadingProgress,
+    toolsPanelOpen,
+  ]);
 
   useEffect(() => {
     setPageBookmarks(getPageBookmarks(book.id));
@@ -689,6 +812,18 @@ export function BookReaderPage({
 
   const styles = THEME_STYLES[theme];
 
+  // Gentle progress pulse while querying catalog for editions
+  useEffect(() => {
+    if (status !== 'searching') return;
+    const timer = window.setInterval(() => {
+      setPrepProgress((prev) => {
+        if (prev.stepIndex > 0 || prev.percent >= 26) return prev;
+        return { ...prev, percent: Math.min(26, prev.percent + 2) };
+      });
+    }, 240);
+    return () => window.clearInterval(timer);
+  }, [status]);
+
   const loadEdition = useCallback(
     async (
       edition: ArchiveEditionSummary,
@@ -697,7 +832,23 @@ export function BookReaderPage({
     ) => {
       setSelectedEdition(edition);
       setStatus('loading');
+      setPrepProgress({
+        percent: 28,
+        label: 'Checking edition files',
+        stepIndex: 1,
+      });
       userNavigatedRef.current = false;
+
+      const handleProgressUpdate = (info: EditionLoadProgress) => {
+        if (signal?.aborted) return;
+        const stepIndex =
+          info.stage === 'formatting' || info.stage === 'ready' ? 2 : 1;
+        setPrepProgress((prev) => ({
+          percent: Math.max(prev.percent, info.percent),
+          label: info.label,
+          stepIndex,
+        }));
+      };
 
       const metaHint = {
         title: book.title,
@@ -722,7 +873,8 @@ export function BookReaderPage({
           }
           setViewMode((prev) => (prev === 'epub' ? 'epub' : 'text'));
           setStatus('ready');
-        }
+        },
+        handleProgressUpdate
       );
       if (signal?.aborted) return;
 
@@ -745,9 +897,31 @@ export function BookReaderPage({
         .filter((ed) => ed.identifier !== edition.identifier && ed.hasTextFile)
         .slice(0, 4);
 
-      for (const altCandidate of altCandidates) {
+      for (let i = 0; i < altCandidates.length; i++) {
+        const altCandidate = altCandidates[i];
         if (signal?.aborted) return;
-        const altLoaded = await loadArchiveEditionContent(altCandidate, signal, metaHint);
+        setPrepProgress({
+          percent: 32,
+          label: `Checking alternate edition (${i + 1} of ${altCandidates.length})`,
+          stepIndex: 1,
+        });
+        const altLoaded = await loadArchiveEditionContent(
+          altCandidate,
+          signal,
+          metaHint,
+          undefined,
+          (info) => {
+            if (signal?.aborted) return;
+            setPrepProgress({
+              percent: info.percent,
+              label:
+                info.stage === 'formatting'
+                  ? info.label
+                  : `${info.label} (alternate ${i + 1}/${altCandidates.length})`,
+              stepIndex: info.stage === 'formatting' || info.stage === 'ready' ? 2 : 1,
+            });
+          }
+        );
         if (signal?.aborted) return;
         if (altLoaded.hasReadableText) {
           setSelectedEdition(altCandidate);
@@ -761,7 +935,7 @@ export function BookReaderPage({
 
       setContent(loaded);
       setPageIndex(0);
-      setViewMode((prev) => (prev === 'epub' ? 'epub' : 'pages'));
+      setViewMode('epub');
       setStatus('ready');
     },
     [book.id, book.title, book.author, book.coverUrl]
@@ -770,7 +944,13 @@ export function BookReaderPage({
   // Locate readable editions on mount
   useEffect(() => {
     const controller = new AbortController();
+    setViewMode(initialViewMode ?? 'text');
     setStatus('searching');
+    setPrepProgress({
+      percent: 12,
+      label: 'Locating readable edition',
+      stepIndex: 0,
+    });
     setEditions([]);
     setContent(null);
     setSelectedEdition(null);
@@ -795,6 +975,7 @@ export function BookReaderPage({
         setEditions(found);
         if (found.length === 0) {
           setStatus('empty');
+          setViewMode('epub');
           return;
         }
 
@@ -809,7 +990,7 @@ export function BookReaderPage({
     );
 
     return () => controller.abort();
-  }, [book.id, book.title, book.author, book.iaIds, loadEdition]);
+  }, [book.id, book.title, book.author, book.iaIds, initialViewMode, loadEdition]);
 
   const totalPages = content?.pages.length ?? 0;
 
@@ -1124,10 +1305,16 @@ export function BookReaderPage({
     const q = customSearch.trim();
     if (!q) return;
     setStatus('searching');
+    setPrepProgress({
+      percent: 12,
+      label: 'Locating readable edition',
+      stepIndex: 0,
+    });
     const found = await searchArchiveEditions(q, '', undefined);
     setEditions(found);
     if (found.length === 0) {
       setStatus('empty');
+      setViewMode('epub');
       return;
     }
     const preferred = found.find((ed) => ed.hasTextFile) || found[0];
@@ -1669,8 +1856,19 @@ export function BookReaderPage({
         )}
       </div>
 
-      {/* Side Box Footer: Reset Settings */}
-      <div className={`p-4 border-t shrink-0 ${styles.border}`}>
+      {/* Side Box Footer: Auto-Save Indicator + Reset Settings */}
+      <div className={`p-4 border-t space-y-2.5 shrink-0 ${styles.border}`}>
+        <div className="flex items-center justify-between text-[11px] font-medium">
+          <span className={styles.muted}>Changes save automatically</span>
+          <span
+            className={`inline-flex items-center gap-1 text-[#00A9B5] transition-opacity duration-200 ${
+              toolsAutoSavedVisible ? 'opacity-100' : 'opacity-0'
+            }`}
+          >
+            <Check className="w-3 h-3" strokeWidth={2.5} />
+            <span>Saved</span>
+          </span>
+        </div>
         <button
           type="button"
           onClick={handleResetSettings}
@@ -2420,30 +2618,100 @@ export function BookReaderPage({
           ) : status === 'searching' || status === 'loading' ? (
             <div className="flex-1 min-h-0 flex flex-col items-center justify-center px-4 sm:px-8 py-6">
               <div
-                className={`w-full max-w-[960px] border p-8 sm:p-12 space-y-6 ${styles.sheet}`}
+                className={`w-full max-w-[960px] border p-6 sm:p-12 space-y-6 ${styles.sheet}`}
               >
-                <div className="flex items-center justify-between gap-4 pb-4 border-b border-current/10">
+                <div className="flex items-start justify-between gap-4 pb-5 border-b border-current/10">
                   <div className="space-y-1 min-w-0">
-                    <div className="text-[11px] font-semibold uppercase tracking-[0.12em] opacity-60">
+                    <div className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#00A9B5]">
                       {status === 'searching'
                         ? 'Finding Readable Edition'
-                        : 'Preparing Book Pages'}
+                        : 'Preparing Readable Edition'}
                     </div>
                     <h2 className="font-display font-bold text-[19px] sm:text-[22px] truncate">
                       {book.title}
                     </h2>
                     <p className={`text-[13px] ${styles.muted}`}>{book.author}</p>
                   </div>
-                  <div className="w-6 h-6 border-2 border-[#00A9B5] border-t-transparent rounded-full animate-spin shrink-0" />
+                  <div className="flex items-center gap-2.5 shrink-0 pt-0.5">
+                    <span className="font-mono text-[13px] font-semibold tabular-nums">
+                      {prepProgress.percent}%
+                    </span>
+                    <div className="w-5 h-5 border-2 border-[#00A9B5] border-t-transparent rounded-full animate-spin" />
+                  </div>
                 </div>
 
-                <div className="space-y-3 animate-pulse">
+                {/* Live Progress Bar & Preparation Stages */}
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between gap-3 text-[12.5px]">
+                    <span className="font-medium truncate">{prepProgress.label}</span>
+                    <span className={`text-[11.5px] tabular-nums shrink-0 ${styles.muted}`}>
+                      Step {prepProgress.stepIndex + 1} of 3
+                    </span>
+                  </div>
+
+                  <div
+                    role="progressbar"
+                    aria-valuenow={prepProgress.percent}
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-label={prepProgress.label}
+                    className="h-2 w-full rounded-full bg-current/10 overflow-hidden"
+                  >
+                    <motion.div
+                      initial={{ width: '10%' }}
+                      animate={{ width: `${prepProgress.percent}%` }}
+                      transition={{ duration: 0.24, ease: GPU_EASE }}
+                      className="h-full rounded-full bg-[#00A9B5]"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-2 pt-1">
+                    {[
+                      'Locate edition',
+                      'Fetch readable text',
+                      'Format pages',
+                    ].map((stageLabel, idx) => {
+                      const isDone = prepProgress.stepIndex > idx;
+                      const isCurrent = prepProgress.stepIndex === idx;
+                      return (
+                        <div
+                          key={stageLabel}
+                          className={`flex items-center gap-1.5 text-[11.5px] font-medium truncate transition-opacity ${
+                            isDone
+                              ? 'opacity-90'
+                              : isCurrent
+                              ? 'opacity-100 font-semibold'
+                              : 'opacity-45'
+                          }`}
+                        >
+                          <span
+                            className={`w-4 h-4 rounded-full inline-flex items-center justify-center shrink-0 text-[10px] ${
+                              isDone
+                                ? 'bg-[#00A9B5] text-white'
+                                : isCurrent
+                                ? 'border-[1.5px] border-[#00A9B5] text-[#00A9B5]'
+                                : 'border border-current/25'
+                            }`}
+                          >
+                            {isDone ? (
+                              <Check className="w-2.5 h-2.5" strokeWidth={2.8} />
+                            ) : (
+                              idx + 1
+                            )}
+                          </span>
+                          <span className="truncate">{stageLabel}</span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="space-y-3 pt-2 animate-pulse">
                   <div className="h-3 w-1/4 bg-current/15 rounded" />
                   <div className="h-3 w-full bg-current/10 rounded" />
                   <div className="h-3 w-11/12 bg-current/10 rounded" />
                   <div className="h-3 w-full bg-current/10 rounded" />
                   <div className="h-3 w-4/5 bg-current/10 rounded" />
-                  <div className="h-3 w-9/12 bg-current/10 rounded" />
                 </div>
               </div>
             </div>
