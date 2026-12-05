@@ -157,12 +157,12 @@ export function HeroSection({
             initial={{ opacity: 0, y: 16 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.62, delay: 0.42, ease: [0.16, 1, 0.3, 1] }}
-            className="mt-5 sm:mt-8 max-w-[385px] text-[15px] sm:text-[16.5px] leading-[1.58] text-[#282624]"
+            className="mt-5 sm:mt-8 max-w-[400px] text-[15px] sm:text-[16.5px] leading-[1.58] text-[#282624]"
           >
             <span className="font-semibold text-[#141414] underline decoration-[1.5px] underline-offset-[4px]">
               Not sure what to read next?
             </span>{' '}
-            Explore our open catalog of books to read for free with our editors.
+            Read eBooks free online anytime, or subscribe to OpenPages Pro for audiobooks and unlimited downloads.
           </motion.p>
 
           {/* Primary Sharp Charcoal CTA Button */}

@@ -41,13 +41,13 @@ export function TrendingSection({
         className="h-[1.5px] w-full origin-left bg-[#181716]"
       />
 
-      {/* Horizontal Black "FREE 100%" Animated Marquee Strip */}
+      {/* Horizontal Black Subscription & Free eBooks Marquee Strip */}
       <motion.div
         initial={{ opacity: 0, y: 12 }}
         whileInView={{ opacity: 1, y: 0 }}
         viewport={{ once: true, amount: 0.3 }}
         transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
-        aria-label="Free Reading Marquee"
+        aria-label="OpenPages Plans Marquee"
         className="group/sale relative mt-6 w-full h-[50px] sm:h-[54px] bg-[#141414] text-white overflow-hidden select-none flex items-center"
       >
         <div className="animate-horizontal-marquee flex items-center shrink-0">
@@ -61,8 +61,9 @@ export function TrendingSection({
                   key={`${track}-${item}`}
                   className="flex items-center gap-3.5 text-[12.5px] sm:text-[13.5px] font-display font-semibold tracking-[0.18em] uppercase text-white/95 whitespace-nowrap"
                 >
-                  <span>FREE</span>
-                  <span className="text-[#F7E300] font-bold">100%</span>
+                  <span>FREE EBOOKS</span>
+                  <span className="text-[#F7E300] font-bold">PRO $1/MO</span>
+                  <span>20% OFF YEARLY</span>
                   <span
                     aria-hidden="true"
                     className="ml-6 inline-block w-1.5 h-1.5 bg-white/35"
@@ -95,11 +96,11 @@ export function TrendingSection({
           />
 
           <p className="text-[19.5px] sm:text-[26px] xl:text-[28px] leading-[1.4] sm:leading-[1.42] tracking-[-0.015em] font-medium text-[#181716] max-w-[540px]">
-            Our most popular and trending{' '}
+            Read trending{' '}
             <strong className="font-display font-extrabold text-[#141414]">
               eBooks
             </strong>{' '}
-            open to read anytime, at no cost.{' '}
+            free online, or unlock audiobooks and unlimited downloads with Pro.{' '}
             <motion.span
               whileHover={{ rotate: 24, scale: 1.15 }}
               transition={{ type: 'spring', stiffness: 320, damping: 16 }}

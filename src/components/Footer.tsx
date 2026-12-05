@@ -18,8 +18,8 @@ export function Footer({ onNavigate }: FooterProps) {
           >
             OpenPages.
           </button>
-          <p className="text-[14.5px] leading-[1.65] text-[#474440] max-w-[380px]">
-            An open reading platform dedicated to enduring non-fiction, modern classics, and free reading for everyone.
+          <p className="text-[14.5px] leading-[1.65] text-[#474440] max-w-[400px]">
+            A modern reading platform for free online eBooks, curated non-fiction, and OpenPages Pro audiobooks across languages.
           </p>
         </div>
 
@@ -29,7 +29,7 @@ export function Footer({ onNavigate }: FooterProps) {
             Your Reading Shelf
           </div>
           <p className="text-[14px] leading-[1.55] text-[#474440]">
-            Sign in with your email, Google, or Microsoft account to save your library, reading progress, and preferences across devices.
+            Sign in with your email, Google, or Microsoft account to sync your library and reading progress, or manage your OpenPages Pro plan.
           </p>
           <button
             type="button"
@@ -44,7 +44,7 @@ export function Footer({ onNavigate }: FooterProps) {
 
       {/* Quiet Bottom Copyright Line */}
       <div className="mt-12 pt-6 border-t border-[#B9B2AA]/70 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-[13px] text-[#5B5752]">
-        <span>© {new Date().getFullYear()} OpenPages. Open eBooks &amp; Audiobooks.</span>
+        <span>© {new Date().getFullYear()} OpenPages. Free eBooks &amp; OpenPages Pro.</span>
         <span>
           Questions?{' '}
           <a

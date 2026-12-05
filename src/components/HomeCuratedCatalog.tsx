@@ -263,8 +263,8 @@ export function HomeCuratedCatalog({
 
         {/* Bottom Catalog CTA Row */}
         <div className="mt-14 flex flex-col sm:flex-row sm:items-center justify-between gap-6 pt-8 border-t border-[#B9B2AA]/80">
-          <p className="text-[15px] text-[#474440] max-w-[480px]">
-            Every edition on OpenPages is open to read online or listen to as an audiobook—no fees or paywalls.
+          <p className="text-[15px] text-[#474440] max-w-[520px]">
+            Read eBooks free online anytime with 4 weekly downloads, or subscribe to OpenPages Pro ($1/mo) for audiobooks, unlimited downloads, and books in more languages.
           </p>
           <motion.button
             type="button"

@@ -38,10 +38,10 @@ export function LandingPlansSection({
         className="w-full border border-[#141414] bg-[#ECE7E2] px-4 sm:px-6 py-3.5 sm:py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
       >
         <p className="font-display font-bold text-[14.5px] sm:text-[16px] leading-[1.4] tracking-[-0.01em] text-[#141414]">
-          Start free or subscribe to OpenPages Pro monthly or yearly
+          Start free or subscribe to OpenPages Pro
         </p>
         <span className="text-[12px] font-semibold uppercase tracking-[0.12em] text-[#5A5651] whitespace-nowrap shrink-0">
-          Free Plan · Monthly · Yearly (20% Off)
+          Free · Monthly · Yearly (Save 20%)
         </span>
       </motion.div>
 
@@ -131,10 +131,10 @@ export function LandingPlansSection({
             <div className="flex items-baseline justify-between gap-3 pb-4 border-b border-[#141414]/15">
               <div>
                 <div className="text-[11.5px] font-semibold uppercase tracking-[0.12em] text-[#007D87]">
-                  Monthly Plan
+                  OpenPages Pro
                 </div>
                 <h3 className="mt-1 font-display font-black text-[23px] tracking-[-0.025em] text-[#141414]">
-                  Pro Monthly
+                  Monthly
                 </h3>
               </div>
               <div className="text-right tabular-nums">
@@ -204,10 +204,10 @@ export function LandingPlansSection({
             <div className="flex items-baseline justify-between gap-3 pb-4 border-b border-white/14">
               <div>
                 <div className="text-[11.5px] font-semibold uppercase tracking-[0.12em] text-[#29C8D3]">
-                  Yearly Plan · Save 20%
+                  OpenPages Pro · Save 20%
                 </div>
                 <h3 className="mt-1 font-display font-black text-[23px] tracking-[-0.025em] text-[#F5F2EE]">
-                  Pro Yearly
+                  Yearly
                 </h3>
               </div>
               <div className="text-right tabular-nums">
