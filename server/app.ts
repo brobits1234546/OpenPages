@@ -38,7 +38,9 @@ import {
   findUserByEmail,
   findUserById,
   findUserIdByUsername,
+  getBookTranslationFromDb,
   getGlobalTopReaders,
+  getPassageTranslationFromDb,
   getPublicPlatformStats,
   getReaderProfileView,
   getUnfinishedBooksForUser,
@@ -48,6 +50,7 @@ import {
   insertOtpChallenge,
   isTursoConfigured,
   listBookComments,
+  listCachedBookTranslationLanguages,
   listSiteReviews,
   markChapaTransactionStatus,
   markReadingReminderSent,
@@ -56,12 +59,14 @@ import {
   removeSavedBook,
   revokeAllUserSessions,
   revokeUserSession,
+  savePassageTranslationInDb,
   saveSupportMessage,
   searchPublicReaders,
   toggleReaderProfileLike,
   updateUserLastLogin,
   updateUserPassword,
   updateUserProfileRecord,
+  upsertBookTranslationInDb,
   upsertOAuthUser,
   upsertReadingProgress,
   upsertSavedBook,
@@ -70,6 +75,11 @@ import {
   type DbUserPreferences,
   type DbUserRow,
 } from './db.ts';
+import {
+  isSupportedTranslationLang,
+  translateBookDetailsWithGemini,
+  translatePassageBlocksWithGemini,
+} from './translate.ts';
 import {
   PRO_MONTHLY_DURATION_DAYS,
   PRO_MONTHLY_PRICE_ETB,
@@ -2432,6 +2442,217 @@ export function createApiApp(): express.Express {
       } catch (err) {
         console.error('[book comments DELETE]', err);
         res.status(500).json({ error: 'Could not delete comment right now.' });
+      }
+    }
+  );
+
+  // Book Translations (Backed by Turso DB + Gemini for Pro users)
+  app.get('/api/books/:bookId/translations', async (req, res) => {
+    try {
+      res.setHeader('Cache-Control', 'no-store');
+      const rawBookId = String(req.params.bookId || '').trim();
+      if (!rawBookId || rawBookId.length > 160) {
+        res.status(400).json({ error: 'Invalid book identifier.' });
+        return;
+      }
+
+      const cachedLanguages = await listCachedBookTranslationLanguages(rawBookId);
+      const langParam =
+        typeof req.query.lang === 'string' ? req.query.lang.trim().toLowerCase() : '';
+
+      if (langParam && isSupportedTranslationLang(langParam)) {
+        const translation = await getBookTranslationFromDb(rawBookId, langParam);
+        res.json({ cachedLanguages, translation });
+        return;
+      }
+
+      res.json({ cachedLanguages });
+    } catch (err) {
+      console.error('[book translations GET]', err);
+      res.status(500).json({ error: 'Could not load cached book translations.' });
+    }
+  });
+
+  app.post(
+    '/api/books/:bookId/translate',
+    requireAuth,
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        const userId = req.authUser!.sub;
+        const rawBookId = String(req.params.bookId || '').trim();
+        if (!rawBookId || rawBookId.length > 160) {
+          res.status(400).json({ error: 'Invalid book identifier.' });
+          return;
+        }
+
+        const entitlements = await getUserEntitlements(userId);
+        if (!entitlements.canUseMultiLanguage) {
+          res.status(403).json({
+            error: 'Book translation requires an active OpenPages Pro subscription.',
+            upgradeRequired: true,
+          });
+          return;
+        }
+
+        const body = (req.body ?? {}) as Record<string, unknown>;
+        const targetLang =
+          typeof body.targetLang === 'string'
+            ? body.targetLang.trim().toLowerCase()
+            : '';
+
+        if (!isSupportedTranslationLang(targetLang)) {
+          res.status(400).json({ error: 'Unsupported target language.' });
+          return;
+        }
+
+        const cached = await getBookTranslationFromDb(rawBookId, targetLang);
+        if (cached) {
+          res.json({ ok: true, fromCache: true, translation: cached });
+          return;
+        }
+
+        const title =
+          typeof body.title === 'string' ? body.title.trim().slice(0, 400) : '';
+        const subtitle =
+          typeof body.subtitle === 'string' ? body.subtitle.trim().slice(0, 500) : '';
+        const description =
+          typeof body.description === 'string'
+            ? body.description.trim().slice(0, 8000)
+            : '';
+        const firstSentence =
+          typeof body.firstSentence === 'string'
+            ? body.firstSentence.trim().slice(0, 2000)
+            : '';
+        const rawExcerpts = Array.isArray(body.excerpts) ? body.excerpts : [];
+        const excerpts = rawExcerpts
+          .filter(
+            (ex): ex is { text: string; comment?: string } =>
+              Boolean(ex && typeof ex === 'object' && typeof (ex as { text?: unknown }).text === 'string')
+          )
+          .slice(0, 4)
+          .map((ex) => ({
+            text: ex.text.trim().slice(0, 2000),
+            comment: typeof ex.comment === 'string' ? ex.comment.trim().slice(0, 240) : undefined,
+          }))
+          .filter((ex) => ex.text.length > 0);
+
+        if (!title) {
+          res.status(400).json({ error: 'Book title is required to translate.' });
+          return;
+        }
+
+        const translated = await translateBookDetailsWithGemini({
+          targetLang,
+          title,
+          subtitle,
+          description,
+          firstSentence,
+          excerpts,
+        });
+
+        const saved = await upsertBookTranslationInDb({
+          bookId: rawBookId,
+          targetLang,
+          title: translated.title,
+          subtitle: translated.subtitle,
+          description: translated.description,
+          firstSentence: translated.firstSentence,
+          excerpts: translated.excerpts,
+          sourceLang: 'eng',
+        });
+
+        res.json({ ok: true, fromCache: false, translation: saved });
+      } catch (err) {
+        console.error('[book translate POST]', err);
+        const msg =
+          err instanceof Error && err.message
+            ? err.message
+            : 'Could not translate this book right now.';
+        const status = msg.includes('GEMINI_API_KEY') ? 503 : 500;
+        res.status(status).json({ error: msg });
+      }
+    }
+  );
+
+  app.post(
+    '/api/books/:bookId/translate-page',
+    requireAuth,
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        const userId = req.authUser!.sub;
+        const rawBookId = String(req.params.bookId || '').trim();
+        if (!rawBookId || rawBookId.length > 160) {
+          res.status(400).json({ error: 'Invalid book identifier.' });
+          return;
+        }
+
+        const entitlements = await getUserEntitlements(userId);
+        if (!entitlements.canUseMultiLanguage) {
+          res.status(403).json({
+            error: 'Book translation requires an active OpenPages Pro subscription.',
+            upgradeRequired: true,
+          });
+          return;
+        }
+
+        const body = (req.body ?? {}) as Record<string, unknown>;
+        const targetLang =
+          typeof body.targetLang === 'string'
+            ? body.targetLang.trim().toLowerCase()
+            : '';
+        if (!isSupportedTranslationLang(targetLang)) {
+          res.status(400).json({ error: 'Unsupported target language.' });
+          return;
+        }
+
+        const blocks = Array.isArray(body.blocks)
+          ? body.blocks
+              .filter((item): item is string => typeof item === 'string')
+              .map((s) => s.trim().slice(0, 4000))
+              .slice(0, 40)
+          : [];
+        if (blocks.length === 0) {
+          res.json({ ok: true, fromCache: true, blocks: [] });
+          return;
+        }
+
+        const textHash = crypto
+          .createHash('sha256')
+          .update(`${targetLang}\n${blocks.join('\n---\n')}`)
+          .digest('hex')
+          .slice(0, 48);
+
+        const cachedBlocks = await getPassageTranslationFromDb(
+          rawBookId,
+          targetLang,
+          textHash
+        );
+        if (cachedBlocks && cachedBlocks.length === blocks.length) {
+          res.json({ ok: true, fromCache: true, blocks: cachedBlocks });
+          return;
+        }
+
+        const translatedBlocks = await translatePassageBlocksWithGemini({
+          targetLang,
+          blocks,
+        });
+
+        await savePassageTranslationInDb(
+          rawBookId,
+          targetLang,
+          textHash,
+          translatedBlocks
+        );
+
+        res.json({ ok: true, fromCache: false, blocks: translatedBlocks });
+      } catch (err) {
+        console.error('[book translate-page POST]', err);
+        const msg =
+          err instanceof Error && err.message
+            ? err.message
+            : 'Could not translate this page right now.';
+        const status = msg.includes('GEMINI_API_KEY') ? 503 : 500;
+        res.status(status).json({ error: msg });
       }
     }
   );

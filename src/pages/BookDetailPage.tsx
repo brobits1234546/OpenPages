@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   Download,
   ExternalLink,
+  Globe,
   Headphones,
   ListPlus,
   Loader2,
@@ -33,7 +34,16 @@ import { BookCoverArt } from '../components/BookCoverArt';
 import { TiltBookCard } from '../components/TiltBookCard';
 import { SelectEditionDownloadModal } from '../components/SelectEditionDownloadModal';
 import { BookCommentsSection } from '../components/BookCommentsSection';
-import type { UserEntitlements } from '../services/userApi';
+import {
+  fetchBookTranslationsMeta,
+  translateBookDetails,
+  type BookTranslationData,
+  type UserEntitlements,
+} from '../services/userApi';
+import {
+  TRANSLATION_LANGUAGES,
+  getTranslationLanguageMeta,
+} from '../constants/languages';
 import type { ProUpgradeReason } from '../components/ProUpgradeModal';
 
 interface BookDetailPageProps {
@@ -47,7 +57,11 @@ interface BookDetailPageProps {
   isAudioLoading?: boolean;
   audioUnavailableMessage?: string | null;
   onBack: () => void;
-  onReadNow: (id: BookCoverId) => void;
+  onReadNow: (
+    id: BookCoverId,
+    mode?: 'text' | 'epub',
+    translateLang?: string
+  ) => void;
   onListenNow?: (id: BookCoverId) => void;
   onDownloadBook?: (id: BookCoverId) => void;
   onAddToQueue?: (book: CatalogBook) => void;
@@ -83,6 +97,7 @@ export function BookDetailPage({
   onRequireAuth,
 }: BookDetailPageProps) {
   const canUseAudiobooks = Boolean(entitlements?.canUseAudiobooks);
+  const canUseMultiLanguage = Boolean(entitlements?.canUseMultiLanguage);
   const isAtFreeDownloadLimit = Boolean(
     isAuthenticated &&
       entitlements &&
@@ -125,6 +140,14 @@ export function BookDetailPage({
   const [isDownloaded, setIsDownloaded] = useState<boolean>(() =>
     getDownloadedBooksMetadataSync().some((item) => item.bookId === book.id)
   );
+  const [activeLang, setActiveLang] = useState<string>('eng');
+  const [cachedLanguages, setCachedLanguages] = useState<string[]>([]);
+  const [translationCache, setTranslationCache] = useState<
+    Record<string, BookTranslationData>
+  >({});
+  const [translating, setTranslating] = useState(false);
+  const [translateError, setTranslateError] = useState<string | null>(null);
+  const [lastFromDbCache, setLastFromDbCache] = useState(false);
 
   useEffect(() => {
     const syncStatus = () => {
@@ -141,6 +164,12 @@ export function BookDetailPage({
     setActiveCoverIndex(0);
     setAuthorPhotoFailed(false);
     setLoading(true);
+    setActiveLang('eng');
+    setCachedLanguages([]);
+    setTranslationCache({});
+    setTranslating(false);
+    setTranslateError(null);
+    setLastFromDbCache(false);
 
     const controller = new AbortController();
 
@@ -160,6 +189,15 @@ export function BookDetailPage({
       setRelatedBooks(filtered);
       onRegisterBooks(filtered);
     });
+
+    fetchBookTranslationsMeta(book.id)
+      .then((meta) => {
+        if (controller.signal.aborted) return;
+        setCachedLanguages(meta.cachedLanguages || []);
+      })
+      .catch(() => {
+        // Ignore non-critical translation metadata failure
+      });
 
     return () => controller.abort();
   }, [book, isAuthenticated, onRegisterBooks]);
@@ -197,6 +235,78 @@ export function BookDetailPage({
       );
     }
   };
+
+  const handleSelectTranslationLanguage = async (langCode: string) => {
+    setTranslateError(null);
+    if (langCode === 'eng') {
+      setActiveLang('eng');
+      setLastFromDbCache(false);
+      return;
+    }
+    if (!isAuthenticated) {
+      onRequireAuth?.();
+      return;
+    }
+    if (!canUseMultiLanguage) {
+      onRequireProUpgrade?.('languages');
+      return;
+    }
+
+    const existing = translationCache[langCode];
+    if (existing) {
+      setActiveLang(langCode);
+      setLastFromDbCache(true);
+      return;
+    }
+
+    setTranslating(true);
+    try {
+      const res = await translateBookDetails(book.id, {
+        targetLang: langCode,
+        title: details.book.title,
+        subtitle: details.subtitle ?? '',
+        description: details.description,
+        firstSentence: details.firstSentence ?? '',
+        excerpts: details.excerpts,
+      });
+      setTranslationCache((prev) => ({
+        ...prev,
+        [langCode]: res.translation,
+      }));
+      setCachedLanguages((prev) =>
+        prev.includes(langCode) ? prev : [...prev, langCode]
+      );
+      setActiveLang(langCode);
+      setLastFromDbCache(Boolean(res.fromCache));
+    } catch (err) {
+      const status = (err as { status?: number })?.status;
+      if (status === 403) {
+        onRequireProUpgrade?.('languages');
+        return;
+      }
+      setTranslateError(
+        err instanceof Error
+          ? err.message
+          : 'Could not translate this book right now.'
+      );
+    } finally {
+      setTranslating(false);
+    }
+  };
+
+  const activeTranslation =
+    activeLang !== 'eng' ? translationCache[activeLang] ?? null : null;
+  const displayTitle = activeTranslation?.title || details.book.title;
+  const displaySubtitle = activeTranslation
+    ? activeTranslation.subtitle
+    : details.subtitle;
+  const displayDescription =
+    activeTranslation?.description || details.description;
+  const displayExcerpts = activeTranslation?.excerpts?.length
+    ? activeTranslation.excerpts
+    : details.excerpts;
+  const activeLanguageMeta = getTranslationLanguageMeta(activeLang);
+  const readLangArg = activeLang !== 'eng' ? activeLang : undefined;
 
   return (
     <motion.div
@@ -241,7 +351,7 @@ export function BookDetailPage({
             type="button"
             onMouseEnter={warmReader}
             onFocus={warmReader}
-            onClick={() => onReadNow(book.id)}
+            onClick={() => onReadNow(book.id, undefined, readLangArg)}
             className="h-9 sm:h-10 px-3.5 sm:px-5 rounded-xl bg-[#141414] dark:bg-[#F3F4F6] text-[#F5F2EE] dark:text-[#111318] hover:bg-[#00A9B5] dark:hover:bg-[#00A9B5] dark:hover:text-white text-[13px] font-semibold inline-flex items-center gap-1.5 sm:gap-2 transition-colors whitespace-nowrap cursor-pointer"
           >
             <BookOpen className="w-4 h-4" />
@@ -280,8 +390,8 @@ export function BookDetailPage({
             className="lg:col-span-5 xl:col-span-4 flex flex-col items-center gap-4 sm:gap-5"
           >
             <TiltBookCard
-              ariaLabel={`Read ${details.book.title}`}
-              onClick={() => onReadNow(book.id)}
+              ariaLabel={`Read ${displayTitle}`}
+              onClick={() => onReadNow(book.id, undefined, readLangArg)}
               tiltIntensity={7}
               className="w-[176px] sm:w-[280px] lg:w-[310px] xl:w-[330px] aspect-[0.68] shadow-[0_26px_60px_-14px_rgba(0,0,0,0.45)]"
             >
@@ -345,12 +455,12 @@ export function BookDetailPage({
               </div>
 
               <h1 className="font-display font-bold text-[24px] sm:text-[40px] lg:text-[44px] leading-[1.08] tracking-[-0.025em] text-[#141414] dark:text-[#F9FAFB] [text-wrap:balance]">
-                {details.book.title}
+                {displayTitle}
               </h1>
 
-              {details.subtitle && (
+              {displaySubtitle && (
                 <p className="font-serif italic text-[16px] sm:text-[20px] leading-[1.4] text-[#474440] dark:text-[#D1D5DB]">
-                  {details.subtitle}
+                  {displaySubtitle}
                 </p>
               )}
 
@@ -411,7 +521,7 @@ export function BookDetailPage({
                 whileTap={{ scale: 0.97 }}
                 onMouseEnter={warmReader}
                 onFocus={warmReader}
-                onClick={() => onReadNow(book.id)}
+                onClick={() => onReadNow(book.id, undefined, readLangArg)}
                 className="w-full sm:w-auto justify-center h-11 sm:h-12 px-6 sm:px-7 rounded-xl bg-[#141414] dark:bg-[#F3F4F6] text-[#F5F2EE] dark:text-[#111318] hover:bg-[#00A9B5] dark:hover:bg-[#00A9B5] dark:hover:text-white text-[14.5px] font-semibold inline-flex items-center gap-2.5 transition-colors cursor-pointer transform-gpu whitespace-nowrap"
               >
                 <BookOpen className="w-4 h-4 shrink-0" />
@@ -547,6 +657,86 @@ export function BookDetailPage({
               </button>
             </div>
 
+            {/* Book Translation Selector (Pro Feature · Backed by Library DB) */}
+            <div className="pt-1">
+              <div className="inline-flex flex-wrap items-center gap-2.5 rounded-xl border border-[#141414]/15 dark:border-white/12 bg-white/75 dark:bg-[#1A1D25] px-3 py-2">
+                <label
+                  htmlFor={`book-detail-lang-${book.id}`}
+                  className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-[#5A5651] dark:text-[#9CA3AF] shrink-0"
+                >
+                  <Globe className="w-3.5 h-3.5 text-[#008C96] dark:text-[#29C8D3]" />
+                  <span>Language</span>
+                </label>
+
+                <select
+                  id={`book-detail-lang-${book.id}`}
+                  value={activeLang}
+                  disabled={translating}
+                  onChange={(e) =>
+                    void handleSelectTranslationLanguage(e.target.value)
+                  }
+                  className="h-7 px-2 rounded-lg border border-[#141414]/15 dark:border-white/12 bg-[#F5F2EE] dark:bg-[#12141A] text-[13px] font-semibold text-[#141414] dark:text-[#F3F4F6] focus:outline-none focus:border-[#008C96] cursor-pointer disabled:opacity-60"
+                >
+                  {TRANSLATION_LANGUAGES.map((lang) => {
+                    const savedInDb = cachedLanguages.includes(lang.code);
+                    return (
+                      <option key={lang.code} value={lang.code}>
+                        {lang.code === 'eng'
+                          ? 'English (Original)'
+                          : `${lang.label} (${lang.nativeLabel})${
+                              savedInDb ? ' · Saved' : ''
+                            }`}
+                      </option>
+                    );
+                  })}
+                </select>
+
+                {translating ? (
+                  <span className="inline-flex items-center gap-1.5 text-[12px] font-medium text-[#008C96] dark:text-[#29C8D3]">
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Translating...</span>
+                  </span>
+                ) : activeLang !== 'eng' ? (
+                  <button
+                    type="button"
+                    onClick={() => void handleSelectTranslationLanguage('eng')}
+                    className="text-[12px] font-semibold text-[#008C96] dark:text-[#29C8D3] hover:underline cursor-pointer"
+                  >
+                    Show Original
+                  </button>
+                ) : !isAuthenticated || !canUseMultiLanguage ? (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      !isAuthenticated
+                        ? onRequireAuth?.()
+                        : onRequireProUpgrade?.('languages')
+                    }
+                    className="inline-flex items-center gap-1 text-[11.5px] font-semibold text-[#5A5651] dark:text-[#9CA3AF] hover:text-[#008C96] dark:hover:text-[#29C8D3] cursor-pointer"
+                  >
+                    <Lock className="w-3 h-3 text-[#008C96] dark:text-[#29C8D3]" />
+                    <span>Pro</span>
+                  </button>
+                ) : null}
+              </div>
+
+              {activeTranslation && !translateError && (
+                <p className="mt-2 text-[12px] font-medium text-[#5A5651] dark:text-[#9CA3AF]">
+                  Translated to {activeLanguageMeta.label} ({activeLanguageMeta.nativeLabel})
+                  {lastFromDbCache ? ' · Loaded from library database' : ' · Saved to library database'}
+                </p>
+              )}
+
+              {translateError && (
+                <p
+                  role="alert"
+                  className="mt-2 text-[12.5px] font-medium text-[#B91C1C] dark:text-[#FCA5A5]"
+                >
+                  {translateError}
+                </p>
+              )}
+            </div>
+
             {audioUnavailableMessage && (
               <div
                 role="status"
@@ -563,7 +753,7 @@ export function BookDetailPage({
                 Overview
               </h2>
               <p className="text-[15.5px] leading-[1.72] text-[#2B2926] dark:text-[#D1D5DB] max-w-[74ch]">
-                {details.description}
+                {displayDescription}
               </p>
             </div>
           </div>
@@ -571,13 +761,13 @@ export function BookDetailPage({
       </section>
 
       {/* Excerpts & Opening Lines */}
-      {details.excerpts.length > 0 && (
+      {displayExcerpts.length > 0 && (
         <section className="rounded-2xl border border-[#141414]/12 dark:border-white/10 bg-[#ECE7E2]/70 dark:bg-[#15171D] p-4 sm:p-8 space-y-4">
           <h2 className="font-display font-bold text-[18px] text-[#141414] dark:text-[#F9FAFB]">
             Excerpts &amp; Opening Passage
           </h2>
           <div className="divide-y divide-[#141414]/10 dark:divide-white/8">
-            {details.excerpts.slice(0, 4).map((ex, idx) => (
+            {displayExcerpts.slice(0, 4).map((ex, idx) => (
               <blockquote key={idx} className="py-4 first:pt-1 last:pb-1 space-y-1.5">
                 <p className="font-serif italic text-[16px] sm:text-[17px] leading-[1.68] text-[#23211E] dark:text-[#E5E7EB]">
                   &ldquo;{ex.text}&rdquo;

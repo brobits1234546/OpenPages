@@ -121,6 +121,9 @@ export default function App() {
   const [readingInitialMode, setReadingInitialMode] = useState<
     'text' | 'epub' | undefined
   >(undefined);
+  const [readingBookLang, setReadingBookLang] = useState<string | undefined>(
+    undefined
+  );
   const [pendingReadBookId, setPendingReadBookId] = useState<BookCoverId | null>(null);
   const [pendingListenBookId, setPendingListenBookId] = useState<BookCoverId | null>(null);
   const [pendingDownloadBookId, setPendingDownloadBookId] = useState<BookCoverId | null>(null);
@@ -270,7 +273,11 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, [currentRoute, signedInUser, selectedBookId, readingBookId]);
 
-  const handleRequestReadBook = (id: BookCoverId, mode?: 'text' | 'epub') => {
+  const handleRequestReadBook = (
+    id: BookCoverId,
+    mode?: 'text' | 'epub',
+    translateLang?: string
+  ) => {
     if (!signedInUser) {
       setPendingReadBookId(id);
       setPendingListenBookId(null);
@@ -280,6 +287,7 @@ export default function App() {
       return;
     }
     setReadingInitialMode(mode);
+    setReadingBookLang(translateLang);
     setReadingBookId(id);
   };
 
@@ -473,9 +481,13 @@ export default function App() {
                 book={readingBook}
                 isSaved={savedIds.includes(readingBook.id)}
                 initialViewMode={readingInitialMode}
+                initialLanguage={readingBookLang}
+                canTranslate={entitlements.canUseMultiLanguage}
+                onRequireProUpgrade={() => openProUpgradeModal('languages')}
                 onBack={() => {
                   setReadingBookId(null);
                   setReadingInitialMode(undefined);
+                  setReadingBookLang(undefined);
                 }}
                 onToggleSave={handleToggleSave}
               />
@@ -504,7 +516,9 @@ export default function App() {
                 onSelectBook={setSelectedBookId}
                 onCloseBook={() => setSelectedBookId(null)}
                 onToggleSave={handleToggleSave}
-                onReadBook={(id, mode) => handleRequestReadBook(id, mode)}
+                onReadBook={(id, mode, lang) =>
+                  handleRequestReadBook(id, mode, lang)
+                }
                 onListenNow={handleRequestListenBook}
                 onAddToQueue={handleAddBookToQueue}
                 onRegisterBooks={registerBooks}

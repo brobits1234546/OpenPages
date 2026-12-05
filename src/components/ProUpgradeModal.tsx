@@ -74,9 +74,9 @@ const REASON_COPY: Record<
   },
   languages: {
     eyebrow: 'OpenPages Pro',
-    title: 'Books in Different Languages',
+    title: 'Translate Books into Any Language',
     subtitle:
-      'Search and read editions across Spanish, French, German, Amharic, Arabic, Japanese, Portuguese, and more.',
+      'Translate book overviews, excerpts, and reader pages into Spanish, French, Amharic, Arabic, German, Japanese, and more.',
   },
   downloads: {
     eyebrow: 'OpenPages Pro',
@@ -88,7 +88,7 @@ const REASON_COPY: Record<
     eyebrow: 'OpenPages Pro',
     title: 'Upgrade to OpenPages Pro',
     subtitle:
-      'Full access to real audiobooks, unlimited offline EPUB downloads, and books in different languages.',
+      'Full access to real audiobooks, unlimited offline EPUB downloads, and instant book translation.',
   },
 };
 

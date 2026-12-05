@@ -230,6 +230,27 @@ export async function ensureDatabaseSchema(): Promise<void> {
         )`,
         `CREATE INDEX IF NOT EXISTS idx_book_comments_book_created
           ON book_comments (book_id, created_at DESC)`,
+        `CREATE TABLE IF NOT EXISTS book_translations (
+          book_id TEXT NOT NULL,
+          target_lang TEXT NOT NULL,
+          title TEXT NOT NULL,
+          subtitle TEXT NOT NULL DEFAULT '',
+          description TEXT NOT NULL DEFAULT '',
+          first_sentence TEXT NOT NULL DEFAULT '',
+          excerpts_json TEXT NOT NULL DEFAULT '[]',
+          source_lang TEXT NOT NULL DEFAULT 'eng',
+          created_at INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL,
+          PRIMARY KEY (book_id, target_lang)
+        )`,
+        `CREATE TABLE IF NOT EXISTS book_passage_translations (
+          book_id TEXT NOT NULL,
+          target_lang TEXT NOT NULL,
+          text_hash TEXT NOT NULL,
+          blocks_json TEXT NOT NULL,
+          created_at INTEGER NOT NULL,
+          PRIMARY KEY (book_id, target_lang, text_hash)
+        )`,
       ],
       'write'
     );
@@ -2573,6 +2594,206 @@ export async function deleteBookComment(
   });
   return true;
 }
+
+// ---------------------------------------------------------------------------
+// Book & Reader Translations Cache (Backed by Turso DB)
+// ---------------------------------------------------------------------------
+
+export interface DbBookTranslation {
+  bookId: string;
+  targetLang: string;
+  title: string;
+  subtitle: string;
+  description: string;
+  firstSentence: string;
+  excerpts: Array<{ text: string; comment?: string }>;
+  sourceLang: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export async function listCachedBookTranslationLanguages(
+  bookId: string
+): Promise<string[]> {
+  await ensureDatabaseSchema();
+  const db = getDbClient();
+  const cleanBookId = bookId.trim().slice(0, 160);
+  if (!cleanBookId) return [];
+  const res = await db.execute({
+    sql: `SELECT target_lang FROM book_translations WHERE book_id = ? ORDER BY updated_at DESC`,
+    args: [cleanBookId],
+  });
+  return res.rows
+    .map((r) => String(r.target_lang || '').trim())
+    .filter(Boolean);
+}
+
+export async function getBookTranslationFromDb(
+  bookId: string,
+  targetLang: string
+): Promise<DbBookTranslation | null> {
+  await ensureDatabaseSchema();
+  const db = getDbClient();
+  const cleanBookId = bookId.trim().slice(0, 160);
+  const cleanLang = targetLang.trim().toLowerCase().slice(0, 16);
+  if (!cleanBookId || !cleanLang) return null;
+
+  const res = await db.execute({
+    sql: `SELECT book_id, target_lang, title, subtitle, description, first_sentence,
+                 excerpts_json, source_lang, created_at, updated_at
+          FROM book_translations
+          WHERE book_id = ? AND target_lang = ?
+          LIMIT 1`,
+    args: [cleanBookId, cleanLang],
+  });
+
+  const row = res.rows[0];
+  if (!row) return null;
+
+  let excerpts: Array<{ text: string; comment?: string }> = [];
+  try {
+    const parsed = JSON.parse(String(row.excerpts_json || '[]'));
+    if (Array.isArray(parsed)) {
+      excerpts = parsed
+        .filter((item): item is { text: string; comment?: string } =>
+          Boolean(item && typeof item === 'object' && typeof item.text === 'string')
+        )
+        .map((item) => ({
+          text: item.text,
+          comment: typeof item.comment === 'string' ? item.comment : undefined,
+        }));
+    }
+  } catch {
+    excerpts = [];
+  }
+
+  return {
+    bookId: String(row.book_id),
+    targetLang: String(row.target_lang),
+    title: String(row.title || ''),
+    subtitle: String(row.subtitle || ''),
+    description: String(row.description || ''),
+    firstSentence: String(row.first_sentence || ''),
+    excerpts,
+    sourceLang: String(row.source_lang || 'eng'),
+    createdAt: Number(row.created_at ?? 0),
+    updatedAt: Number(row.updated_at ?? 0),
+  };
+}
+
+export async function upsertBookTranslationInDb(input: {
+  bookId: string;
+  targetLang: string;
+  title: string;
+  subtitle: string;
+  description: string;
+  firstSentence: string;
+  excerpts: Array<{ text: string; comment?: string }>;
+  sourceLang?: string;
+}): Promise<DbBookTranslation> {
+  await ensureDatabaseSchema();
+  const db = getDbClient();
+  const now = Date.now();
+  const cleanBookId = input.bookId.trim().slice(0, 160);
+  const cleanLang = input.targetLang.trim().toLowerCase().slice(0, 16);
+  const sourceLang = (input.sourceLang || 'eng').trim().toLowerCase().slice(0, 16);
+
+  await db.execute({
+    sql: `INSERT INTO book_translations (
+            book_id, target_lang, title, subtitle, description,
+            first_sentence, excerpts_json, source_lang, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(book_id, target_lang) DO UPDATE SET
+            title = excluded.title,
+            subtitle = excluded.subtitle,
+            description = excluded.description,
+            first_sentence = excluded.first_sentence,
+            excerpts_json = excluded.excerpts_json,
+            source_lang = excluded.source_lang,
+            updated_at = excluded.updated_at`,
+    args: [
+      cleanBookId,
+      cleanLang,
+      input.title.slice(0, 400),
+      input.subtitle.slice(0, 500),
+      input.description.slice(0, 8000),
+      input.firstSentence.slice(0, 2000),
+      JSON.stringify(input.excerpts.slice(0, 6)),
+      sourceLang,
+      now,
+      now,
+    ],
+  });
+
+  return {
+    bookId: cleanBookId,
+    targetLang: cleanLang,
+    title: input.title,
+    subtitle: input.subtitle,
+    description: input.description,
+    firstSentence: input.firstSentence,
+    excerpts: input.excerpts,
+    sourceLang,
+    createdAt: now,
+    updatedAt: now,
+  };
+}
+
+export async function getPassageTranslationFromDb(
+  bookId: string,
+  targetLang: string,
+  textHash: string
+): Promise<string[] | null> {
+  await ensureDatabaseSchema();
+  const db = getDbClient();
+  const res = await db.execute({
+    sql: `SELECT blocks_json
+          FROM book_passage_translations
+          WHERE book_id = ? AND target_lang = ? AND text_hash = ?
+          LIMIT 1`,
+    args: [
+      bookId.trim().slice(0, 160),
+      targetLang.trim().toLowerCase().slice(0, 16),
+      textHash.trim().slice(0, 64),
+    ],
+  });
+  const row = res.rows[0];
+  if (!row) return null;
+  try {
+    const parsed = JSON.parse(String(row.blocks_json || '[]'));
+    if (Array.isArray(parsed) && parsed.every((x) => typeof x === 'string')) {
+      return parsed;
+    }
+  } catch {
+    // Ignore malformed cache
+  }
+  return null;
+}
+
+export async function savePassageTranslationInDb(
+  bookId: string,
+  targetLang: string,
+  textHash: string,
+  translatedBlocks: string[]
+): Promise<void> {
+  await ensureDatabaseSchema();
+  const db = getDbClient();
+  await db.execute({
+    sql: `INSERT INTO book_passage_translations (
+            book_id, target_lang, text_hash, blocks_json, created_at
+          ) VALUES (?, ?, ?, ?, ?)
+          ON CONFLICT(book_id, target_lang, text_hash) DO UPDATE SET
+            blocks_json = excluded.blocks_json`,
+    args: [
+      bookId.trim().slice(0, 160),
+      targetLang.trim().toLowerCase().slice(0, 16),
+      textHash.trim().slice(0, 64),
+      JSON.stringify(translatedBlocks),
+      Date.now(),
+    ],
+  });
+}
+
 
 
 

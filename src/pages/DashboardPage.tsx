@@ -21,7 +21,6 @@ import {
   Home,
   LayoutGrid,
   List,
-  Lock,
   LogOut,
   Moon,
   Search,
@@ -39,14 +38,12 @@ import {
   type CatalogBook,
 } from '../data/books';
 import {
-  BOOK_LANGUAGES,
   fetchDashboardShelfBooks,
   fetchFeaturedSliderBooks,
   fetchRecommendedFeedPage,
   searchBooksApi,
   searchBooksPaginated,
   titleStartsWithLetter,
-  type BookLanguageCode,
 } from '../services/booksApi';
 import {
   buildSearchFeedProfile,
@@ -152,7 +149,11 @@ interface DashboardPageProps {
   onCloseBook: () => void;
   onRegisterBooks: (books: CatalogBook[]) => void;
   onToggleSave: (id: BookCoverId) => void;
-  onReadBook: (id: BookCoverId, initialMode?: 'text' | 'epub') => void;
+  onReadBook: (
+    id: BookCoverId,
+    initialMode?: 'text' | 'epub',
+    translateLang?: string
+  ) => void;
   onListenNow: (id: BookCoverId) => void;
   onAddToQueue: (book: CatalogBook) => void;
   onUpdateUserName?: (name: string) => void;
@@ -438,24 +439,6 @@ export function DashboardPage({
   );
   const [activeSection, setActiveSection] = useState<SidebarSection>(
     () => initialSection ?? 'home'
-  );
-  const [selectedLanguage, setSelectedLanguage] = useState<BookLanguageCode>('eng');
-
-  useEffect(() => {
-    if (!entitlements.canUseMultiLanguage && selectedLanguage !== 'eng') {
-      setSelectedLanguage('eng');
-    }
-  }, [entitlements.canUseMultiLanguage, selectedLanguage]);
-
-  const handleSelectLanguage = useCallback(
-    (code: BookLanguageCode) => {
-      if (code !== 'eng' && !entitlements.canUseMultiLanguage) {
-        onOpenProUpgrade('languages');
-        return;
-      }
-      setSelectedLanguage(code);
-    },
-    [entitlements.canUseMultiLanguage, onOpenProUpgrade]
   );
 
   // Profile & Global Reader Inspection state
@@ -1022,7 +1005,6 @@ export function DashboardPage({
         sort: 'relevance',
         page: 1,
         limit: 16,
-        language: selectedLanguage,
       },
       controller.signal
     ).then((res) => {
@@ -1042,7 +1024,6 @@ export function DashboardPage({
   }, [
     activeSection,
     debouncedDiscoverQuery,
-    selectedLanguage,
     onRegisterBooks,
     user.email.toLowerCase(),
   ]);
@@ -1056,7 +1037,6 @@ export function DashboardPage({
       sort: 'relevance',
       page: nextPage,
       limit: 16,
-      language: selectedLanguage,
     });
     if (res.books.length > 0) {
       onRegisterBooks(res.books);
@@ -1086,19 +1066,16 @@ export function DashboardPage({
         letter: allBooksLetter === 'All' ? undefined : allBooksLetter,
         page: 1,
         limit: 24,
-        language: selectedLanguage,
       },
       controller.signal
     ).then((res) => {
       if (controller.signal.aborted) return;
       const fallback =
-        selectedLanguage === 'eng'
-          ? allBooksLetter === 'All'
-            ? CATALOG_BOOKS
-            : CATALOG_BOOKS.filter((b) =>
-                titleStartsWithLetter(b.title, allBooksLetter)
-              )
-          : [];
+        allBooksLetter === 'All'
+          ? CATALOG_BOOKS
+          : CATALOG_BOOKS.filter((b) =>
+              titleStartsWithLetter(b.title, allBooksLetter)
+            );
       setAllBooksList(res.books.length > 0 ? res.books : fallback);
       setAllBooksHasMore(res.hasMore);
       setAllBooksLoading(false);
@@ -1106,7 +1083,7 @@ export function DashboardPage({
     });
 
     return () => controller.abort();
-  }, [activeSection, allBooksLetter, selectedLanguage, onRegisterBooks]);
+  }, [activeSection, allBooksLetter, onRegisterBooks]);
 
   const sortedAllBooks = useMemo(() => {
     const base =
@@ -1133,7 +1110,6 @@ export function DashboardPage({
       letter: allBooksLetter === 'All' ? undefined : allBooksLetter,
       page: nextPage,
       limit: 24,
-      language: selectedLanguage,
     });
     if (res.books.length > 0) {
       onRegisterBooks(res.books);
@@ -1719,9 +1695,9 @@ export function DashboardPage({
       } min-h-dvh transition-colors duration-200`}
     >
       <div className="fixed inset-0 z-20 flex flex-col overflow-hidden bg-[#DFD9D3] dark:bg-[#0D0E11] text-[#141414] dark:text-[#F3F4F6] transition-colors duration-200 lg:static lg:inset-auto lg:z-auto lg:block lg:min-h-screen lg:overflow-visible">
-        {/* Clean Minimalist Navbar (No Search Bar in Navbar) */}
+        {/* Dashboard Navbar with Centered Search Bar */}
         <header className="shrink-0 z-30 bg-[#DFD9D3]/98 lg:sticky lg:top-0 lg:bg-[#DFD9D3]/92 dark:bg-[#0D0E11]/98 lg:dark:bg-[#0D0E11]/92 lg:backdrop-blur-md border-b border-[#141414]/10 dark:border-white/8 pt-[env(safe-area-inset-top)]">
-          <div className="w-full px-4 sm:px-7 lg:px-10 h-[56px] lg:h-[62px] flex items-center justify-between gap-4">
+          <div className="w-full px-4 sm:px-7 lg:px-10 h-[56px] lg:h-[62px] flex items-center justify-between gap-3 sm:gap-5">
             <div className="flex items-center gap-3 shrink-0">
               <button
                 type="button"
@@ -1732,6 +1708,50 @@ export function DashboardPage({
                 <span>.</span>
               </button>
             </div>
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const q = discoverInput.trim();
+                onCloseBook();
+                setActiveSection('discover');
+                setDebouncedDiscoverQuery(q);
+                if (q.length >= 2) {
+                  recordReaderSearch(user.email.toLowerCase(), q);
+                }
+              }}
+              className="hidden sm:flex flex-1 max-w-[440px] mx-auto items-center h-9 px-3 rounded-xl bg-[#ECE7E2]/90 dark:bg-[#15171D] border border-[#141414]/14 dark:border-white/12 focus-within:border-[#141414]/45 dark:focus-within:border-[#00A9B5] transition-colors"
+            >
+              <Search className="w-3.5 h-3.5 text-[#5A5651] dark:text-[#9CA3AF] mr-2.5 shrink-0" />
+              <input
+                type="text"
+                value={discoverInput}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setDiscoverInput(val);
+                  if (selectedBook) onCloseBook();
+                  if (activeSection !== 'discover') {
+                    setActiveSection('discover');
+                  }
+                }}
+                placeholder="Search books, authors, or topics..."
+                aria-label="Search library"
+                className="w-full min-w-0 bg-transparent text-[13.5px] text-[#141414] dark:text-[#F3F4F6] placeholder:text-[#76716B] dark:placeholder:text-[#6B7280] focus:outline-none"
+              />
+              {discoverInput && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDiscoverInput('');
+                    setDebouncedDiscoverQuery('');
+                  }}
+                  aria-label="Clear search"
+                  className="p-1 rounded-md text-[#5A5651] dark:text-[#9CA3AF] hover:text-[#141414] dark:hover:text-white cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </form>
 
             <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
               {!entitlements.isPro && (
@@ -1749,7 +1769,7 @@ export function DashboardPage({
                 type="button"
                 onClick={() => selectSection('discover')}
                 aria-label="Search books"
-                className="lg:hidden min-w-[40px] min-h-[40px] rounded-full text-[#141414] dark:text-[#F3F4F6] hover:bg-[#141414]/[0.07] dark:hover:bg-white/[0.08] inline-flex items-center justify-center active:scale-95 transition-colors cursor-pointer"
+                className="sm:hidden min-w-[40px] min-h-[40px] rounded-full text-[#141414] dark:text-[#F3F4F6] hover:bg-[#141414]/[0.07] dark:hover:bg-white/[0.08] inline-flex items-center justify-center active:scale-95 transition-colors cursor-pointer"
               >
                 <Search className="w-[18px] h-[18px]" strokeWidth={2} />
               </button>
@@ -2727,48 +2747,6 @@ export function DashboardPage({
                         )}
                       </form>
 
-                      {/* Book Language Filter (English free; multi-language unlocked on OpenPages Pro) */}
-                      <div className="space-y-2">
-                        <div className="flex items-center justify-between gap-3">
-                          <span className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold uppercase tracking-[0.08em] text-[#5A5651] dark:text-[#9CA3AF]">
-                            <Globe className="w-3.5 h-3.5 text-[#00A9B5]" />
-                            Book Language
-                          </span>
-                          {!entitlements.canUseMultiLanguage && (
-                            <button
-                              type="button"
-                              onClick={() => onOpenProUpgrade('languages')}
-                              className="text-[11.5px] font-semibold text-[#007B84] dark:text-[#2DD4DF] hover:underline cursor-pointer"
-                            >
-                              Unlock 11+ languages with Pro
-                            </button>
-                          )}
-                        </div>
-                        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar -mx-4 px-4 sm:mx-0 sm:px-0 pb-0.5 sm:flex-wrap">
-                          {BOOK_LANGUAGES.map((lang) => {
-                            const active = selectedLanguage === lang.code;
-                            const locked = lang.proOnly && !entitlements.canUseMultiLanguage;
-                            return (
-                              <button
-                                key={`discover-lang-${lang.code}`}
-                                type="button"
-                                onClick={() => handleSelectLanguage(lang.code)}
-                                className={`h-8 px-2.5 shrink-0 rounded-lg text-[12px] font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
-                                  active
-                                    ? 'bg-[#141414] text-[#F5F2EE] dark:bg-[#00A9B5] dark:text-white'
-                                    : locked
-                                    ? 'bg-[#ECE7E2]/55 dark:bg-[#15171D]/70 text-[#7A746D] dark:text-[#6B7280] border border-[#141414]/10 dark:border-white/8 hover:border-[#00A9B5]/45 hover:text-[#141414] dark:hover:text-[#F3F4F6]'
-                                    : 'bg-[#ECE7E2]/80 dark:bg-[#15171D] text-[#3F3B37] dark:text-[#D1D5DB] border border-[#141414]/12 dark:border-white/10 hover:text-[#141414] dark:hover:text-white'
-                                }`}
-                              >
-                                <span>{lang.label}</span>
-                                {locked && <Lock className="w-3 h-3 opacity-75" strokeWidth={2.2} />}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-
                       {/* Recent Searches (Directly powers Home Slider & Recommended Feed) */}
                       {searchHistory.length > 0 && (
                         <div className="space-y-2">
@@ -2969,35 +2947,6 @@ export function DashboardPage({
                               }`}
                             >
                               {letter}
-                            </button>
-                          );
-                        })}
-                      </div>
-
-                      {/* Language Filter Bar */}
-                      <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar -mx-4 px-4 sm:mx-0 sm:px-0 pb-0.5 sm:flex-wrap">
-                        <span className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold uppercase tracking-[0.07em] text-[#5A5651] dark:text-[#9CA3AF] mr-1 shrink-0">
-                          <Globe className="w-3.5 h-3.5 text-[#00A9B5]" />
-                          Language
-                        </span>
-                        {BOOK_LANGUAGES.map((lang) => {
-                          const active = selectedLanguage === lang.code;
-                          const locked = lang.proOnly && !entitlements.canUseMultiLanguage;
-                          return (
-                            <button
-                              key={`allbooks-lang-${lang.code}`}
-                              type="button"
-                              onClick={() => handleSelectLanguage(lang.code)}
-                              className={`h-7 px-2.5 shrink-0 rounded-lg text-[11.5px] font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer ${
-                                active
-                                  ? 'bg-[#141414] text-[#F5F2EE] dark:bg-[#00A9B5] dark:text-white'
-                                  : locked
-                                  ? 'bg-[#ECE7E2]/55 dark:bg-[#15171D]/70 text-[#7A746D] dark:text-[#6B7280] border border-[#141414]/10 dark:border-white/8 hover:border-[#00A9B5]/45 hover:text-[#141414] dark:hover:text-[#F3F4F6]'
-                                  : 'bg-[#ECE7E2]/75 dark:bg-[#15171D] text-[#4E4A45] dark:text-[#D1D5DB] border border-[#141414]/10 dark:border-white/8 hover:text-[#141414] dark:hover:text-white'
-                              }`}
-                            >
-                              <span>{lang.label}</span>
-                              {locked && <Lock className="w-2.5 h-2.5 opacity-75" strokeWidth={2.2} />}
                             </button>
                           );
                         })}

@@ -16,9 +16,12 @@ import {
   ChevronLeft,
   ChevronRight,
   FileText,
+  Globe,
   Info,
   Layers,
   List,
+  Loader2,
+  Lock,
   Maximize2,
   Minimize2,
   Minus,
@@ -56,6 +59,11 @@ import {
   getDashboardThemeOption,
   normalizeDashboardTheme,
 } from '../constants/themes';
+import {
+  TRANSLATION_LANGUAGES,
+  getTranslationLanguageMeta,
+} from '../constants/languages';
+import { translateBookPageBlocks } from '../services/userApi';
 
 type ReaderTheme = 'paper' | 'cream' | 'sage' | 'night';
 type ReaderFont = 'literata' | 'merriweather' | 'lora' | 'georgia';
@@ -69,6 +77,9 @@ interface BookReaderPageProps {
   book: CatalogBook;
   isSaved: boolean;
   initialViewMode?: 'text' | 'epub';
+  initialLanguage?: string;
+  canTranslate?: boolean;
+  onRequireProUpgrade?: () => void;
   onBack: () => void;
   onToggleSave: (id: BookCoverId) => void;
 }
@@ -297,6 +308,104 @@ function extractPagePlainText(blocks: ReaderPageBlock[]): string {
   return parts.join(' ').replace(/\s+/g, ' ').trim();
 }
 
+function extractTranslatableStrings(blocks: ReaderPageBlock[]): string[] {
+  const out: string[] = [];
+  for (const b of blocks) {
+    switch (b.type) {
+      case 'title-page':
+        out.push(b.title);
+        if (b.subtitle) out.push(b.subtitle);
+        break;
+      case 'toc-page':
+        out.push(b.heading);
+        for (const entry of b.entries) {
+          out.push(entry.label);
+        }
+        break;
+      case 'part-heading':
+        if (b.eyebrow) out.push(b.eyebrow);
+        out.push(b.text);
+        if (b.subtitle) out.push(b.subtitle);
+        break;
+      case 'chapter-heading':
+        if (b.eyebrow) out.push(b.eyebrow);
+        out.push(b.text);
+        break;
+      case 'subheading':
+      case 'paragraph':
+      case 'dialogue':
+      case 'list-item':
+        out.push(b.text);
+        break;
+      case 'quote':
+        out.push(b.text);
+        if (b.attribution) out.push(b.attribution);
+        break;
+      case 'divider':
+        break;
+    }
+  }
+  return out;
+}
+
+function applyTranslatedStrings(
+  blocks: ReaderPageBlock[],
+  translated: string[]
+): ReaderPageBlock[] {
+  let cursor = 0;
+  const take = (fallback: string): string => {
+    const val = translated[cursor];
+    cursor += 1;
+    return typeof val === 'string' && val.trim() ? val : fallback;
+  };
+
+  return blocks.map((b) => {
+    switch (b.type) {
+      case 'title-page':
+        return {
+          ...b,
+          title: take(b.title),
+          subtitle: b.subtitle ? take(b.subtitle) : b.subtitle,
+        };
+      case 'toc-page':
+        return {
+          ...b,
+          heading: take(b.heading),
+          entries: b.entries.map((entry) => ({
+            ...entry,
+            label: take(entry.label),
+          })),
+        };
+      case 'part-heading':
+        return {
+          ...b,
+          eyebrow: b.eyebrow ? take(b.eyebrow) : b.eyebrow,
+          text: take(b.text),
+          subtitle: b.subtitle ? take(b.subtitle) : b.subtitle,
+        };
+      case 'chapter-heading':
+        return {
+          ...b,
+          eyebrow: b.eyebrow ? take(b.eyebrow) : b.eyebrow,
+          text: take(b.text),
+        };
+      case 'subheading':
+      case 'paragraph':
+      case 'dialogue':
+      case 'list-item':
+        return { ...b, text: take(b.text) };
+      case 'quote':
+        return {
+          ...b,
+          text: take(b.text),
+          attribution: b.attribution ? take(b.attribution) : b.attribution,
+        };
+      case 'divider':
+        return b;
+    }
+  });
+}
+
 function TitlePageCoverArt({
   bookId,
   title,
@@ -367,6 +476,9 @@ export function BookReaderPage({
   book,
   isSaved,
   initialViewMode,
+  initialLanguage,
+  canTranslate = false,
+  onRequireProUpgrade,
   onBack,
   onToggleSave,
 }: BookReaderPageProps) {
@@ -384,6 +496,18 @@ export function BookReaderPage({
   const [viewMode, setViewMode] = useState<ReaderViewMode>(
     () => initialViewMode ?? 'text'
   );
+  const [readerLang, setReaderLang] = useState<string>(() =>
+    canTranslate && initialLanguage ? initialLanguage : 'eng'
+  );
+  const [pageTranslations, setPageTranslations] = useState<
+    Record<string, ReaderPageBlock[]>
+  >({});
+  const [translatingPage, setTranslatingPage] = useState(false);
+  const [translatePageError, setTranslatePageError] = useState<string | null>(
+    null
+  );
+  const translatingKeysRef = useRef<Set<string>>(new Set());
+
   const [layoutMode, setLayoutMode] = useState<ReaderLayoutMode>('single');
   const [isWideViewport, setIsWideViewport] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.innerWidth >= 1024 : true
@@ -557,7 +681,11 @@ export function BookReaderPage({
   useEffect(() => {
     setPageBookmarks(getPageBookmarks(book.id));
     setHeaderCoverError(false);
-  }, [book.id]);
+    setPageTranslations({});
+    setTranslatePageError(null);
+    translatingKeysRef.current.clear();
+    setReaderLang(canTranslate && initialLanguage ? initialLanguage : 'eng');
+  }, [book.id, canTranslate, initialLanguage]);
 
   const styles = THEME_STYLES[theme];
 
@@ -1025,9 +1153,138 @@ export function BookReaderPage({
     return mins;
   }, [content, totalPages, activeEndPageIdx]);
 
-  const leftBlocks = content?.pages[leftPageIdx] ?? [];
-  const rightBlocks =
+  const rawLeftBlocks = content?.pages[leftPageIdx] ?? [];
+  const rawRightBlocks =
     rightPageIdx !== null ? content?.pages[rightPageIdx] ?? [] : [];
+
+  const editionTranslationId = selectedEdition?.identifier || 'default';
+  const leftTransKey = `${editionTranslationId}:${readerLang}:${leftPageIdx}`;
+  const rightTransKey =
+    rightPageIdx !== null
+      ? `${editionTranslationId}:${readerLang}:${rightPageIdx}`
+      : null;
+
+  useEffect(() => {
+    if (
+      readerLang === 'eng' ||
+      viewMode !== 'text' ||
+      status !== 'ready' ||
+      !content?.pages.length
+    ) {
+      return;
+    }
+    if (!canTranslate) {
+      setReaderLang('eng');
+      return;
+    }
+
+    const targets: Array<{ pageIdx: number; key: string; blocks: ReaderPageBlock[] }> =
+      [];
+    if (!pageTranslations[leftTransKey] && !translatingKeysRef.current.has(leftTransKey)) {
+      targets.push({ pageIdx: leftPageIdx, key: leftTransKey, blocks: rawLeftBlocks });
+    }
+    if (
+      rightPageIdx !== null &&
+      rightTransKey &&
+      !pageTranslations[rightTransKey] &&
+      !translatingKeysRef.current.has(rightTransKey)
+    ) {
+      targets.push({ pageIdx: rightPageIdx, key: rightTransKey, blocks: rawRightBlocks });
+    }
+    if (targets.length === 0) return;
+
+    let cancelled = false;
+    setTranslatingPage(true);
+    setTranslatePageError(null);
+
+    const run = async () => {
+      try {
+        for (const t of targets) {
+          const strings = extractTranslatableStrings(t.blocks);
+          if (strings.length === 0) {
+            if (!cancelled) {
+              setPageTranslations((prev) => ({ ...prev, [t.key]: t.blocks }));
+            }
+            continue;
+          }
+          translatingKeysRef.current.add(t.key);
+          const translatedAll: string[] = [];
+          try {
+            for (let i = 0; i < strings.length; i += 35) {
+              const chunk = strings.slice(i, i + 35);
+              const res = await translateBookPageBlocks(book.id, readerLang, chunk);
+              if (cancelled) return;
+              translatedAll.push(...res.blocks);
+            }
+            const nextBlocks = applyTranslatedStrings(t.blocks, translatedAll);
+            if (!cancelled) {
+              setPageTranslations((prev) => ({ ...prev, [t.key]: nextBlocks }));
+            }
+          } finally {
+            translatingKeysRef.current.delete(t.key);
+          }
+        }
+      } catch (err) {
+        if (cancelled) return;
+        const errStatus = (err as { status?: number })?.status;
+        if (errStatus === 403) {
+          setReaderLang('eng');
+          onRequireProUpgrade?.();
+          return;
+        }
+        setTranslatePageError(
+          err instanceof Error
+            ? err.message
+            : 'Could not translate this page right now.'
+        );
+      } finally {
+        if (!cancelled) {
+          setTranslatingPage(false);
+        }
+      }
+    };
+
+    void run();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    book.id,
+    canTranslate,
+    content?.pages.length,
+    leftPageIdx,
+    leftTransKey,
+    onRequireProUpgrade,
+    pageTranslations,
+    rawLeftBlocks,
+    rawRightBlocks,
+    readerLang,
+    rightPageIdx,
+    rightTransKey,
+    status,
+    viewMode,
+  ]);
+
+  const leftBlocks =
+    readerLang !== 'eng' ? pageTranslations[leftTransKey] ?? rawLeftBlocks : rawLeftBlocks;
+  const rightBlocks =
+    readerLang !== 'eng' && rightTransKey
+      ? pageTranslations[rightTransKey] ?? rawRightBlocks
+      : rawRightBlocks;
+
+  const handleSelectReaderLanguage = (nextLang: string) => {
+    setTranslatePageError(null);
+    if (nextLang === 'eng') {
+      setReaderLang('eng');
+      return;
+    }
+    if (!canTranslate) {
+      onRequireProUpgrade?.();
+      return;
+    }
+    setReaderLang(nextLang);
+  };
 
   const bodyFontClass = READER_FONT_CLASS[fontFamily] ?? READER_FONT_CLASS.literata;
 
@@ -1171,6 +1428,62 @@ export function BookReaderPage({
                 </option>
               ))}
             </select>
+          </div>
+        )}
+
+        {/* Language Translation (Pro) */}
+        {viewMode === 'text' && (
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <label
+                htmlFor={isDrawer ? 'reader-lang-select-mobile' : 'reader-lang-select'}
+                className={`inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] ${styles.muted}`}
+              >
+                <Globe className="w-3 h-3 text-[#00A9B5]" />
+                <span>Language</span>
+              </label>
+              {!canTranslate && (
+                <span className="inline-flex items-center gap-1 text-[10.5px] font-semibold text-[#008C96]">
+                  <Lock className="w-2.5 h-2.5" />
+                  <span>Pro</span>
+                </span>
+              )}
+            </div>
+            <select
+              id={isDrawer ? 'reader-lang-select-mobile' : 'reader-lang-select'}
+              value={readerLang}
+              onChange={(e) => handleSelectReaderLanguage(e.target.value)}
+              className={`w-full h-10 px-3 border text-[13px] font-medium cursor-pointer focus:outline-none ${styles.button}`}
+            >
+              {TRANSLATION_LANGUAGES.map((lang) => (
+                <option
+                  key={lang.code}
+                  value={lang.code}
+                  className={
+                    theme === 'night'
+                      ? 'bg-[#1C1B19] text-[#EDE8E1]'
+                      : 'bg-white text-[#141414]'
+                  }
+                >
+                  {lang.code === 'eng'
+                    ? 'English (Original)'
+                    : `${lang.label} (${lang.nativeLabel})`}
+                </option>
+              ))}
+            </select>
+            {translatingPage && (
+              <div className="inline-flex items-center gap-1.5 text-[11.5px] font-medium text-[#00A9B5]">
+                <Loader2 className="w-3 h-3 animate-spin" />
+                <span>
+                  Translating to {getTranslationLanguageMeta(readerLang).label}...
+                </span>
+              </div>
+            )}
+            {translatePageError && (
+              <p className="text-[11.5px] text-[#DC2626] dark:text-[#FCA5A5]">
+                {translatePageError}
+              </p>
+            )}
           </div>
         )}
 
@@ -2564,7 +2877,7 @@ export function BookReaderPage({
                           )}
 
                           <article
-                            lang="en"
+                            lang={readerLang === 'eng' ? 'en' : readerLang}
                             className={`relative z-10 flex-1 flex flex-col w-full ${bodyFontClass} ${
                               FONT_SIZE_BASE[fontSize]
                             } ${LINE_HEIGHT_CLASS[lineHeight]} ${styles.text}`}

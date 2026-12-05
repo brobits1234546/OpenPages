@@ -658,4 +658,76 @@ export async function deleteBookComment(
   );
 }
 
+export interface BookTranslationData {
+  bookId: string;
+  targetLang: string;
+  title: string;
+  subtitle: string;
+  description: string;
+  firstSentence: string;
+  excerpts: Array<{ text: string; comment?: string }>;
+  sourceLang: string;
+  createdAt: number;
+  updatedAt: number;
+}
 
+export async function fetchBookTranslationsMeta(
+  bookId: string,
+  lang?: string
+): Promise<{
+  cachedLanguages: string[];
+  translation?: BookTranslationData | null;
+}> {
+  const qs = lang ? `?lang=${encodeURIComponent(lang.trim().toLowerCase())}` : '';
+  return apiFetch<{
+    cachedLanguages: string[];
+    translation?: BookTranslationData | null;
+  }>(`/api/books/${encodeURIComponent(bookId.trim())}/translations${qs}`, {
+    method: 'GET',
+    cache: 'no-store',
+  });
+}
+
+export async function translateBookDetails(
+  bookId: string,
+  payload: {
+    targetLang: string;
+    title: string;
+    subtitle?: string;
+    description: string;
+    firstSentence?: string;
+    excerpts?: Array<{ text: string; comment?: string }>;
+  }
+): Promise<{
+  ok: boolean;
+  fromCache: boolean;
+  translation: BookTranslationData;
+}> {
+  return apiFetch<{
+    ok: boolean;
+    fromCache: boolean;
+    translation: BookTranslationData;
+  }>(`/api/books/${encodeURIComponent(bookId.trim())}/translate`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function translateBookPageBlocks(
+  bookId: string,
+  targetLang: string,
+  blocks: string[]
+): Promise<{
+  ok: boolean;
+  fromCache: boolean;
+  blocks: string[];
+}> {
+  return apiFetch<{
+    ok: boolean;
+    fromCache: boolean;
+    blocks: string[];
+  }>(`/api/books/${encodeURIComponent(bookId.trim())}/translate-page`, {
+    method: 'POST',
+    body: JSON.stringify({ targetLang, blocks }),
+  });
+}
