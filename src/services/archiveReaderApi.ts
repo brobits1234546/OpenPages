@@ -131,6 +131,9 @@ interface ArchiveSearchDoc {
   downloads?: number;
   format?: string[];
   language?: string | string[];
+  mediatype?: string;
+  collection?: string | string[];
+  subject?: string | string[];
 }
 
 interface ArchiveSearchResponse {
@@ -445,6 +448,61 @@ function scoreArchiveCandidate(
   return score;
 }
 
+const ARCHIVE_BOOK_QUERY_FILTER = [
+  'mediatype:(texts)',
+  'NOT mediatype:(audio OR movies OR software OR image OR data OR web OR etree)',
+  'NOT collection:(inlibrary OR printdisabled)',
+  'NOT collection:(journals OR periodicals OR magazines OR magazine_rack OR pulpmagazinearchive OR computermagazines OR newspapers)',
+  'NOT collection:(comics OR arxiv OR biostor OR pubmed OR jstor OR government-documents OR usgovernmentmirrors OR fedlink OR NASA_NTRS_Archive)',
+  'NOT collection:(manuals OR datasheets OR technicalmanuals OR catalogs OR sheetmusic OR ephemera OR pamphlets)',
+].join(' AND ');
+
+const NON_BOOK_ARCHIVE_COLLECTION_RE =
+  /(journal|periodical|magazine|newspaper|comic|arxiv|biostor|pubmed|jstor|government-documents|usgovernmentmirrors|nasa_ntrs|fedlink|manual|datasheet|catalog|sheetmusic|ephemera|pamphlet|software|audio|movie|etree|radio)/i;
+
+const NON_BOOK_ARCHIVE_TITLE_RE =
+  /\b(worksheet|newsletter|datasheet|press\s*release|technical\s*report|annual\s*report|proceedings\s+of|minutes\s+of|product\s+catalog|user\s+manual|service\s+manual|owner'?s\s+manual|magazine|newspaper|comic\s+book|comic\s+strip|sheet\s+music)\b/i;
+
+const NON_BOOK_ONLY_ARCHIVE_FORMAT_RE =
+  /\b(comic\s*book|cbr|cbz|powerpoint|spreadsheet|excel|word\s*document|disk\s*image|iso|audio|mp3|video|mp4)\b/i;
+
+const READABLE_BOOK_ARCHIVE_FORMAT_RE =
+  /\b(djvutxt|djvu|text|pdf|epub|daisy|abbyy|kindle|mobi|ocr)\b/i;
+
+function normalizeStringList(val?: string | string[]): string[] {
+  if (!val) return [];
+  return Array.isArray(val) ? val : [val];
+}
+
+function isArchiveBookCandidate(doc: ArchiveSearchDoc, targetTitle: string): boolean {
+  if (doc.mediatype && doc.mediatype.toLowerCase() !== 'texts') {
+    return false;
+  }
+
+  const collections = normalizeStringList(doc.collection);
+  if (collections.some((c) => NON_BOOK_ARCHIVE_COLLECTION_RE.test(c))) {
+    return false;
+  }
+
+  const docTitle = normalizeDocString(doc.title).toLowerCase();
+  const targetLower = targetTitle.toLowerCase();
+  const titleMatch = docTitle.match(NON_BOOK_ARCHIVE_TITLE_RE);
+  if (titleMatch && !targetLower.includes(titleMatch[0].toLowerCase())) {
+    return false;
+  }
+
+  const formats = doc.format ?? [];
+  if (formats.length > 0) {
+    const hasBookFormat = formats.some((f) => READABLE_BOOK_ARCHIVE_FORMAT_RE.test(f));
+    const hasNonBookPrimary = formats.some((f) => NON_BOOK_ONLY_ARCHIVE_FORMAT_RE.test(f));
+    if (!hasBookFormat || (hasNonBookPrimary && !formats.some((f) => /epub|djvu|abbyy/i.test(f)))) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
 async function runArchiveQuery(
   query: string,
   rows = 8,
@@ -461,6 +519,9 @@ async function runArchiveQuery(
   params.append('fl[]', 'downloads');
   params.append('fl[]', 'format');
   params.append('fl[]', 'language');
+  params.append('fl[]', 'mediatype');
+  params.append('fl[]', 'collection');
+  params.append('fl[]', 'subject');
   params.append('sort[]', 'downloads desc');
   params.set('rows', String(rows));
   params.set('page', '1');
@@ -507,6 +568,10 @@ async function inspectKnownIaId(
     const files = await fetchArchiveItemFiles(safeId, signal, 2600);
     if (!files || files.length === 0) return null;
     const publicFiles = files.filter((f) => f.name && isFilePublic(f));
+    const hasNonBookOnlyFiles = publicFiles.some((f) => {
+      const n = (f.name ?? '').toLowerCase();
+      return n.endsWith('.cbr') || n.endsWith('.cbz') || n.endsWith('.iso') || n.endsWith('.exe');
+    });
     const hasTextFile = publicFiles.some((f) => {
       const n = (f.name ?? '').toLowerCase();
       const fmt = (f.format ?? '').toLowerCase();
@@ -514,6 +579,7 @@ async function inspectKnownIaId(
       return fmt === 'djvutxt' || fmt === 'text' || n.endsWith('_djvu.txt') || n.endsWith('.txt');
     });
     const hasPdf = publicFiles.some((f) => (f.name ?? '').toLowerCase().endsWith('.pdf'));
+    if (hasNonBookOnlyFiles && !hasTextFile) return null;
     if (!hasTextFile && !hasPdf) return null;
     return {
       identifier: safeId,
@@ -552,8 +618,7 @@ export async function searchArchiveEditions(
 
     const baseTitle = stripSubtitle(title);
     const surname = extractAuthorSurname(author);
-    const openFilter =
-      'mediatype:(texts) AND NOT collection:(inlibrary) AND NOT collection:(printdisabled)';
+    const openFilter = ARCHIVE_BOOK_QUERY_FILTER;
 
     const primaryQueries: string[] = [];
     if (baseTitle && surname && surname.length > 2) {
@@ -581,7 +646,11 @@ export async function searchArchiveEditions(
     for (const r of queryResults) {
       if (r.status !== 'fulfilled') continue;
       for (const doc of r.value) {
-        if (doc.identifier && !collected.has(doc.identifier)) {
+        if (
+          doc.identifier &&
+          !collected.has(doc.identifier) &&
+          isArchiveBookCandidate(doc, title)
+        ) {
           collected.set(doc.identifier, doc);
         }
       }
@@ -603,12 +672,16 @@ export async function searchArchiveEditions(
       if (keywords) {
         const fallbackQuery =
           surname.length > 2
-            ? `(${keywords}) AND (${surname}) AND ${openFilter}`
+            ? `title:(${keywords}) AND creator:(${surname}) AND ${openFilter}`
             : `title:(${keywords}) AND ${openFilter}`;
         try {
           const docs = await runArchiveQuery(fallbackQuery, 8, signal, 3500);
           for (const doc of docs) {
-            if (doc.identifier && !collected.has(doc.identifier)) {
+            if (
+              doc.identifier &&
+              !collected.has(doc.identifier) &&
+              isArchiveBookCandidate(doc, title)
+            ) {
               collected.set(doc.identifier, doc);
             }
           }

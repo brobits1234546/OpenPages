@@ -93,6 +93,10 @@ interface OpenLibrarySearchDoc {
   first_sentence?: string | string[];
   edition_count?: number;
   ia?: string[];
+  format?: string[];
+  type?: string;
+  ebook_access?: string;
+  has_fulltext?: boolean;
 }
 
 interface OpenLibrarySearchResponse {
@@ -170,12 +174,67 @@ function cleanText(raw?: string | { value?: string } | string[]): string {
     .trim();
 }
 
+const OPEN_LIBRARY_SEARCH_FIELDS =
+  'key,title,author_name,first_publish_year,cover_i,number_of_pages_median,subject,ratings_average,first_sentence,edition_count,ia,format,type,ebook_access,has_fulltext';
+
+const NON_BOOK_SUBJECT_RE =
+  /\b(periodicals?|magazines?|newspapers?|comic\s+books?(?:,\s*strips)?|newsletters?|sheet\s+music|video\s+games?|board\s+games?|sound\s+recordings?|motion\s+pictures?|computer\s+software|calendars?|postage\s+stamps|postcards?)\b/i;
+
+const NON_BOOK_FORMAT_RE =
+  /\b(audio\s*cd|mp3\s*cd|audio\s*cassette|cassette|sound\s*recording|dvd|vhs|blu-?ray|cd-?rom|software|microfilm|microform|sheet\s*music|diary|calendar|board\s*game|poster|vinyl|lp|phonograph|preloaded\s*digital\s*audio)\b/i;
+
+const BOOK_FORMAT_RE =
+  /\b(paperback|hardcover|hardback|softcover|ebook|e-?book|epub|pdf|kindle|board\s*book|mass\s*market|library\s*binding|trade\s*paperback|perfect\s*paperback|large\s*print|spiral-?bound|unknown\s*binding|text|book|electronic\s*resource|print|prebound|turtleback|leather|flexibound|pocket\s*book|cloth)\b/i;
+
+const NON_BOOK_TITLE_RE =
+  /\b(magazine|magazines|newsletter|newsletters|newspaper|newspapers|datasheet|worksheet|press\s+release|product\s+catalog)\b/i;
+
+const NON_BOOK_STUDY_CLUTTER_RE =
+  /(?:^(?:summary|companion\s+workbook)\b|\b(?:workbook|study\s+guide|daily\s+journal|time-?block\s+planner|coloring\s+book)\b)/i;
+
+function isBookCatalogDoc(doc: OpenLibrarySearchDoc): boolean {
+  if (doc.type && doc.type.toLowerCase() !== 'work') {
+    return false;
+  }
+
+  const title = (doc.title ?? '').trim();
+  if (NON_BOOK_TITLE_RE.test(title)) {
+    return false;
+  }
+
+  if (
+    !doc.has_fulltext &&
+    (!doc.ia || doc.ia.length === 0) &&
+    doc.ebook_access === 'no_ebook' &&
+    NON_BOOK_STUDY_CLUTTER_RE.test(title)
+  ) {
+    return false;
+  }
+
+  const subjects = doc.subject ?? [];
+  if (subjects.some((sub) => NON_BOOK_SUBJECT_RE.test(sub))) {
+    return false;
+  }
+
+  const formats = doc.format ?? [];
+  if (formats.length > 0) {
+    const hasBookFormat = formats.some((fmt) => BOOK_FORMAT_RE.test(fmt));
+    const hasOnlyNonBookFormats = formats.every((fmt) => NON_BOOK_FORMAT_RE.test(fmt));
+    if (!hasBookFormat && hasOnlyNonBookFormats) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
 function mapDocToCatalogBook(
   doc: OpenLibrarySearchDoc,
   index: number,
   fallbackCategory: BookCategory = 'Business'
 ): CatalogBook | null {
   if (!doc.key || !doc.title || !doc.cover_i) return null;
+  if (!isBookCatalogDoc(doc)) return null;
 
   const title = doc.title.trim();
   const author = doc.author_name?.[0]?.trim() || 'Featured Author';
@@ -232,8 +291,7 @@ async function queryOpenLibrary(
   signal?: AbortSignal
 ): Promise<CatalogBook[]> {
   const qs = new URLSearchParams({
-    fields:
-      'key,title,author_name,first_publish_year,cover_i,number_of_pages_median,subject,ratings_average,first_sentence,edition_count,ia',
+    fields: OPEN_LIBRARY_SEARCH_FIELDS,
     ...params,
   });
 
@@ -878,11 +936,10 @@ export async function searchBooksPaginated(
   const fullQuery = applyLanguageToQuery(baseQuery, language);
 
   const params: Record<string, string> = {
-    fields:
-      'key,title,author_name,first_publish_year,cover_i,number_of_pages_median,subject,ratings_average,first_sentence,edition_count,ia',
+    fields: OPEN_LIBRARY_SEARCH_FIELDS,
     q: fullQuery,
     page: String(page),
-    limit: String(limit + 8),
+    limit: String(limit + 12),
   };
 
   if (sort === 'rating') {
@@ -902,8 +959,7 @@ export async function searchBooksPaginated(
       let rawBatchCount = 0;
 
       const batchParams: Record<string, string> = {
-        fields:
-          'key,title,author_name,first_publish_year,cover_i,number_of_pages_median,subject,ratings_average,first_sentence,edition_count,ia',
+        fields: OPEN_LIBRARY_SEARCH_FIELDS,
         q: fullQuery,
         page: String(page),
         limit: '100',
@@ -944,8 +1000,7 @@ export async function searchBooksPaginated(
       // Secondary exact-letter title lookup if first pass returned few items on page 1
       if (page === 1 && collected.length < Math.min(8, limit)) {
         const fallbackParams: Record<string, string> = {
-          fields:
-            'key,title,author_name,first_publish_year,cover_i,number_of_pages_median,subject,ratings_average,first_sentence,edition_count,ia',
+          fields: OPEN_LIBRARY_SEARCH_FIELDS,
           title: letter,
           limit: '80',
         };

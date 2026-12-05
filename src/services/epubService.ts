@@ -35,6 +35,9 @@ interface ArchiveSearchDoc {
   downloads?: number;
   format?: string[];
   language?: string | string[];
+  mediatype?: string;
+  collection?: string | string[];
+  subject?: string | string[];
 }
 
 interface ArchiveSearchResponse {
@@ -178,6 +181,46 @@ function scoreEpubDoc(
   return score;
 }
 
+const ARCHIVE_EPUB_BOOK_FILTER = [
+  'format:(EPUB)',
+  'mediatype:(texts)',
+  'NOT mediatype:(audio OR movies OR software OR image OR data OR web OR etree)',
+  'NOT collection:(inlibrary OR printdisabled)',
+  'NOT collection:(journals OR periodicals OR magazines OR magazine_rack OR pulpmagazinearchive OR computermagazines OR newspapers)',
+  'NOT collection:(comics OR arxiv OR biostor OR pubmed OR jstor OR government-documents OR usgovernmentmirrors OR fedlink OR NASA_NTRS_Archive)',
+  'NOT collection:(manuals OR datasheets OR technicalmanuals OR catalogs OR sheetmusic OR ephemera OR pamphlets)',
+].join(' AND ');
+
+const NON_BOOK_EPUB_COLLECTION_RE =
+  /(journal|periodical|magazine|newspaper|comic|arxiv|biostor|pubmed|jstor|government-documents|usgovernmentmirrors|nasa_ntrs|fedlink|manual|datasheet|catalog|sheetmusic|ephemera|pamphlet|software|audio|movie|etree|radio)/i;
+
+const NON_BOOK_EPUB_TITLE_RE =
+  /\b(worksheet|newsletter|datasheet|press\s*release|technical\s*report|annual\s*report|proceedings\s+of|minutes\s+of|product\s+catalog|user\s+manual|service\s+manual|owner'?s\s+manual|magazine|newspaper|comic\s+book|comic\s+strip|sheet\s+music)\b/i;
+
+function isArchiveBookEpubCandidate(doc: ArchiveSearchDoc, targetTitle: string): boolean {
+  if (doc.mediatype && doc.mediatype.toLowerCase() !== 'texts') {
+    return false;
+  }
+
+  const collections = doc.collection
+    ? Array.isArray(doc.collection)
+      ? doc.collection
+      : [doc.collection]
+    : [];
+  if (collections.some((c) => NON_BOOK_EPUB_COLLECTION_RE.test(c))) {
+    return false;
+  }
+
+  const docTitle = normalizeDocString(doc.title).toLowerCase();
+  const targetLower = targetTitle.toLowerCase();
+  const titleMatch = docTitle.match(NON_BOOK_EPUB_TITLE_RE);
+  if (titleMatch && !targetLower.includes(titleMatch[0].toLowerCase())) {
+    return false;
+  }
+
+  return true;
+}
+
 async function runArchiveEpubQuery(
   query: string,
   rows = 8,
@@ -193,6 +236,9 @@ async function runArchiveEpubQuery(
   params.append('fl[]', 'downloads');
   params.append('fl[]', 'format');
   params.append('fl[]', 'language');
+  params.append('fl[]', 'mediatype');
+  params.append('fl[]', 'collection');
+  params.append('fl[]', 'subject');
   params.append('sort[]', 'downloads desc');
   params.set('rows', String(rows));
   params.set('page', '1');
@@ -307,8 +353,7 @@ export async function findEpubCandidates(
 
     const baseTitle = stripSubtitle(title);
     const surname = extractAuthorSurname(author);
-    const openEpubFilter =
-      'format:(EPUB) AND mediatype:(texts) AND NOT collection:(inlibrary) AND NOT collection:(printdisabled)';
+    const openEpubFilter = ARCHIVE_EPUB_BOOK_FILTER;
 
     const queries: string[] = [];
     if (baseTitle && surname.length > 2) {
@@ -327,7 +372,11 @@ export async function findEpubCandidates(
       for (const r of results) {
         if (r.status !== 'fulfilled') continue;
         for (const doc of r.value) {
-          if (doc.identifier && !docsMap.has(doc.identifier)) {
+          if (
+            doc.identifier &&
+            !docsMap.has(doc.identifier) &&
+            isArchiveBookEpubCandidate(doc, title)
+          ) {
             docsMap.set(doc.identifier, doc);
           }
         }
@@ -344,12 +393,16 @@ export async function findEpubCandidates(
       if (keywords) {
         const fallbackQuery =
           surname.length > 2
-            ? `(${keywords}) AND (${surname}) AND ${openEpubFilter}`
+            ? `title:(${keywords}) AND creator:(${surname}) AND ${openEpubFilter}`
             : `title:(${keywords}) AND ${openEpubFilter}`;
         try {
           const docs = await runArchiveEpubQuery(fallbackQuery, 8, signal);
           for (const doc of docs) {
-            if (doc.identifier && !docsMap.has(doc.identifier)) {
+            if (
+              doc.identifier &&
+              !docsMap.has(doc.identifier) &&
+              isArchiveBookEpubCandidate(doc, title)
+            ) {
               docsMap.set(doc.identifier, doc);
             }
           }
