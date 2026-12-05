@@ -25,6 +25,7 @@ const NOISY_SUBJECT_PATTERNS = [
   'overdrive',
   'lending library',
   'large type',
+  'large print',
   'internet archive',
   'open library',
   'nyt:',
@@ -32,7 +33,14 @@ const NOISY_SUBJECT_PATTERNS = [
   'fiction, general',
   'nonfiction, general',
   'general',
-  'english',
+  'english language',
+  'translations',
+  'juvenile',
+  'books and reading',
+  'electronic books',
+  'audiobooks',
+  'bestsellers',
+  'criticism and interpretation',
 ];
 
 type SearchListener = (records: ReaderSearchRecord[]) => void;
@@ -46,10 +54,21 @@ export function normalizeSearchQuery(raw: string): string {
   return raw.trim().replace(/\s+/g, ' ');
 }
 
+function cleanSubjectLabel(raw: string): string {
+  return raw
+    .split('--')[0]
+    .replace(/\([^)]*\)/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 function isCleanSubject(subject: string): boolean {
   const s = subject.trim().toLowerCase();
-  if (s.length < 3 || s.length > 42) return false;
+  if (s.length < 3 || s.length > 38) return false;
   if (/^\d+$/.test(s)) return false;
+  if (s === 'fiction' || s === 'nonfiction' || s === 'english' || s === 'books') {
+    return false;
+  }
   return !NOISY_SUBJECT_PATTERNS.some((noise) => s.includes(noise));
 }
 
@@ -60,11 +79,22 @@ function extractSignalsFromBooks(books: CatalogBook[] = []): {
   const subjectFreq = new Map<string, number>();
   const authorFreq = new Map<string, number>();
 
-  for (const book of books.slice(0, 8)) {
+  for (const book of books.slice(0, 10)) {
+    let addedSubjectForBook = false;
     for (const sub of book.subjects ?? []) {
-      const clean = sub.trim();
+      const clean = cleanSubjectLabel(sub);
       if (!isCleanSubject(clean)) continue;
-      subjectFreq.set(clean, (subjectFreq.get(clean) ?? 0) + 1);
+      const normalizedKey = clean.toLowerCase();
+      // Preserve best casing while counting frequency cleanly
+      const existingKey = Array.from(subjectFreq.keys()).find(
+        (k) => k.toLowerCase() === normalizedKey
+      );
+      const mapKey = existingKey ?? clean;
+      subjectFreq.set(mapKey, (subjectFreq.get(mapKey) ?? 0) + 2);
+      addedSubjectForBook = true;
+    }
+    if (!addedSubjectForBook && book.category) {
+      subjectFreq.set(book.category, (subjectFreq.get(book.category) ?? 0) + 1);
     }
     const author = book.author?.trim();
     if (
@@ -79,7 +109,7 @@ function extractSignalsFromBooks(books: CatalogBook[] = []): {
 
   const subjects = [...subjectFreq.entries()]
     .sort((a, b) => b[1] - a[1])
-    .slice(0, 6)
+    .slice(0, 8)
     .map(([sub]) => sub);
 
   const authors = [...authorFreq.entries()]

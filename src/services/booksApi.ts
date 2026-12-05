@@ -587,119 +587,121 @@ function interleaveUniqueBooks(
   return result;
 }
 
-/** Fetch standout books for the Dashboard Home editorial book slider, personalized by reader searches */
-export async function fetchFeaturedSliderBooks(
-  signal?: AbortSignal,
-  profile?: SearchPersonalizationProfile
-): Promise<CatalogBook[]> {
-  const queries = (profile?.queries ?? []).map((q) => q.trim()).filter(Boolean);
-  const subjects = (profile?.subjects ?? []).map((s) => s.trim()).filter(Boolean);
+const RANDOM_SLIDER_TOPICS: readonly { q: string; category: BookCategory }[] = [
+  { q: 'subject:(psychology OR behavioral economics) language:eng', category: 'Psychology' },
+  { q: 'subject:(classic literature OR philosophy) language:eng', category: 'Classics' },
+  { q: 'subject:(science fiction OR speculative fiction) language:eng', category: 'Classics' },
+  { q: 'subject:(leadership OR strategy OR entrepreneurship) language:eng', category: 'Business' },
+  { q: 'subject:(habits OR productivity OR focus) language:eng', category: 'Productivity' },
+  { q: 'subject:(mystery OR thriller OR detective) language:eng', category: 'Classics' },
+  { q: 'subject:(history OR biography OR memoir) language:eng', category: 'Classics' },
+  { q: 'subject:(design OR architecture OR creativity) language:eng', category: 'Productivity' },
+  { q: 'subject:(astronomy OR physics OR neuroscience) language:eng', category: 'Business' },
+  { q: 'subject:(economics OR finance OR innovation) language:eng', category: 'Business' },
+  { q: 'subject:(mythology OR folklore OR world literature) language:eng', category: 'Classics' },
+  { q: 'subject:(communication OR persuasion OR cognition) language:eng', category: 'Psychology' },
+];
 
-  if (queries.length > 0) {
-    try {
-      const primaryQuery = queries[0];
-      const secondaryQuery = queries[1];
-      const tertiaryTopic =
-        queries[2] || (subjects[0] ? `subject:"${subjects[0]}" language:eng` : undefined);
-
-      const tasks: Promise<CatalogBook[]>[] = [
-        queryOpenLibrary(
-          {
-            q: primaryQuery,
-            limit: '10',
-          },
-          'Business',
-          signal
-        ),
-      ];
-
-      if (secondaryQuery) {
-        tasks.push(
-          queryOpenLibrary(
-            {
-              q: secondaryQuery,
-              limit: '6',
-            },
-            'Business',
-            signal
-          )
-        );
-      }
-
-      if (tertiaryTopic) {
-        tasks.push(
-          queryOpenLibrary(
-            {
-              q: tertiaryTopic,
-              sort: 'rating',
-              limit: '6',
-            },
-            'Business',
-            signal
-          )
-        );
-      }
-
-      const settled = await Promise.allSettled(tasks);
-      const buckets: CatalogBook[][] = settled
-        .filter(
-          (res): res is PromiseFulfilledResult<CatalogBook[]> =>
-            res.status === 'fulfilled' && res.value.length > 0
-        )
-        .map((res) => res.value);
-
-      // Weight primary search slightly heavier on the spotlight slider (2 from latest, then interleave)
-      const weightedBuckets =
-        buckets.length > 1
-          ? [buckets[0].slice(0, 2), ...buckets.slice(1), buckets[0].slice(2)]
-          : buckets;
-
-      const personalized = interleaveUniqueBooks(weightedBuckets, 7);
-      if (personalized.length >= 4) {
-        return personalized;
-      }
-
-      // Top up to 6 slides if a niche search had few results
-      const general = await queryOpenLibrary(
-        {
-          q: 'subject:(bestseller OR classic literature OR psychology OR leadership) language:eng',
-          sort: 'rating',
-          limit: '10',
-        },
-        'Business',
-        signal
-      ).catch(() => CATALOG_BOOKS.slice(0, 6));
-
-      const combined = interleaveUniqueBooks([personalized, general], 6);
-      if (combined.length > 0) {
-        return combined;
-      }
-    } catch {
-      // Fall back gracefully below
-    }
+function shuffleBooks<T>(items: readonly T[]): T[] {
+  const arr = [...items];
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
   }
-
-  try {
-    const books = await queryOpenLibrary(
-      {
-        q: 'subject:(bestseller OR classic literature OR psychology OR leadership) language:eng',
-        sort: 'rating',
-        limit: '14',
-      },
-      'Business',
-      signal
-    );
-    if (books.length >= 4) {
-      return books.slice(0, 7);
-    }
-  } catch {
-    // Fall back to curated books
-  }
-
-  return CATALOG_BOOKS.slice(0, 6);
+  return arr;
 }
 
-/** Fetch a personalized or curated page of recommended books for the Home Feed System */
+const SLIDER_NOISY_SUBJECTS = new Set([
+  'accessible book',
+  'protected daisy',
+  'in library',
+  'overdrive',
+  'lending library',
+  'large type',
+  'large print',
+  'internet archive',
+  'open library',
+  'general',
+  'fiction',
+  'nonfiction',
+  'english',
+  'english language',
+  'translations',
+  'books',
+]);
+
+function extractDynamicSubjectsFromBooks(books: CatalogBook[]): string[] {
+  const counts = new Map<string, number>();
+  for (const b of books.slice(0, 8)) {
+    for (const raw of b.subjects ?? []) {
+      const clean = raw
+        .split('--')[0]
+        .replace(/\([^)]*\)/g, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+      const lower = clean.toLowerCase();
+      if (clean.length < 3 || clean.length > 36) continue;
+      if (SLIDER_NOISY_SUBJECTS.has(lower)) continue;
+      if (
+        lower.includes('accessible book') ||
+        lower.includes('protected daisy') ||
+        lower.includes('nyt:') ||
+        lower.includes('overdrive')
+      ) {
+        continue;
+      }
+      counts.set(clean, (counts.get(clean) ?? 0) + 1);
+    }
+  }
+  return [...counts.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 5)
+    .map(([sub]) => sub);
+}
+
+/** Fetch randomized standout books for the Dashboard Home editorial book slider */
+export async function fetchFeaturedSliderBooks(
+  signal?: AbortSignal,
+  _profile?: SearchPersonalizationProfile
+): Promise<CatalogBook[]> {
+  try {
+    const pickedTopics = shuffleBooks(RANDOM_SLIDER_TOPICS).slice(0, 3);
+    const settled = await Promise.allSettled(
+      pickedTopics.map((topic, idx) => {
+        const randomPage = 1 + Math.floor(Math.random() * 4);
+        const sort = (idx + Math.floor(Math.random() * 2)) % 2 === 0 ? 'rating' : 'editions';
+        return queryOpenLibrary(
+          {
+            q: topic.q,
+            sort,
+            page: String(randomPage),
+            limit: '10',
+          },
+          topic.category,
+          signal
+        );
+      })
+    );
+
+    const buckets = settled
+      .filter(
+        (res): res is PromiseFulfilledResult<CatalogBook[]> =>
+          res.status === 'fulfilled' && res.value.length > 0
+      )
+      .map((res) => shuffleBooks(res.value));
+
+    const combined = shuffleBooks(interleaveUniqueBooks(buckets, 12));
+    if (combined.length >= 4) {
+      return combined.slice(0, 7);
+    }
+  } catch {
+    // Fall back gracefully below
+  }
+
+  return shuffleBooks(CATALOG_BOOKS).slice(0, 7);
+}
+
+/** Fetch a category-driven personalized or curated page of recommended books for the Home Feed System */
 export async function fetchRecommendedFeedPage(
   page: number,
   limit = 12,
@@ -717,42 +719,62 @@ export async function fetchRecommendedFeedPage(
   const queries = (options.profile?.queries ?? [])
     .map((q) => q.trim())
     .filter(Boolean);
-  const subjects = (options.profile?.subjects ?? [])
+  let subjects = (options.profile?.subjects ?? [])
     .map((s) => s.trim())
     .filter(Boolean);
   const authors = (options.profile?.authors ?? [])
     .map((a) => a.trim())
     .filter(Boolean);
 
-  if (queries.length > 0) {
+  if (queries.length > 0 || subjects.length > 0) {
     try {
-      // Build a rotating personalized stream of queries + subjects + authors
-      const feedSources: { q: string; sort?: 'rating' | 'editions'; pageOffset: number }[] = [];
+      // If a reader searched a title/term without cached subjects yet, infer its categories on the fly
+      if (subjects.length === 0 && queries.length > 0) {
+        const probeBooks = await queryOpenLibrary(
+          {
+            q: queries[0],
+            limit: '6',
+          },
+          fallbackCategory,
+          signal
+        ).catch(() => [] as CatalogBook[]);
+        const inferred = extractDynamicSubjectsFromBooks(probeBooks);
+        if (inferred.length > 0) {
+          subjects = inferred;
+        }
+      }
 
-      for (const q of queries.slice(0, 5)) {
-        feedSources.push({
-          q: category === 'All' ? q : `${q}${categoryClause}`,
-          pageOffset: 1,
+      // Build category-first sources derived from the reader's searched books
+      const categorySources: { q: string; sort?: 'rating' | 'editions' }[] = [];
+
+      for (const sub of subjects.slice(0, 6)) {
+        const sanitized = sub.replace(/"/g, '').trim();
+        if (!sanitized) continue;
+        categorySources.push({
+          q: `subject:"${sanitized}" language:eng${categoryClause}`,
+          sort: 'rating',
         });
       }
-      for (const sub of subjects.slice(0, 4)) {
-        feedSources.push({
-          q: `subject:"${sub}" language:eng${categoryClause}`,
+
+      // Include direct topic & author similarity streams so niche searches expand smoothly
+      for (const q of queries.slice(0, 3)) {
+        categorySources.push({
+          q: category === 'All' ? `${q} language:eng` : `${q}${categoryClause}`,
           sort: 'rating',
-          pageOffset: 1,
         });
       }
       for (const author of authors.slice(0, 2)) {
-        feedSources.push({
-          q: `author:"${author}" language:eng${categoryClause}`,
+        const sanitizedAuthor = author.replace(/"/g, '').trim();
+        if (!sanitizedAuthor) continue;
+        categorySources.push({
+          q: `author:"${sanitizedAuthor}" language:eng${categoryClause}`,
           sort: 'editions',
-          pageOffset: 1,
         });
       }
 
-      if (safePage === 1) {
-        // Blend top 2-3 search sources immediately for a rich, search-tuned first page
-        const initialSources = feedSources.slice(0, Math.min(3, feedSources.length));
+      if (safePage === 1 && categorySources.length > 0) {
+        // Fetch across top searched categories so "Recommended for You" immediately shows more books in those categories
+        const initialSources = categorySources.slice(0, Math.min(3, categorySources.length));
         const settled = await Promise.allSettled(
           initialSources.map((src, idx) =>
             queryOpenLibrary(
@@ -760,7 +782,7 @@ export async function fetchRecommendedFeedPage(
                 q: src.q,
                 ...(src.sort ? { sort: src.sort } : {}),
                 page: '1',
-                limit: String(idx === 0 ? limit : Math.max(6, Math.ceil(limit * 0.7))),
+                limit: String(idx === 0 ? limit + 4 : Math.max(8, Math.ceil(limit * 0.75))),
               },
               fallbackCategory,
               signal
@@ -775,7 +797,7 @@ export async function fetchRecommendedFeedPage(
           )
           .map((res) => res.value);
 
-        // If category filter made search too narrow, supplement with category leaders
+        // If a category filter tab narrowed results, supplement with category leaders
         if (category !== 'All' && buckets.flat().length < limit) {
           const catFallback = await queryOpenLibrary(
             {
@@ -794,10 +816,10 @@ export async function fetchRecommendedFeedPage(
         if (blended.length > 0) {
           return blended;
         }
-      } else {
-        // Subsequent infinite scroll pages walk through deeper pages of the reader's search feed
+      } else if (categorySources.length > 0) {
+        // Subsequent infinite scroll pages keep pulling MORE books from the searched categories
         const streamPool = [
-          ...feedSources.map((s) => ({ q: s.q, sort: s.sort })),
+          ...categorySources,
           ...ENDLESS_FEED_TOPICS.map((t) => ({
             q: category === 'All' ? t.query : `${CATEGORY_SUBJECT_MAP[category]}`,
             sort: 'rating' as const,
@@ -811,7 +833,7 @@ export async function fetchRecommendedFeedPage(
           {
             q: chosen.q,
             ...(chosen.sort ? { sort: chosen.sort } : {}),
-            page: String(cyclePage + (sourceIdx < feedSources.length ? 1 : 0)),
+            page: String(cyclePage + (sourceIdx < categorySources.length ? 1 : 0)),
             limit: String(limit + 8),
           },
           fallbackCategory,
@@ -1103,21 +1125,24 @@ export async function searchBooksPaginated(
   }
 }
 
-/** Build live Hero 3-book recommended spreads from Open Library API */
+/** Build live randomized Hero 3-book recommended spreads from Open Library API */
 export async function fetchHeroRecommendedSpreads(
   signal?: AbortSignal
 ): Promise<{ spreads: EditorialSpread[]; catalogBooks: CatalogBook[] }> {
   try {
     const [businessBooks, psychologyBooks, classicsBooks] = await Promise.all([
-      fetchRecommendedBooks('Business', 6, signal),
-      fetchRecommendedBooks('Psychology', 6, signal),
-      fetchRecommendedBooks('Classics', 6, signal),
+      fetchRecommendedBooks('Business', 10, signal),
+      fetchRecommendedBooks('Psychology', 10, signal),
+      fetchRecommendedBooks('Classics', 10, signal),
     ]);
 
-    const combined = [...businessBooks, ...psychologyBooks, ...classicsBooks];
-    const spread1Books = businessBooks.slice(0, 3);
-    const spread2Books = psychologyBooks.slice(0, 3);
-    const spread3Books = classicsBooks.slice(0, 3);
+    const shuffledBusiness = shuffleBooks(businessBooks);
+    const shuffledPsychology = shuffleBooks(psychologyBooks);
+    const shuffledClassics = shuffleBooks(classicsBooks);
+    const combined = [...shuffledBusiness, ...shuffledPsychology, ...shuffledClassics];
+    const spread1Books = shuffledBusiness.slice(0, 3);
+    const spread2Books = shuffledPsychology.slice(0, 3);
+    const spread3Books = shuffledClassics.slice(0, 3);
 
     if (
       spread1Books.length === 3 &&

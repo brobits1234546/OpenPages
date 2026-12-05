@@ -9,8 +9,26 @@ import {
 import { BookCoverArt } from './BookCoverArt';
 import { TiltBookCard } from './TiltBookCard';
 
-const HEADLINE_LINES = ['TO SUCCEED', 'YOU MUST', 'READ'];
+const HEADLINE_LINES = ['Every Book.', 'One Place.'];
 const AUTO_SLIDE_INTERVAL_MS = 4800;
+const HERO_SLIDE_VARIANTS = {
+  enter: (dir: number) => ({
+    opacity: 0,
+    x: dir * 56,
+    scale: 0.985,
+  }),
+  center: {
+    opacity: 1,
+    x: 0,
+    scale: 1,
+  },
+  exit: (dir: number) => ({
+    opacity: 0,
+    x: dir * -56,
+    scale: 0.985,
+    pointerEvents: 'none' as const,
+  }),
+};
 
 interface HeroSectionProps {
   spreads?: EditorialSpread[];
@@ -249,16 +267,34 @@ export function HeroSection({
             className="relative lg:pl-6"
           >
             {/* Stable-height slide stage so auto-sliding never shifts the controls below */}
-            <div className="grid overflow-visible">
+            <div className="grid overflow-x-clip px-2 -mx-2 py-3 -my-3">
               <AnimatePresence initial={false} custom={direction}>
                 <motion.div
                   key={currentSpread.id}
                   custom={direction}
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  exit={{ opacity: 0, pointerEvents: 'none' }}
-                  transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
-                  className="col-start-1 row-start-1 grid grid-cols-3 gap-2.5 sm:gap-5 lg:gap-6 items-start"
+                  variants={HERO_SLIDE_VARIANTS}
+                  initial={prefersReducedMotion ? { opacity: 0 } : 'enter'}
+                  animate="center"
+                  exit={
+                    prefersReducedMotion
+                      ? { opacity: 0, pointerEvents: 'none' }
+                      : 'exit'
+                  }
+                  transition={
+                    prefersReducedMotion
+                      ? { duration: 0.2 }
+                      : {
+                          x: {
+                            type: 'spring',
+                            stiffness: 230,
+                            damping: 28,
+                            mass: 0.92,
+                          },
+                          opacity: { duration: 0.34, ease: [0.22, 1, 0.36, 1] },
+                          scale: { duration: 0.36, ease: [0.22, 1, 0.36, 1] },
+                        }
+                  }
+                  className="col-start-1 row-start-1 grid grid-cols-3 gap-2.5 sm:gap-5 lg:gap-6 items-start transform-gpu"
                 >
                   {currentSpread.books.map((book, idx) => {
                     // Cascading diagonal staircase offsets with clean clearance below 20k+ callout
@@ -272,30 +308,14 @@ export function HeroSection({
                     return (
                       <motion.div
                         key={book.id}
-                        initial={{
-                          opacity: 0,
-                          y: 26,
-                          x: direction * 22,
-                          scale: 0.95,
-                        }}
-                        animate={{
-                          opacity: 1,
-                          y: 0,
-                          x: 0,
-                          scale: 1,
-                        }}
-                        exit={{
-                          opacity: 0,
-                          y: -14,
-                          x: direction * -22,
-                          scale: 0.96,
-                          transition: { duration: 0.2, ease: [0.4, 0, 1, 1] },
-                        }}
+                        initial={
+                          prefersReducedMotion ? false : { opacity: 0.4, y: 14 }
+                        }
+                        animate={{ opacity: 1, y: 0 }}
                         transition={{
-                          type: 'spring',
-                          stiffness: 290,
-                          damping: 27,
-                          delay: 0.05 + idx * 0.065,
+                          duration: 0.38,
+                          delay: prefersReducedMotion ? 0 : idx * 0.045,
+                          ease: [0.22, 1, 0.36, 1],
                         }}
                         className={`${verticalOffsetClass} flex justify-center`}
                       >

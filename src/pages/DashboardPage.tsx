@@ -25,6 +25,7 @@ import {
   Moon,
   Search,
   Settings,
+  Shuffle,
   Star,
   Sun,
   Trash2,
@@ -343,6 +344,24 @@ const LEGACY_THEME_STORAGE_KEY = 'openpages_dashboard_theme_v1';
 const SLIDER_AUTOPLAY_MS = 6000;
 const GPU_EASE: [number, number, number, number] = [0.22, 1, 0.36, 1];
 const FAST_SPRING = { type: 'spring' as const, stiffness: 380, damping: 32, mass: 0.7 };
+const SPOTLIGHT_SLIDE_VARIANTS = {
+  enter: (dir: number) => ({
+    opacity: 0,
+    x: dir * 64,
+    scale: 0.975,
+  }),
+  center: {
+    opacity: 1,
+    x: 0,
+    scale: 1,
+  },
+  exit: (dir: number) => ({
+    opacity: 0,
+    x: dir * -64,
+    scale: 0.975,
+    pointerEvents: 'none' as const,
+  }),
+};
 
 function getGreetingPrefix(): string {
   const hour = new Date().getHours();
@@ -636,6 +655,8 @@ export function DashboardPage({
   const [activeSlide, setActiveSlide] = useState(0);
   const [slideDirection, setSlideDirection] = useState(1);
   const [sliderPaused, setSliderPaused] = useState(false);
+  const [sliderShuffleSeed, setSliderShuffleSeed] = useState(0);
+  const [sliderShuffling, setSliderShuffling] = useState(false);
 
   // Home Recommended Feed
   const [homeCategory, setHomeCategory] = useState<'All' | BookCategory>('All');
@@ -815,13 +836,21 @@ export function DashboardPage({
   // Clicking any book opens the full Book Detail page (and enriches search feed if opened from search)
   const handleOpenBookDetail = useCallback(
     (book: CatalogBook) => {
-      if (activeSection === 'discover' && debouncedDiscoverQuery.length >= 2) {
-        recordReaderSearch(user.email.toLowerCase(), debouncedDiscoverQuery, [book]);
+      const activeQuery = (debouncedDiscoverQuery || discoverInput).trim();
+      if (activeSection === 'discover' && activeQuery.length >= 2) {
+        recordReaderSearch(user.email.toLowerCase(), activeQuery, [book]);
       }
       onRegisterBooks([book]);
       onSelectBook(book.id);
     },
-    [activeSection, debouncedDiscoverQuery, onRegisterBooks, onSelectBook, user.email.toLowerCase()]
+    [
+      activeSection,
+      debouncedDiscoverQuery,
+      discoverInput,
+      onRegisterBooks,
+      onSelectBook,
+      user.email.toLowerCase(),
+    ]
   );
 
   const selectedBook = selectedBookId ? bookMap[selectedBookId] ?? null : null;
@@ -850,7 +879,12 @@ export function DashboardPage({
     () =>
       searchHistory
         .slice(0, 6)
-        .map((item) => `${item.normalized}:${item.count}:${item.lastSearchedAt}`)
+        .map(
+          (item) =>
+            `${item.normalized}:${item.count}:${item.lastSearchedAt}:${item.subjects
+              .slice(0, 3)
+              .join(',')}`
+        )
         .join('|'),
     [searchHistory]
   );
@@ -860,17 +894,21 @@ export function DashboardPage({
     [searchHistory]
   );
 
-  // Load featured books for the Home slider based on what the reader searches
+  // Load randomized featured books for the Home spotlight slider
   useEffect(() => {
     const controller = new AbortController();
-    fetchFeaturedSliderBooks(controller.signal, searchProfileRef.current).then((books) => {
-      if (controller.signal.aborted || books.length === 0) return;
+    setSliderShuffling(true);
+    fetchFeaturedSliderBooks(controller.signal).then((books) => {
+      if (controller.signal.aborted) return;
+      setSliderShuffling(false);
+      if (books.length === 0) return;
       setSliderBooks(books);
+      setSlideDirection(1);
       setActiveSlide(0);
       onRegisterBooks(books);
     });
     return () => controller.abort();
-  }, [onRegisterBooks, searchSignature, syncVersion]);
+  }, [onRegisterBooks, syncVersion, sliderShuffleSeed]);
 
   // Auto-advance Home slider
   useEffect(() => {
@@ -2268,22 +2306,33 @@ export function DashboardPage({
                             aria-hidden="true"
                             className="pointer-events-none absolute inset-0 overflow-hidden"
                           >
-                            {currentSliderBook.coverUrl && (
-                              <img
-                                src={currentSliderBook.coverUrl}
-                                alt=""
-                                aria-hidden="true"
-                                className="hidden sm:block w-full h-full object-cover scale-125 blur-3xl opacity-20 dark:opacity-25 saturate-125"
-                              />
-                            )}
-                            <div
-                              style={{
-                                background: `radial-gradient(ellipse 65% 85% at 50% 50%, ${currentSliderBook.accentHex} 0%, transparent 72%)`,
-                              }}
-                              className={`${
-                                currentSliderBook.coverUrl ? 'sm:hidden ' : ''
-                              }w-full h-full opacity-18`}
-                            />
+                            <AnimatePresence initial={false}>
+                              <motion.div
+                                key={`aura-${currentSliderBook.id}`}
+                                initial={{ opacity: 0 }}
+                                animate={{ opacity: 1 }}
+                                exit={{ opacity: 0 }}
+                                transition={{ duration: 0.45, ease: GPU_EASE }}
+                                className="absolute inset-0"
+                              >
+                                {currentSliderBook.coverUrl && (
+                                  <img
+                                    src={currentSliderBook.coverUrl}
+                                    alt=""
+                                    aria-hidden="true"
+                                    className="hidden sm:block w-full h-full object-cover scale-125 blur-3xl opacity-20 dark:opacity-25 saturate-125"
+                                  />
+                                )}
+                                <div
+                                  style={{
+                                    background: `radial-gradient(ellipse 65% 85% at 50% 50%, ${currentSliderBook.accentHex} 0%, transparent 72%)`,
+                                  }}
+                                  className={`${
+                                    currentSliderBook.coverUrl ? 'sm:hidden ' : ''
+                                  }w-full h-full opacity-18`}
+                                />
+                              </motion.div>
+                            </AnimatePresence>
                             <div className="absolute inset-0 bg-gradient-to-t from-black/5 via-transparent to-transparent dark:from-[#15171D]/85 dark:via-[#15171D]/35 dark:to-transparent" />
                           </div>
 
@@ -2313,10 +2362,10 @@ export function DashboardPage({
                                 type="button"
                                 aria-label={`Preview ${prevSliderBook.title}`}
                                 onClick={() => goToSlide(activeSlide - 1, -1)}
-                                initial={{ opacity: 0, x: -24 }}
+                                initial={{ opacity: 0, x: -16 }}
                                 animate={{ opacity: 0.24, x: 0 }}
                                 whileHover={{ opacity: 0.55, scale: 1.03 }}
-                                transition={FAST_SPRING}
+                                transition={{ duration: 0.34, ease: GPU_EASE }}
                                 className="hidden 2xl:block absolute left-8 w-[128px] aspect-[0.68] cursor-pointer transform-gpu"
                               >
                                 <BookCoverArt
@@ -2329,114 +2378,138 @@ export function DashboardPage({
                               </motion.button>
                             )}
 
-                            <AnimatePresence mode="wait" custom={slideDirection}>
-                              <motion.div
-                                key={`spotlight-${currentSliderBook.id}`}
-                                custom={slideDirection}
-                                initial={{
-                                  opacity: 0,
-                                  x: slideDirection * (isMobileViewport ? 22 : 44),
-                                }}
-                                animate={{ opacity: 1, x: 0 }}
-                                exit={{
-                                  opacity: 0,
-                                  x: slideDirection * (isMobileViewport ? -22 : -44),
-                                }}
-                                transition={{
-                                  duration: isMobileViewport ? 0.16 : 0.26,
-                                  ease: GPU_EASE,
-                                }}
-                                onMouseEnter={() => warmBookForReader(currentSliderBook)}
-                                className="relative z-20 flex flex-col sm:flex-row items-center gap-4 sm:gap-11 max-w-[860px] w-full transform-gpu"
-                              >
-                                <TiltBookCard
-                                  ariaLabel={`View details for ${currentSliderBook.title} by ${currentSliderBook.author}`}
-                                  onClick={() => handleOpenBookDetail(currentSliderBook)}
-                                  tiltIntensity={6}
-                                  className="w-[138px] sm:w-[206px] lg:w-[238px] aspect-[0.68] shrink-0"
+                            <div className="relative z-20 w-full max-w-[860px] overflow-x-clip px-1 sm:px-3 py-2 -my-2 grid items-center">
+                              <AnimatePresence initial={false} custom={slideDirection}>
+                                <motion.div
+                                  key={`spotlight-${currentSliderBook.id}`}
+                                  custom={slideDirection}
+                                  variants={SPOTLIGHT_SLIDE_VARIANTS}
+                                  initial="enter"
+                                  animate="center"
+                                  exit="exit"
+                                  transition={{
+                                    x: {
+                                      type: 'spring',
+                                      stiffness: isMobileViewport ? 280 : 240,
+                                      damping: 30,
+                                      mass: 0.9,
+                                    },
+                                    opacity: {
+                                      duration: isMobileViewport ? 0.24 : 0.34,
+                                      ease: GPU_EASE,
+                                    },
+                                    scale: {
+                                      duration: isMobileViewport ? 0.26 : 0.36,
+                                      ease: GPU_EASE,
+                                    },
+                                  }}
+                                  onMouseEnter={() => warmBookForReader(currentSliderBook)}
+                                  className="col-start-1 row-start-1 flex flex-col sm:flex-row items-center gap-4 sm:gap-11 w-full transform-gpu"
                                 >
-                                  <BookCoverArt
-                                    id={currentSliderBook.id}
-                                    coverUrl={currentSliderBook.coverUrl}
-                                    title={currentSliderBook.title}
-                                    author={currentSliderBook.author}
-                                    accentHex={currentSliderBook.accentHex}
-                                  />
-                                </TiltBookCard>
-
-                                <div className="min-w-0 w-full flex-1 text-center sm:text-left space-y-2.5 sm:space-y-3">
-                                  {activeSearchTerms.length > 0 && (
-                                    <div className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#008C96] dark:text-[#00A9B5]">
-                                      Picked from your search · {activeSearchTerms[0].query}
-                                    </div>
-                                  )}
-                                  <div className="flex items-center justify-center sm:justify-start gap-2 text-[12px] font-medium text-[#5A5651] dark:text-[#9CA3AF] tabular-nums">
-                                    <span>{currentSliderBook.category}</span>
-                                    <span aria-hidden="true">·</span>
-                                    <span>{currentSliderBook.year}</span>
-                                    {currentSliderBook.rating && (
-                                      <>
-                                        <span aria-hidden="true">·</span>
-                                        <span className="inline-flex items-center gap-1 text-[#141414] dark:text-[#F3F4F6] font-semibold">
-                                          <Star className="w-3.5 h-3.5 fill-current" />
-                                          {currentSliderBook.rating}
-                                        </span>
-                                      </>
-                                    )}
-                                  </div>
-
-                                  <button
-                                    type="button"
+                                  <TiltBookCard
+                                    ariaLabel={`View details for ${currentSliderBook.title} by ${currentSliderBook.author}`}
                                     onClick={() => handleOpenBookDetail(currentSliderBook)}
-                                    className="block w-full text-center sm:text-left font-display font-bold text-[20px] sm:text-[30px] lg:text-[34px] leading-[1.12] tracking-[-0.02em] text-[#141414] dark:text-[#F9FAFB] hover:underline underline-offset-4 line-clamp-2 cursor-pointer [text-wrap:balance]"
+                                    tiltIntensity={6}
+                                    className="w-[138px] sm:w-[206px] lg:w-[238px] aspect-[0.68] shrink-0"
                                   >
-                                    {currentSliderBook.title}
-                                  </button>
+                                    <BookCoverArt
+                                      id={currentSliderBook.id}
+                                      coverUrl={currentSliderBook.coverUrl}
+                                      title={currentSliderBook.title}
+                                      author={currentSliderBook.author}
+                                      accentHex={currentSliderBook.accentHex}
+                                    />
+                                  </TiltBookCard>
 
-                                  <div className="text-[14px] sm:text-[16px] font-medium text-[#4E4A45] dark:text-[#D1D5DB] truncate">
-                                    {currentSliderBook.author}
-                                  </div>
+                                  <div className="min-w-0 w-full flex-1 text-center sm:text-left space-y-2.5 sm:space-y-3">
+                                    <div className="flex items-center justify-center sm:justify-start gap-2.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-[#008C96] dark:text-[#00A9B5]">
+                                      <span>Featured Discovery</span>
+                                      <button
+                                        type="button"
+                                        onClick={() => setSliderShuffleSeed((prev) => prev + 1)}
+                                        disabled={sliderShuffling}
+                                        aria-label="Randomize featured books"
+                                        title="Randomize featured books"
+                                        className="inline-flex items-center gap-1 text-[#5A5651] dark:text-[#9CA3AF] hover:text-[#141414] dark:hover:text-white transition-colors cursor-pointer disabled:opacity-50"
+                                      >
+                                        <Shuffle
+                                          className={`w-3 h-3 ${
+                                            sliderShuffling ? 'animate-spin' : ''
+                                          }`}
+                                        />
+                                        <span className="normal-case tracking-normal font-medium">
+                                          Shuffle
+                                        </span>
+                                      </button>
+                                    </div>
+                                    <div className="flex items-center justify-center sm:justify-start gap-2 text-[12px] font-medium text-[#5A5651] dark:text-[#9CA3AF] tabular-nums">
+                                      <span>{currentSliderBook.category}</span>
+                                      <span aria-hidden="true">·</span>
+                                      <span>{currentSliderBook.year}</span>
+                                      {currentSliderBook.rating && (
+                                        <>
+                                          <span aria-hidden="true">·</span>
+                                          <span className="inline-flex items-center gap-1 text-[#141414] dark:text-[#F3F4F6] font-semibold">
+                                            <Star className="w-3.5 h-3.5 fill-current" />
+                                            {currentSliderBook.rating}
+                                          </span>
+                                        </>
+                                      )}
+                                    </div>
 
-                                  {currentSliderBook.synopsis && (
-                                    <p className="hidden sm:line-clamp-2 text-[13.5px] leading-[1.6] text-[#55514C] dark:text-[#9CA3AF] max-w-[490px]">
-                                      {currentSliderBook.synopsis}
-                                    </p>
-                                  )}
-
-                                  <div className="pt-1.5 sm:pt-2 flex items-center justify-center sm:justify-start gap-2.5">
                                     <button
                                       type="button"
                                       onClick={() => handleOpenBookDetail(currentSliderBook)}
-                                      className="h-10 flex-1 sm:flex-initial justify-center px-4 sm:px-5 rounded-xl bg-[#141414] dark:bg-[#F3F4F6] text-[#F5F2EE] dark:text-[#111318] text-[13.5px] font-semibold inline-flex items-center gap-2 hover:bg-[#00A9B5] dark:hover:bg-[#00A9B5] dark:hover:text-white transition-colors whitespace-nowrap cursor-pointer"
+                                      className="block w-full text-center sm:text-left font-display font-bold text-[20px] sm:text-[30px] lg:text-[34px] leading-[1.12] tracking-[-0.02em] text-[#141414] dark:text-[#F9FAFB] hover:underline underline-offset-4 line-clamp-2 cursor-pointer [text-wrap:balance]"
                                     >
-                                      <BookOpen className="w-4 h-4" />
-                                      <span>Open Book</span>
+                                      {currentSliderBook.title}
                                     </button>
-                                    <button
-                                      type="button"
-                                      onClick={() => onToggleSave(currentSliderBook.id)}
-                                      aria-label="Save to My Library"
-                                      className={`h-10 px-4 rounded-xl border text-[13px] font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer shrink-0 ${
-                                        savedIds.includes(currentSliderBook.id)
-                                          ? 'border-[#F7E300] bg-[#F7E300] text-[#141414]'
-                                          : 'border-[#141414]/20 dark:border-white/15 bg-white/80 dark:bg-white/6 text-[#141414] dark:text-[#F3F4F6] hover:border-[#141414] dark:hover:border-white/40'
-                                      }`}
-                                    >
-                                      <Bookmark
-                                        className={`w-3.5 h-3.5 ${
-                                          savedIds.includes(currentSliderBook.id) ? 'fill-current' : ''
+
+                                    <div className="text-[14px] sm:text-[16px] font-medium text-[#4E4A45] dark:text-[#D1D5DB] truncate">
+                                      {currentSliderBook.author}
+                                    </div>
+
+                                    {currentSliderBook.synopsis && (
+                                      <p className="hidden sm:line-clamp-2 text-[13.5px] leading-[1.6] text-[#55514C] dark:text-[#9CA3AF] max-w-[490px]">
+                                        {currentSliderBook.synopsis}
+                                      </p>
+                                    )}
+
+                                    <div className="pt-1.5 sm:pt-2 flex items-center justify-center sm:justify-start gap-2.5">
+                                      <button
+                                        type="button"
+                                        onClick={() => handleOpenBookDetail(currentSliderBook)}
+                                        className="h-10 flex-1 sm:flex-initial justify-center px-4 sm:px-5 rounded-xl bg-[#141414] dark:bg-[#F3F4F6] text-[#F5F2EE] dark:text-[#111318] text-[13.5px] font-semibold inline-flex items-center gap-2 hover:bg-[#00A9B5] dark:hover:bg-[#00A9B5] dark:hover:text-white transition-colors whitespace-nowrap cursor-pointer"
+                                      >
+                                        <BookOpen className="w-4 h-4" />
+                                        <span>Open Book</span>
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => onToggleSave(currentSliderBook.id)}
+                                        aria-label="Save to My Library"
+                                        className={`h-10 px-4 rounded-xl border text-[13px] font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer shrink-0 ${
+                                          savedIds.includes(currentSliderBook.id)
+                                            ? 'border-[#F7E300] bg-[#F7E300] text-[#141414]'
+                                            : 'border-[#141414]/20 dark:border-white/15 bg-white/80 dark:bg-white/6 text-[#141414] dark:text-[#F3F4F6] hover:border-[#141414] dark:hover:border-white/40'
                                         }`}
-                                      />
-                                      <span>
-                                        {savedIds.includes(currentSliderBook.id)
-                                          ? 'In Library'
-                                          : 'Save'}
-                                      </span>
-                                    </button>
+                                      >
+                                        <Bookmark
+                                          className={`w-3.5 h-3.5 ${
+                                            savedIds.includes(currentSliderBook.id) ? 'fill-current' : ''
+                                          }`}
+                                        />
+                                        <span>
+                                          {savedIds.includes(currentSliderBook.id)
+                                            ? 'In Library'
+                                            : 'Save'}
+                                        </span>
+                                      </button>
+                                    </div>
                                   </div>
-                                </div>
-                              </motion.div>
-                            </AnimatePresence>
+                                </motion.div>
+                              </AnimatePresence>
+                            </div>
 
                             {nextSliderBook && (
                               <motion.button
@@ -2444,10 +2517,10 @@ export function DashboardPage({
                                 type="button"
                                 aria-label={`Preview ${nextSliderBook.title}`}
                                 onClick={() => goToSlide(activeSlide + 1, 1)}
-                                initial={{ opacity: 0, x: 24 }}
+                                initial={{ opacity: 0, x: 16 }}
                                 animate={{ opacity: 0.24, x: 0 }}
                                 whileHover={{ opacity: 0.55, scale: 1.03 }}
-                                transition={FAST_SPRING}
+                                transition={{ duration: 0.34, ease: GPU_EASE }}
                                 className="hidden 2xl:block absolute right-8 w-[128px] aspect-[0.68] cursor-pointer transform-gpu"
                               >
                                 <BookCoverArt
@@ -2608,34 +2681,63 @@ export function DashboardPage({
                           <h2 className="font-display font-bold text-[20px] sm:text-[24px] tracking-[-0.015em] text-[#141414] dark:text-[#F9FAFB]">
                             Recommended for You
                           </h2>
-                          {activeSearchTerms.length > 0 && (
+                          {(activeSearchTerms.length > 0 ||
+                            (searchProfile.subjects && searchProfile.subjects.length > 0)) && (
                             <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12.5px] text-[#55514C] dark:text-[#9CA3AF]">
-                              <span>Based on your searches:</span>
-                              {activeSearchTerms.slice(0, 3).map((term, idx) => (
-                                <span key={term.normalized} className="inline-flex items-center gap-1.5">
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setDiscoverInput(term.query);
-                                      setDebouncedDiscoverQuery(term.query);
-                                      selectSection('discover');
-                                    }}
-                                    className="font-semibold text-[#141414] dark:text-[#F3F4F6] underline decoration-[#141414]/30 dark:decoration-white/30 underline-offset-2 hover:text-[#008C96] dark:hover:text-[#00A9B5] cursor-pointer"
-                                  >
-                                    {term.query}
-                                  </button>
-                                  {idx < Math.min(2, activeSearchTerms.length - 1) && (
-                                    <span aria-hidden="true">·</span>
-                                  )}
-                                </span>
-                              ))}
-                              <button
-                                type="button"
-                                onClick={() => clearReaderSearchHistory(user.email.toLowerCase())}
-                                className="ml-1 text-[11.5px] font-medium text-[#6A655F] dark:text-[#9CA3AF] hover:text-[#141414] dark:hover:text-white cursor-pointer"
-                              >
-                                Clear
-                              </button>
+                              {searchProfile.subjects && searchProfile.subjects.length > 0 ? (
+                                <>
+                                  <span>Tuned to categories from your searches:</span>
+                                  {searchProfile.subjects.slice(0, 3).map((subject, idx) => (
+                                    <span key={`sub-${subject}`} className="inline-flex items-center gap-1.5">
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setDiscoverInput(subject);
+                                          setDebouncedDiscoverQuery(subject);
+                                          selectSection('discover');
+                                        }}
+                                        className="font-semibold text-[#008C96] dark:text-[#29C8D3] underline decoration-[#008C96]/35 dark:decoration-[#29C8D3]/35 underline-offset-2 hover:text-[#141414] dark:hover:text-white cursor-pointer"
+                                      >
+                                        {subject}
+                                      </button>
+                                      {idx < Math.min(2, searchProfile.subjects!.length - 1) && (
+                                        <span aria-hidden="true">·</span>
+                                      )}
+                                    </span>
+                                  ))}
+                                </>
+                              ) : (
+                                <>
+                                  <span>Based on your searches:</span>
+                                  {activeSearchTerms.slice(0, 3).map((term, idx) => (
+                                    <span key={term.normalized} className="inline-flex items-center gap-1.5">
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setDiscoverInput(term.query);
+                                          setDebouncedDiscoverQuery(term.query);
+                                          selectSection('discover');
+                                        }}
+                                        className="font-semibold text-[#141414] dark:text-[#F3F4F6] underline decoration-[#141414]/30 dark:decoration-white/30 underline-offset-2 hover:text-[#008C96] dark:hover:text-[#00A9B5] cursor-pointer"
+                                      >
+                                        {term.query}
+                                      </button>
+                                      {idx < Math.min(2, activeSearchTerms.length - 1) && (
+                                        <span aria-hidden="true">·</span>
+                                      )}
+                                    </span>
+                                  ))}
+                                </>
+                              )}
+                              {activeSearchTerms.length > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() => clearReaderSearchHistory(user.email.toLowerCase())}
+                                  className="ml-1 text-[11.5px] font-medium text-[#6A655F] dark:text-[#9CA3AF] hover:text-[#141414] dark:hover:text-white cursor-pointer"
+                                >
+                                  Clear
+                                </button>
+                              )}
                             </div>
                           )}
                         </div>
