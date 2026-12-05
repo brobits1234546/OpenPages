@@ -147,6 +147,7 @@ interface DashboardPageProps {
   initialSection?: SidebarSection;
   onConsumeInitialSection?: () => void;
   syncVersion?: number;
+  isReaderOpen?: boolean;
   onSelectBook: (id: BookCoverId) => void;
   onCloseBook: () => void;
   onRegisterBooks: (books: CatalogBook[]) => void;
@@ -444,6 +445,7 @@ export function DashboardPage({
   initialSection,
   onConsumeInitialSection,
   syncVersion = 0,
+  isReaderOpen = false,
   onSelectBook,
   onCloseBook,
   onRegisterBooks,
@@ -632,11 +634,15 @@ export function DashboardPage({
 
   useEffect(() => {
     if (typeof document === 'undefined') return;
+    if (isReaderOpen) {
+      delete document.documentElement.dataset.dashTheme;
+      return;
+    }
     document.documentElement.dataset.dashTheme = dashTheme;
     return () => {
       delete document.documentElement.dataset.dashTheme;
     };
-  }, [dashTheme]);
+  }, [dashTheme, isReaderOpen]);
 
   const selectDashboardTheme = (nextTheme: DashboardTheme) => {
     setDashTheme(nextTheme);
@@ -840,8 +846,14 @@ export function DashboardPage({
   }, [user.email.toLowerCase()]);
 
   // Clicking any book opens the full Book Detail page (and enriches search feed if opened from search)
+  const savedMobileScrollTopRef = useRef(0);
+  const prevSelectedBookRef = useRef<BookCoverId | null>(selectedBookId);
+
   const handleOpenBookDetail = useCallback(
     (book: CatalogBook) => {
+      if (!selectedBookId) {
+        savedMobileScrollTopRef.current = mobileScrollRef.current?.scrollTop ?? 0;
+      }
       const activeQuery = (debouncedDiscoverQuery || discoverInput).trim();
       if (activeSection === 'discover' && activeQuery.length >= 2) {
         recordReaderSearch(user.email.toLowerCase(), activeQuery, [book]);
@@ -850,6 +862,7 @@ export function DashboardPage({
       onSelectBook(book.id);
     },
     [
+      selectedBookId,
       activeSection,
       debouncedDiscoverQuery,
       discoverInput,
@@ -918,7 +931,7 @@ export function DashboardPage({
 
   // Auto-advance Home slider
   useEffect(() => {
-    if (activeSection !== 'home' || sliderPaused || sliderBooks.length <= 1) {
+    if (isReaderOpen || activeSection !== 'home' || sliderPaused || sliderBooks.length <= 1) {
       return;
     }
     const interval = window.setInterval(() => {
@@ -926,7 +939,7 @@ export function DashboardPage({
       setActiveSlide((prev) => (prev + 1) % sliderBooks.length);
     }, SLIDER_AUTOPLAY_MS);
     return () => window.clearInterval(interval);
-  }, [activeSection, sliderPaused, sliderBooks.length]);
+  }, [isReaderOpen, activeSection, sliderPaused, sliderBooks.length]);
 
   const goToSlide = useCallback(
     (nextIdx: number, direction: number) => {
@@ -1217,6 +1230,7 @@ export function DashboardPage({
   // Global "/" shortcut routes to Discover page & focuses its input
   useEffect(() => {
     const handleGlobalKey = (e: KeyboardEvent) => {
+      if (isReaderOpen) return;
       const target = e.target as HTMLElement | null;
       const isInput =
         target &&
@@ -1234,7 +1248,7 @@ export function DashboardPage({
     };
     window.addEventListener('keydown', handleGlobalKey);
     return () => window.removeEventListener('keydown', handleGlobalKey);
-  }, []);
+  }, [isReaderOpen]);
 
   const savedBooks = useMemo(
     () =>
@@ -1392,6 +1406,17 @@ export function DashboardPage({
   }, [readingHistoryItems, historyFilter, historyQuery, historySort]);
 
   useEffect(() => {
+    const prevSelected = prevSelectedBookRef.current;
+    prevSelectedBookRef.current = selectedBookId;
+
+    if (prevSelected && !selectedBookId) {
+      mobileScrollRef.current?.scrollTo({
+        top: savedMobileScrollTopRef.current,
+        behavior: 'auto',
+      });
+      return;
+    }
+
     mobileScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
   }, [activeSection, selectedBookId]);
 

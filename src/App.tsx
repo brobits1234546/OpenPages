@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
-import { AnimatePresence, MotionConfig, motion } from 'motion/react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { MotionConfig, motion } from 'motion/react';
 import { Header, type SignedInUser } from './components/Header';
 import { HeroSection } from './components/HeroSection';
 import { TrendingSection } from './components/TrendingSection';
@@ -270,9 +270,78 @@ export default function App() {
   const readingBook =
     signedInUser && readingBookId ? bookMap[readingBookId] ?? null : null;
 
+  const savedLandingScrollYRef = useRef(0);
+  const savedDashboardScrollYRef = useRef(0);
+  const prevSelectedBookIdRef = useRef<BookCoverId | null>(null);
+  const prevReadingBookIdRef = useRef<BookCoverId | null>(null);
+  const prevSignedInRef = useRef<boolean>(Boolean(signedInUser));
+  const prevRouteRef = useRef<PageRoute>(currentRoute);
+
+  const handleSelectBook = useCallback(
+    (id: BookCoverId) => {
+      if (!selectedBookId) {
+        if (signedInUser) {
+          savedDashboardScrollYRef.current = window.scrollY;
+        } else {
+          savedLandingScrollYRef.current = window.scrollY;
+        }
+      }
+      setSelectedBookId(id);
+    },
+    [selectedBookId, signedInUser]
+  );
+
   useEffect(() => {
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  }, [currentRoute, signedInUser, selectedBookId, readingBookId]);
+    const prevSelected = prevSelectedBookIdRef.current;
+    const prevReading = prevReadingBookIdRef.current;
+    const prevSignedIn = prevSignedInRef.current;
+    const prevRoute = prevRouteRef.current;
+
+    prevSelectedBookIdRef.current = selectedBookId;
+    prevReadingBookIdRef.current = readingBookId;
+    prevSignedInRef.current = Boolean(signedInUser);
+    prevRouteRef.current = currentRoute;
+
+    // Returning from BookReaderPage -> restore Dashboard scroll without resetting search/view
+    if (prevReading && !readingBookId && signedInUser) {
+      window.requestAnimationFrame(() => {
+        window.scrollTo({ top: savedDashboardScrollYRef.current, behavior: 'auto' });
+      });
+      return;
+    }
+
+    // Returning from BookDetailPage -> restore exact scroll position in Search/Discover/Catalog
+    if (prevSelected && !selectedBookId) {
+      if (signedInUser) {
+        window.requestAnimationFrame(() => {
+          window.scrollTo({ top: savedDashboardScrollYRef.current, behavior: 'auto' });
+        });
+        return;
+      }
+      if (currentRoute === 'home') {
+        const restoreY = savedLandingScrollYRef.current;
+        window.requestAnimationFrame(() => {
+          if (restoreY > 0) {
+            window.scrollTo({ top: restoreY, behavior: 'auto' });
+          } else if (searchQuery.trim().length > 0) {
+            document
+              .getElementById('curated-catalog')
+              ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }
+        });
+        return;
+      }
+    }
+
+    if (
+      prevRoute !== currentRoute ||
+      prevSignedIn !== Boolean(signedInUser) ||
+      selectedBookId ||
+      readingBookId
+    ) {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  }, [currentRoute, signedInUser, selectedBookId, readingBookId, searchQuery]);
 
   const handleRequestReadBook = (
     id: BookCoverId,
@@ -286,6 +355,9 @@ export default function App() {
       setSelectedBookId(null);
       setCurrentRoute('login');
       return;
+    }
+    if (signedInUser && !readingBookId) {
+      savedDashboardScrollYRef.current = window.scrollY;
     }
     setReadingInitialMode(mode);
     setReadingBookLang(translateLang);
@@ -470,7 +542,7 @@ export default function App() {
         />
 
         <div className="relative z-10 flex-1 flex flex-col">
-          {readingBook ? (
+          {readingBook && (
             <motion.div
               key={`reader-${readingBook.id}`}
               initial={{ opacity: 0 }}
@@ -505,13 +577,12 @@ export default function App() {
                 onToggleSave={handleToggleSave}
               />
             </motion.div>
-          ) : signedInUser ? (
-            <motion.div
-              key="authenticated-dashboard"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
-              className="flex-1"
+          )}
+
+          {signedInUser ? (
+            <div
+              className={readingBook ? 'hidden' : 'flex-1 flex flex-col'}
+              aria-hidden={Boolean(readingBook) || undefined}
             >
               <DashboardPage
                 user={signedInUser}
@@ -526,7 +597,8 @@ export default function App() {
                 initialSection={pendingDashboardSection ?? undefined}
                 onConsumeInitialSection={() => setPendingDashboardSection(null)}
                 syncVersion={syncVersion}
-                onSelectBook={setSelectedBookId}
+                isReaderOpen={Boolean(readingBook)}
+                onSelectBook={handleSelectBook}
                 onCloseBook={() => setSelectedBookId(null)}
                 onToggleSave={handleToggleSave}
                 onReadBook={(id, mode, lang) =>
@@ -542,7 +614,7 @@ export default function App() {
                 }
                 onSignOut={handleSignOut}
               />
-            </motion.div>
+            </div>
           ) : (
             <>
               <Header
@@ -557,45 +629,13 @@ export default function App() {
               />
 
               <main className="flex-1">
-                <AnimatePresence mode="wait">
-                  {selectedBook && currentRoute === 'home' ? (
-                    <motion.div
-                      key={`public-book-detail-${selectedBook.id}`}
-                      initial={{ opacity: 0, y: 10 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      exit={{ opacity: 0, y: -8 }}
-                      transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
-                      className="max-w-[1440px] mx-auto px-4 sm:px-8 lg:px-14 py-5 sm:py-12 transform-gpu"
-                    >
-                      <BookDetailPage
-                        book={selectedBook}
-                        isSaved={savedIds.includes(selectedBook.id)}
-                        isAuthenticated={false}
-                        onBack={() => setSelectedBookId(null)}
-                        onReadNow={handleRequestReadBook}
-                        onListenNow={handleRequestListenBook}
-                        onDownloadBook={handleRequestDownloadBook}
-                        onToggleSave={handleToggleSave}
-                        onSelectBook={setSelectedBookId}
-                        onRegisterBooks={registerBooks}
-                        onRequireAuth={() => {
-                          setSelectedBookId(null);
-                          setCurrentRoute('login');
-                        }}
-                      />
-                    </motion.div>
-                  ) : currentRoute === 'home' ? (
-                    <motion.div
-                      key="page-home"
-                      initial={{ opacity: 0 }}
-                      animate={{ opacity: 1 }}
-                      exit={{ opacity: 0 }}
-                      transition={{ duration: 0.24 }}
-                    >
+                {currentRoute === 'home' ? (
+                  <>
+                    <div className={selectedBook ? 'hidden' : ''}>
                       <HeroSection
                         spreads={heroSpreads}
                         onExplore={scrollToCatalog}
-                        onSelectBook={setSelectedBookId}
+                        onSelectBook={handleSelectBook}
                       />
                       <TrendingSection
                         onStartFree={() => {
@@ -603,7 +643,9 @@ export default function App() {
                           handleNavigate('login');
                         }}
                         onUpgradePro={(cycle) => {
-                          setPendingUpgradeCycleAfterLogin(cycle === 'yearly' ? 'yearly' : 'monthly');
+                          setPendingUpgradeCycleAfterLogin(
+                            cycle === 'yearly' ? 'yearly' : 'monthly'
+                          );
                           setPendingUpgradeAfterLogin(true);
                           handleNavigate('login');
                         }}
@@ -611,13 +653,41 @@ export default function App() {
                       <HomeCuratedCatalog
                         searchQuery={searchQuery}
                         onClearSearch={() => setSearchQuery('')}
-                        onSelectBook={setSelectedBookId}
+                        onSelectBook={handleSelectBook}
                         onRegisterBooks={registerBooks}
                         onNavigate={handleNavigate}
                         onSearchingChange={setLandingSearching}
                       />
-                    </motion.div>
-                  ) : (
+                    </div>
+
+                    {selectedBook && (
+                      <motion.div
+                        key={`public-book-detail-${selectedBook.id}`}
+                        initial={{ opacity: 0, y: 10 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                        className="max-w-[1440px] mx-auto px-4 sm:px-8 lg:px-14 py-5 sm:py-12 transform-gpu"
+                      >
+                        <BookDetailPage
+                          book={selectedBook}
+                          isSaved={savedIds.includes(selectedBook.id)}
+                          isAuthenticated={false}
+                          onBack={() => setSelectedBookId(null)}
+                          onReadNow={handleRequestReadBook}
+                          onListenNow={handleRequestListenBook}
+                          onDownloadBook={handleRequestDownloadBook}
+                          onToggleSave={handleToggleSave}
+                          onSelectBook={handleSelectBook}
+                          onRegisterBooks={registerBooks}
+                          onRequireAuth={() => {
+                            setSelectedBookId(null);
+                            setCurrentRoute('login');
+                          }}
+                        />
+                      </motion.div>
+                    )}
+                  </>
+                ) : (
                     <motion.div
                       key="page-login"
                       initial={{ opacity: 0, y: 12 }}
@@ -652,7 +722,6 @@ export default function App() {
                       />
                     </motion.div>
                   )}
-                </AnimatePresence>
               </main>
 
               {currentRoute !== 'login' && <Footer onNavigate={handleNavigate} />}

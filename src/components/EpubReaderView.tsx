@@ -122,10 +122,102 @@ const EPUB_LINE_HEIGHTS: Record<'compact' | 'balanced' | 'airy', string> = {
   airy: '1.96',
 };
 
+const EPUB_MINOR_WORDS = new Set([
+  'a', 'an', 'and', 'as', 'at', 'but', 'by', 'for', 'from', 'in', 'into',
+  'nor', 'of', 'on', 'or', 'over', 'the', 'to', 'up', 'via', 'with',
+]);
+
+function cleanEpubHeadingLabel(raw: string): string {
+  const collapsed = raw
+    .replace(/\u00A0/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!collapsed) return '';
+  if (
+    collapsed.length > 4 &&
+    collapsed === collapsed.toUpperCase() &&
+    /[A-Z]{3,}/.test(collapsed)
+  ) {
+    return collapsed
+      .toLowerCase()
+      .split(' ')
+      .map((word, idx, arr) => {
+        const bare = word.replace(/[^a-z]/g, '');
+        if (/^[ivxlcdm]{1,6}$/.test(bare) && idx > 0) {
+          return word.toUpperCase();
+        }
+        if (idx > 0 && idx < arr.length - 1 && EPUB_MINOR_WORDS.has(bare)) {
+          return word;
+        }
+        return word.charAt(0).toUpperCase() + word.slice(1);
+      })
+      .join(' ');
+  }
+  return collapsed;
+}
+
+function decodeSafeHref(href: string): string {
+  try {
+    return decodeURIComponent(href);
+  } catch {
+    return href;
+  }
+}
+
+function normalizeHrefBase(href: string): string {
+  return decodeSafeHref(href)
+    .split('#')[0]
+    .replace(/^(\.\.?\/)+/, '')
+    .replace(/^\/+/, '')
+    .replace(/\/+/g, '/')
+    .toLowerCase();
+}
+
+function getHrefFragment(href: string): string {
+  const hashIdx = href.indexOf('#');
+  if (hashIdx === -1) return '';
+  return decodeSafeHref(href.slice(hashIdx + 1)).trim();
+}
+
+function hrefPathsMatch(aRaw: string, bRaw: string): boolean {
+  const a = normalizeHrefBase(aRaw);
+  const b = normalizeHrefBase(bRaw);
+  if (!a || !b) return false;
+  if (a === b) return true;
+  if (a.endsWith(`/${b}`) || b.endsWith(`/${a}`)) return true;
+  const aBase = a.split('/').pop() ?? a;
+  const bBase = b.split('/').pop() ?? b;
+  return Boolean(aBase && aBase === bBase);
+}
+
+function normalizeTitleCompareKey(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function isGenericSectionLabel(label: string): boolean {
+  const k = normalizeTitleCompareKey(label);
+  return (
+    !k ||
+    k === 'cover' ||
+    k === 'title' ||
+    k === 'title page' ||
+    k === 'body' ||
+    k === 'text' ||
+    k === 'main' ||
+    k === 'content' ||
+    k === 'unknown' ||
+    /^(section|page|part|split)\s*\d+$/.test(k)
+  );
+}
+
 function flattenToc(items: NavItem[], depth = 0): EpubTocItem[] {
   const flat: EpubTocItem[] = [];
   for (const item of items) {
-    const label = (item.label ?? '').replace(/\s+/g, ' ').trim();
+    const label = cleanEpubHeadingLabel(item.label ?? '');
     if (label && item.href) {
       flat.push({
         id: item.id || `${depth}-${item.href}-${flat.length}`,
@@ -139,10 +231,6 @@ function flattenToc(items: NavItem[], depth = 0): EpubTocItem[] {
     }
   }
   return flat;
-}
-
-function normalizeHrefBase(href: string): string {
-  return href.split('#')[0].replace(/^\.\//, '').toLowerCase();
 }
 
 export function EpubReaderView({
@@ -221,25 +309,93 @@ export function EpubReaderView({
           color: `${palette.text} !important`,
           'font-family': `${stack} !important`,
           'line-height': `${EPUB_LINE_HEIGHTS[lineHeight]} !important`,
-          'padding-top': '12px !important',
-          'padding-bottom': '12px !important',
+          'text-align': 'left !important',
+          'word-spacing': 'normal !important',
+          'letter-spacing': 'normal !important',
+          'overflow-wrap': 'break-word !important',
+          hyphens: 'auto !important',
+          '-webkit-hyphens': 'auto !important',
+          '-webkit-font-smoothing': 'antialiased !important',
+          'padding-top': '10px !important',
+          'padding-bottom': '14px !important',
+          margin: '0 !important',
         },
-        'p, div, span, li, blockquote': {
+        'p, div, span, li, dd, dt': {
           color: `${palette.text} !important`,
           'font-family': `${stack} !important`,
+          'max-width': '100% !important',
+          'box-sizing': 'border-box !important',
         },
-        'h1, h2, h3, h4, h5, h6': {
+        p: {
+          'text-align': 'left !important',
+          'text-indent': '0 !important',
+          'margin-top': '0 !important',
+          'margin-bottom': '0.72em !important',
+          'margin-left': '0 !important',
+          'margin-right': '0 !important',
+          'line-height': `${EPUB_LINE_HEIGHTS[lineHeight]} !important`,
+        },
+        'h1, h2, h3': {
           color: `${palette.heading} !important`,
           'font-family': `${stack} !important`,
           'font-weight': '700 !important',
           'line-height': '1.25 !important',
+          'text-align': 'center !important',
+          'text-indent': '0 !important',
+          'letter-spacing': '-0.015em !important',
+          'margin-top': '0.75em !important',
+          'margin-bottom': '0.65em !important',
+          'margin-left': 'auto !important',
+          'margin-right': 'auto !important',
+          'padding-bottom': '0.28em !important',
+          'break-after': 'avoid !important',
+          'page-break-after': 'avoid !important',
+        },
+        'h4, h5, h6': {
+          color: `${palette.heading} !important`,
+          'font-family': `${stack} !important`,
+          'font-weight': '700 !important',
+          'line-height': '1.3 !important',
+          'text-align': 'left !important',
+          'text-indent': '0 !important',
+          'margin-top': '0.8em !important',
+          'margin-bottom': '0.45em !important',
+          'break-after': 'avoid !important',
+        },
+        blockquote: {
+          color: `${palette.text} !important`,
+          'font-family': `${stack} !important`,
+          'text-align': 'left !important',
+          'text-indent': '0 !important',
+          margin: '0.85em 0 !important',
+          padding: '0.55em 1em !important',
+          'border-left': `2px solid ${palette.link} !important`,
+          'font-style': 'italic !important',
+        },
+        'ul, ol': {
+          'text-align': 'left !important',
+          margin: '0.6em 0 !important',
+          'padding-left': '1.4em !important',
+        },
+        li: {
+          'text-align': 'left !important',
+          'text-indent': '0 !important',
+          'margin-bottom': '0.35em !important',
+        },
+        'figure, figcaption, .cover, .titlepage': {
+          'text-align': 'center !important',
+          'margin-left': 'auto !important',
+          'margin-right': 'auto !important',
+        },
+        'img, svg': {
+          display: 'block !important',
+          margin: '0.8em auto !important',
+          'max-width': '100% !important',
+          'max-height': '68vh !important',
+          height: 'auto !important',
         },
         a: {
           color: `${palette.link} !important`,
-        },
-        img: {
-          'max-width': '100% !important',
-          height: 'auto !important',
         },
       });
       rendition.themes.fontSize(EPUB_FONT_SIZES[fontSize]);
@@ -483,12 +639,91 @@ export function EpubReaderView({
       pct = Math.min(100, Math.max(0, pct));
       setProgressPct(pct);
 
-      // Match active chapter from EPUB navigation TOC
-      const currentHref = normalizeHrefBase(location.start.href ?? '');
-      const matchedToc = tocRef.current.find(
-        (item) => normalizeHrefBase(item.href) === currentHref
+      // Match active chapter from EPUB navigation TOC (handling nested paths & anchor fragments) + DOM headings
+      const currentHref = location.start.href ?? '';
+      const matchingTocItems = tocRef.current.filter((item) =>
+        hrefPathsMatch(item.href, currentHref)
       );
-      const nextChapter = matchedToc?.label ?? null;
+
+      let matchedLabel: string | null = null;
+      const activeContents = (
+        rendition.getContents() as unknown as Array<{ document?: Document }>
+      )?.[0];
+      const activeDoc = activeContents?.document;
+      let startRange: Range | null = null;
+      if (startCfi) {
+        try {
+          startRange = rendition.getRange(startCfi) as Range;
+        } catch {
+          startRange = null;
+        }
+      }
+
+      if (matchingTocItems.length > 1 && activeDoc && startRange) {
+        // Multiple chapters live in the same HTML file with #fragment anchors — pick the latest anchor at or above current location
+        let bestItem: EpubTocItem | null = matchingTocItems[0];
+        for (const item of matchingTocItems) {
+          const frag = getHrefFragment(item.href);
+          if (!frag) continue;
+          const anchorEl = activeDoc.getElementById(frag);
+          if (!anchorEl) continue;
+          try {
+            const elRange = activeDoc.createRange();
+            elRange.selectNodeContents(anchorEl);
+            if (elRange.compareBoundaryPoints(Range.START_TO_START, startRange) <= 0) {
+              bestItem = item;
+            }
+          } catch {
+            // Ignore cross-document range errors
+          }
+        }
+        matchedLabel = bestItem?.label ?? null;
+      } else if (matchingTocItems.length > 0) {
+        matchedLabel = matchingTocItems[0]?.label ?? null;
+      }
+
+      // If TOC missed or returned a generic/filename label, inspect rendered DOM headings cleanly
+      if ((!matchedLabel || isGenericSectionLabel(matchedLabel)) && activeDoc) {
+        const bookKey = normalizeTitleCompareKey(bookTitle);
+        const headings = Array.from(
+          activeDoc.querySelectorAll(
+            'h1, h2, h3, [role="heading"], .chapter-title, .chapter-heading, .title'
+          )
+        );
+        let pickedDomTitle: string | null = null;
+        for (const el of headings) {
+          const raw = (el.textContent ?? '').replace(/\s+/g, ' ').trim();
+          const cleaned = cleanEpubHeadingLabel(raw);
+          if (!cleaned || cleaned.length < 2 || cleaned.length > 90) continue;
+          if (/^\d{1,4}$/.test(cleaned)) continue;
+          const key = normalizeTitleCompareKey(cleaned);
+          if (key === bookKey || isGenericSectionLabel(cleaned)) continue;
+          if (startRange) {
+            try {
+              const hRange = activeDoc.createRange();
+              hRange.selectNodeContents(el);
+              if (hRange.compareBoundaryPoints(Range.START_TO_START, startRange) <= 0) {
+                pickedDomTitle = cleaned;
+              } else if (!pickedDomTitle) {
+                // Heading visible near top of first page of section
+                pickedDomTitle = cleaned;
+                break;
+              }
+            } catch {
+              if (!pickedDomTitle) pickedDomTitle = cleaned;
+            }
+          } else {
+            pickedDomTitle = cleaned;
+            break;
+          }
+        }
+        if (pickedDomTitle) {
+          matchedLabel = pickedDomTitle;
+        }
+      }
+
+      const nextChapter =
+        matchedLabel && !isGenericSectionLabel(matchedLabel) ? matchedLabel : null;
       setChapterLabel(nextChapter);
 
       const dispPage = location.start.displayed?.page;
@@ -548,10 +783,37 @@ export function EpubReaderView({
           throw new Error('EPUB contains no readable sections');
         }
 
-        // Extract authentic EPUB Table of Contents
+        // Extract authentic EPUB Table of Contents (with clean spine fallback if sparse)
         const nav = await epubBook.loaded.navigation;
         if (!disposed) {
-          const flat = flattenToc(nav?.toc ?? []);
+          let flat = flattenToc(nav?.toc ?? []);
+          if (flat.length < 2 && validSpineItems.length > 1) {
+            const spineFallback: EpubTocItem[] = [];
+            validSpineItems.forEach((sec, idx) => {
+              const secHref = sec.href || sec.url;
+              if (!secHref) return;
+              const rawName = decodeSafeHref(secHref)
+                .split('/')
+                .pop()
+                ?.replace(/\.(x?html?|xml)$/i, '')
+                .replace(/[_-]+/g, ' ')
+                .trim();
+              if (!rawName) return;
+              const cleaned = cleanEpubHeadingLabel(rawName);
+              const label = isGenericSectionLabel(cleaned)
+                ? `Section ${idx + 1}`
+                : cleaned;
+              spineFallback.push({
+                id: `spine-${idx}`,
+                label,
+                href: secHref,
+                depth: 0,
+              });
+            });
+            if (spineFallback.length > flat.length) {
+              flat = spineFallback;
+            }
+          }
           tocRef.current = flat;
           onTocReady(flat, jumpToHref);
         }
@@ -762,7 +1024,7 @@ export function EpubReaderView({
         )}
 
         <div
-          className={`relative w-full h-full p-1 sm:p-2 border rounded-[8px] sm:rounded-[10px] transition-colors ${
+          className={`relative w-full h-full max-w-[840px] max-h-[820px] p-1 sm:p-2 border rounded-[8px] sm:rounded-[10px] transition-colors ${
             styles.bookOuter || styles.panel
           }`}
         >
@@ -771,7 +1033,7 @@ export function EpubReaderView({
           >
             {/* Running EPUB Book Header */}
             <div
-              className={`shrink-0 px-3.5 sm:px-8 h-8 sm:h-9 border-b flex items-center justify-between gap-4 text-[11px] font-medium tracking-[0.02em] ${styles.border} ${styles.muted}`}
+              className={`shrink-0 px-3.5 sm:px-9 h-8 sm:h-9 border-b flex items-center justify-between gap-4 text-[11px] font-medium tracking-[0.02em] ${styles.border} ${styles.muted}`}
             >
               <span className="truncate">{bookTitle}</span>
               <span className="truncate italic font-serif text-[11.5px] sm:text-[12px] shrink-0 max-w-[46%]">

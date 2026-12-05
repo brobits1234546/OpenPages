@@ -2958,17 +2958,17 @@ export function BookReaderPage({
                           return (
                             <div
                               key={`part-${idx}`}
-                              className="text-left pb-3.5 mb-4 border-b border-current/12 space-y-1.5"
+                              className="text-center pt-1.5 pb-4 mb-4 border-b border-current/12 space-y-1.5"
                             >
                               {block.eyebrow && (
                                 <div
-                                  className={`font-sans font-semibold uppercase tracking-[0.12em] text-[11px] ${styles.muted}`}
+                                  className={`font-sans font-semibold uppercase tracking-[0.14em] text-[11px] ${styles.muted}`}
                                 >
                                   {block.eyebrow}
                                 </div>
                               )}
                               <h2
-                                className={`font-serif font-bold text-[22px] sm:text-[26px] leading-[1.18] tracking-[-0.015em] ${styles.heading}`}
+                                className={`font-serif font-bold text-[22px] sm:text-[26px] leading-[1.18] tracking-[-0.015em] [text-wrap:balance] ${styles.heading}`}
                               >
                                 {block.text}
                               </h2>
@@ -2984,7 +2984,7 @@ export function BookReaderPage({
                           return (
                             <header
                               key={`ch-${idx}`}
-                              className="text-center pt-1 pb-4 mb-4 border-b border-current/12 space-y-1.5"
+                              className="text-center pt-1.5 pb-4 mb-4 border-b border-current/12 space-y-1.5"
                             >
                               {block.eyebrow && (
                                 <div
@@ -2994,7 +2994,7 @@ export function BookReaderPage({
                                 </div>
                               )}
                               <h2
-                                className={`font-serif font-bold text-[22px] sm:text-[25px] leading-[1.2] tracking-[-0.015em] ${styles.heading}`}
+                                className={`font-serif font-bold text-[22px] sm:text-[25px] leading-[1.2] tracking-[-0.015em] [text-wrap:balance] ${styles.heading}`}
                               >
                                 {block.text}
                               </h2>
@@ -3071,7 +3071,7 @@ export function BookReaderPage({
                             return (
                               <p
                                 key={`p-${idx}`}
-                                className="indent-0 mb-[0.68em] text-left"
+                                className="flow-root indent-0 mb-[0.72em] text-left [overflow-wrap:break-word]"
                               >
                                 <span
                                   className={`float-left font-serif font-extrabold text-[2.85em] leading-[0.82] pr-2.5 pt-1 select-none ${styles.heading}`}
@@ -3086,7 +3086,7 @@ export function BookReaderPage({
                           return (
                             <p
                               key={`p-${idx}`}
-                              className="indent-0 mb-[0.66em] text-left"
+                              className="indent-0 mb-[0.7em] text-left [overflow-wrap:break-word]"
                             >
                               {block.text}
                             </p>
@@ -3133,7 +3133,9 @@ export function BookReaderPage({
 
                           <article
                             lang={readerLang === 'eng' ? 'en' : readerLang}
-                            className={`relative z-10 flex-1 flex flex-col w-full ${bodyFontClass} ${
+                            className={`relative z-10 flex-1 flex flex-col w-full ${
+                              side === 'single' ? 'max-w-[65ch] mx-auto' : ''
+                            } ${bodyFontClass} ${
                               FONT_SIZE_BASE[fontSize]
                             } ${LINE_HEIGHT_CLASS[lineHeight]} ${styles.text}`}
                           >
@@ -3141,7 +3143,9 @@ export function BookReaderPage({
                           </article>
 
                           <div
-                            className={`relative z-10 pt-4 mt-4 border-t border-current/10 flex items-center justify-between text-[11px] font-medium tabular-nums ${styles.muted}`}
+                            className={`relative z-10 w-full ${
+                              side === 'single' ? 'max-w-[65ch] mx-auto' : ''
+                            } pt-4 mt-4 border-t border-current/10 flex items-center justify-between text-[11px] font-medium tabular-nums ${styles.muted}`}
                           >
                             <span className="truncate max-w-[70%]">
                               {side === 'left'
@@ -3169,7 +3173,9 @@ export function BookReaderPage({
                         }}
                         transition={{ duration: 0.22, ease: GPU_EASE }}
                         className={`relative w-full h-full ${
-                          isShowingTwoPageSpread ? 'max-w-[1080px] max-h-[790px]' : ''
+                          isShowingTwoPageSpread
+                            ? 'max-w-[1080px] max-h-[790px]'
+                            : 'max-w-[840px] max-h-[820px]'
                         } p-1 sm:p-2 border rounded-[8px] sm:rounded-[10px] transition-colors ${styles.bookOuter}`}
                       >
                         <div

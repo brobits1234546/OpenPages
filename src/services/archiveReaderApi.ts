@@ -367,12 +367,22 @@ function stripSubtitle(title: string): string {
 }
 
 function splitTitleAndSubtitle(fullTitle: string): { title: string; subtitle?: string } {
-  const cleaned = fullTitle.replace(/\s+/g, ' ').trim();
+  const cleaned = fullTitle
+    .replace(/\s+/g, ' ')
+    .replace(/\s*[\[(](?:unabridged|annotated|illustrated|classic\s+edition)[\])]\s*$/i, '')
+    .trim();
   const colonIdx = cleaned.indexOf(':');
   if (colonIdx > 2 && colonIdx < cleaned.length - 3) {
     return {
       title: cleaned.slice(0, colonIdx).trim(),
       subtitle: cleaned.slice(colonIdx + 1).trim(),
+    };
+  }
+  const dashIdx = cleaned.search(/\s+[—–]\s+/);
+  if (dashIdx > 2 && dashIdx < cleaned.length - 5) {
+    return {
+      title: cleaned.slice(0, dashIdx).trim(),
+      subtitle: cleaned.slice(dashIdx).replace(/^\s+[—–]\s+/, '').trim(),
     };
   }
   return { title: cleaned };
@@ -800,7 +810,7 @@ const PART_HEADING_RE = new RegExp(
 );
 
 const CHAPTER_LABEL_RE = new RegExp(
-  `^((?:chapter|ch\\.|letter|essay|lesson|rule|principle)\\s+(?:[\\divxlcdm]{1,7}|${ORDINAL_WORDS_GROUP}))(?:\\.?|\\s*[:.—–-]\\s*(.+))$`,
+  `^((?:chapter|chap\\.?|ch\\.|letter|essay|lesson|rule|principle)\\s+(?:[\\divxlcdm]{1,7}|${ORDINAL_WORDS_GROUP}))(?:\\.?|\\s*[:.—–-]\\s*(.+))$`,
   'i'
 );
 
@@ -1384,20 +1394,40 @@ function collectWrappedHeadingTitle(
   while (cursor < lines.length && collected.length < 3) {
     const t = lines[cursor].trim();
     if (!t) break;
+    if (DIVIDER_RE.test(t) || isOcrGarbageLine(t, cursor)) break;
+    // Stop before swallowing a prose paragraph opener
+    if (
+      /^[a-z]/.test(t) ||
+      looksLikeProseSentence(t, 84) ||
+      (collected.length > 0 && /[.!?]["”’]?$/.test(collected[collected.length - 1]))
+    ) {
+      break;
+    }
+    if (t.length > 82 || (!isCleanTitleCaseLine(t, 82, 12) && t !== t.toUpperCase())) {
+      break;
+    }
     collected.push(t);
     cursor++;
   }
 
-  // Must be followed by a blank line (or EOF) so we NEVER swallow the start of a paragraph!
-  const afterIsBlank = cursor >= lines.length || lines[cursor].trim().length === 0;
-  if (!afterIsBlank) return null;
+  if (collected.length === 0) return null;
+
+  const afterLine = cursor < lines.length ? lines[cursor].trim() : '';
+  const afterIsBlank = afterLine.length === 0;
+  // If not separated by a blank line, only accept when the following line clearly begins prose (or wrapped prose sentence)
+  const afterStartsProse =
+    afterLine.length >= 28 &&
+    (/^[A-Z][a-z]/.test(afterLine) || /^[“"]/.test(afterLine)) &&
+    looksLikeProseSentence(afterLine, 120);
+
+  if (!afterIsBlank && !afterStartsProse) return null;
 
   const joined = cleanHeadingText(collected.join(' '));
-  if (joined.length < 3 || joined.length > 115) return null;
+  if (joined.length < 3 || joined.length > 105) return null;
   if (isOcrGarbageLine(joined, start)) return null;
   if (CHAPTER_LABEL_RE.test(joined) || PART_HEADING_RE.test(joined)) return null;
-  if (!isCleanTitleCaseLine(joined, 115, 18)) return null;
-  if (looksLikeProseSentence(joined, 118)) return null;
+  if (!isCleanTitleCaseLine(joined, 105, 16)) return null;
+  if (looksLikeProseSentence(joined, 108)) return null;
 
   return {
     title: formatHeadingCase(joined),
@@ -1575,7 +1605,7 @@ function classifyHeadingLine(
     cleaned.split(' ').length >= 2 &&
     cleaned.split(' ').length <= 9
   ) {
-    return { kind: 'subheading', text: cleaned };
+    return { kind: 'subheading', text: formatHeadingCase(cleaned) };
   }
 
   return null;
@@ -2077,16 +2107,31 @@ function parseAndPaginateBookText(
       }
     }
 
+    const prevRawTrimmed = i > bodyStartLine ? lines[i - 1].trim() : '';
+    const prevWasDivider = prevRawTrimmed.length > 0 && DIVIDER_RE.test(prevRawTrimmed);
     const nextRawTrimmed = lines[i + 1]?.trim() ?? '';
     const heading =
       buffer.length === 0
-        ? classifyHeadingLine(trimmed, prevBlank, nextBlank, tocHints, nextRawTrimmed)
+        ? classifyHeadingLine(trimmed, prevBlank || prevWasDivider, nextBlank, tocHints, nextRawTrimmed)
         : null;
 
     if (heading) {
       flushBuffer();
 
-      // Safe multi-line chapter/part title look-ahead (strictly requires blank line after title!)
+      if (bodyBlocks.length < 6) {
+        const headingKey = normalizeMatchKey(heading.text);
+        if (
+          headingKey &&
+          (headingKey === normBookTitle ||
+            headingKey === normAuthor ||
+            headingKey === `by ${normAuthor}` ||
+            headingKey === `${normBookTitle} ${normAuthor}`)
+        ) {
+          continue;
+        }
+      }
+
+      // Safe multi-line chapter/part title look-ahead
       if ((heading.kind === 'chapter' || heading.kind === 'part') && !heading.eyebrow) {
         const wrapped = collectWrappedHeadingTitle(lines, i + 1, 2);
         if (wrapped) {

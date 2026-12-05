@@ -71,7 +71,7 @@
 }
 
 .animate-horizontal-marquee {
-  animation: horizontal-marquee 22s linear infinite;
+  animation: horizontal-marquee 52s linear infinite;
 }
 
 .group\/sale:hover .animate-horizontal-marquee {
@@ -79,7 +79,7 @@
 }
 
 .animate-reviews-marquee {
-  animation: horizontal-marquee 38s linear infinite;
+  animation: horizontal-marquee 96s linear infinite;
 }
 
 .group\/reviews:hover .animate-reviews-marquee {
