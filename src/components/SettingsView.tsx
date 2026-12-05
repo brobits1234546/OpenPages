@@ -218,7 +218,11 @@ export function SettingsView({
       <div className="min-w-0">
         <div className="flex items-center gap-2.5">
           <p className="text-[15px] font-display font-bold text-[#141414] dark:text-[#F5F3EE]">
-            {entitlements?.isPro ? 'OpenPages Pro' : 'Free Plan'}
+            {entitlements?.isPro
+              ? `OpenPages Pro${
+                  entitlements.billingCycle === 'yearly' ? ' · Yearly' : ''
+                }`
+              : 'Free Plan'}
           </p>
           {entitlements?.isPro && (
             <span className="text-[11px] font-semibold uppercase tracking-[0.1em] text-[#008C96] dark:text-[#29C8D3]">

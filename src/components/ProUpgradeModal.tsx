@@ -16,6 +16,7 @@ import {
   initializeChapaProCheckout,
   verifyChapaProPayment,
   type ChapaInitResponse,
+  type ProBillingCycle,
   type UserEntitlements,
 } from '../services/userApi';
 
@@ -24,11 +25,37 @@ export type ProUpgradeReason = 'audiobook' | 'languages' | 'downloads' | 'genera
 interface ProUpgradeModalProps {
   open: boolean;
   reason?: ProUpgradeReason;
+  initialBillingCycle?: ProBillingCycle;
   entitlements: UserEntitlements;
   initialVerifyRef?: string | null;
   onClose: () => void;
   onUpgraded: (entitlements: UserEntitlements) => void;
 }
+
+const PLAN_PRICING = {
+  monthly: {
+    label: 'Monthly',
+    durationLabel: '30 Days',
+    etb: 130,
+    usd: 1,
+    etbDisplay: '130 ETB',
+    usdDisplay: '$1',
+    regularEtbDisplay: null as string | null,
+    regularUsdDisplay: null as string | null,
+    periodSuffix: '/ month',
+  },
+  yearly: {
+    label: 'Yearly · Save 20%',
+    durationLabel: '365 Days',
+    etb: 1248,
+    usd: 9.6,
+    etbDisplay: '1,248 ETB',
+    usdDisplay: '$9.60',
+    regularEtbDisplay: '1,560 ETB',
+    regularUsdDisplay: '$12',
+    periodSuffix: '/ year',
+  },
+} as const;
 
 const REASON_COPY: Record<
   ProUpgradeReason,
@@ -68,11 +95,13 @@ function detectDarkMode(): boolean {
 export function ProUpgradeModal({
   open,
   reason = 'general',
+  initialBillingCycle = 'monthly',
   entitlements,
   initialVerifyRef,
   onClose,
   onUpgraded,
 }: ProUpgradeModalProps) {
+  const [billingCycle, setBillingCycle] = useState<ProBillingCycle>(initialBillingCycle);
   const [currency, setCurrency] = useState<'ETB' | 'USD'>('ETB');
   const [checkout, setCheckout] = useState<ChapaInitResponse | null>(null);
   const [initializing, setInitializing] = useState(false);
@@ -82,6 +111,22 @@ export function ProUpgradeModal({
   const [upgradedNow, setUpgradedNow] = useState(false);
 
   const activeRef = checkout?.merchantReference || initialVerifyRef || null;
+  const activePlan = PLAN_PRICING[billingCycle];
+  const activePriceDisplay =
+    currency === 'USD' ? activePlan.usdDisplay : activePlan.etbDisplay;
+  const regularPriceDisplay =
+    currency === 'USD' ? activePlan.regularUsdDisplay : activePlan.regularEtbDisplay;
+
+  // Sync preferred billing cycle when modal opens
+  useEffect(() => {
+    if (!open) return;
+    setBillingCycle(initialBillingCycle);
+    if (!initialVerifyRef) {
+      setCheckout(null);
+      setErrorMsg(null);
+      setStatusMsg(null);
+    }
+  }, [open, initialBillingCycle, initialVerifyRef]);
 
   const runVerification = useCallback(
     async (refToVerify: string, silentIfPending = false) => {
@@ -159,11 +204,23 @@ export function ProUpgradeModal({
     setErrorMsg(null);
     setStatusMsg(null);
     try {
-      const res = await initializeChapaProCheckout(currency);
+      const res = await initializeChapaProCheckout(currency, billingCycle);
       setCheckout(res);
-      setStatusMsg(
-        'Checkout link ready. Complete payment on Chapa, then return here to activate OpenPages Pro.'
-      );
+      setStatusMsg('Redirecting you to Chapa checkout...');
+      if (typeof window !== 'undefined' && res.checkoutUrl) {
+        if (window.self === window.top) {
+          window.location.assign(res.checkoutUrl);
+        } else {
+          const anchor = document.createElement('a');
+          anchor.href = res.checkoutUrl;
+          anchor.target = '_blank';
+          anchor.rel = 'noopener noreferrer';
+          anchor.style.display = 'none';
+          document.body.appendChild(anchor);
+          anchor.click();
+          anchor.remove();
+        }
+      }
     } catch (err) {
       setErrorMsg(
         err instanceof Error
@@ -205,9 +262,9 @@ export function ProUpgradeModal({
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: 10 }}
               transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-              className="relative z-10 w-full max-w-[510px] max-h-[92vh] overflow-y-auto rounded-xl bg-[#F5F2EE] dark:bg-[#141312] text-[#141414] dark:text-[#F5F2EE] border border-[#141414]/15 dark:border-white/12 shadow-[0_24px_70px_rgba(0,0,0,0.28)]"
+              className="relative z-10 w-full max-w-[520px] max-h-[92vh] overflow-y-auto rounded-xl bg-[#F5F2EE] dark:bg-[#141312] text-[#141414] dark:text-[#F5F2EE] border border-[#141414]/15 dark:border-white/12 shadow-[0_24px_70px_rgba(0,0,0,0.28)]"
             >
-              <div className="p-6 sm:p-7 space-y-6">
+              <div className="p-6 sm:p-7 space-y-5">
                 {/* Header */}
                 <div className="flex items-start justify-between gap-4 pb-5 border-b border-[#141414]/12 dark:border-white/10">
                   <div>
@@ -239,7 +296,11 @@ export function ProUpgradeModal({
                     <div className="rounded-lg p-5 bg-[#ECE7E2]/80 dark:bg-[#1B1A18] border border-[#141414]/12 dark:border-white/10 space-y-3">
                       <div className="flex items-center gap-2 text-[#008C96] dark:text-[#29C8D3] font-display font-bold text-[15px]">
                         <CheckCircle2 className="w-4 h-4 shrink-0" />
-                        <span>Included in your plan</span>
+                        <span>
+                          Included in your{' '}
+                          {entitlements.billingCycle === 'yearly' ? 'Yearly ' : ''}
+                          plan
+                        </span>
                       </div>
                       <ul className="space-y-2 text-[13.5px] text-[#2D2A26] dark:text-[#E2DDD5]">
                         <li className="flex items-center gap-2.5">
@@ -278,7 +339,7 @@ export function ProUpgradeModal({
                 ) : (
                   <>
                     {/* Core Pro Features */}
-                    <ul className="space-y-3 text-[13.5px]">
+                    <ul className="space-y-2.5 text-[13.5px]">
                       <li className="flex items-start gap-3">
                         <Headphones className="w-4 h-4 text-[#008C96] dark:text-[#29C8D3] shrink-0 mt-0.5" />
                         <div>
@@ -317,18 +378,99 @@ export function ProUpgradeModal({
                       </li>
                     </ul>
 
-                    {/* Pricing Strip + Currency Switcher */}
+                    {/* Billing Cycle Selector: Monthly vs Yearly (Save 20%) */}
+                    <div
+                      role="radiogroup"
+                      aria-label="Billing cycle"
+                      className="grid grid-cols-2 gap-2.5"
+                    >
+                      {(['monthly', 'yearly'] as const).map((cycle) => {
+                        const selected = billingCycle === cycle;
+                        const plan = PLAN_PRICING[cycle];
+                        const priceText = currency === 'USD' ? plan.usdDisplay : plan.etbDisplay;
+                        const regularText =
+                          currency === 'USD' ? plan.regularUsdDisplay : plan.regularEtbDisplay;
+                        return (
+                          <button
+                            key={cycle}
+                            type="button"
+                            role="radio"
+                            aria-checked={selected}
+                            disabled={initializing || Boolean(checkout)}
+                            onClick={() => {
+                              setBillingCycle(cycle);
+                              setErrorMsg(null);
+                            }}
+                            className={`text-left p-3.5 rounded-lg border transition-colors cursor-pointer disabled:opacity-60 ${
+                              selected
+                                ? 'bg-[#141414] text-[#F5F2EE] border-[#141414] dark:bg-[#F5F2EE] dark:text-[#141414] dark:border-[#F5F2EE]'
+                                : 'bg-[#ECE7E2]/70 text-[#141414] border-[#141414]/15 hover:border-[#141414]/40 dark:bg-[#1B1A18] dark:text-[#F5F2EE] dark:border-white/12 dark:hover:border-white/30'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span
+                                className={`text-[11px] font-semibold uppercase tracking-[0.09em] ${
+                                  cycle === 'yearly'
+                                    ? selected
+                                      ? 'text-[#29C8D3] dark:text-[#007D87]'
+                                      : 'text-[#008C96] dark:text-[#29C8D3]'
+                                    : selected
+                                    ? 'text-[#CFC8BF] dark:text-[#5A5651]'
+                                    : 'text-[#6A645C] dark:text-[#989288]'
+                                }`}
+                              >
+                                {plan.label}
+                              </span>
+                            </div>
+                            <div className="mt-1.5 flex items-baseline gap-1.5 tabular-nums">
+                              <span className="font-display text-[19px] font-black tracking-[-0.02em]">
+                                {priceText}
+                              </span>
+                              {regularText && (
+                                <span
+                                  className={`text-[12px] line-through ${
+                                    selected
+                                      ? 'text-[#8F8980] dark:text-[#78726A]'
+                                      : 'text-[#8B857D]'
+                                  }`}
+                                >
+                                  {regularText}
+                                </span>
+                              )}
+                            </div>
+                            <div
+                              className={`mt-0.5 text-[11.5px] tabular-nums ${
+                                selected
+                                  ? 'text-[#B5AEA4] dark:text-[#5C5750]'
+                                  : 'text-[#6A645C] dark:text-[#989288]'
+                              }`}
+                            >
+                              {cycle === 'yearly' ? '$0.80/mo · 365 days' : 'Billed monthly · 30 days'}
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {/* Selected Summary + Currency Switcher */}
                     <div className="rounded-lg bg-[#ECE7E2] dark:bg-[#1B1A18] border border-[#141414]/10 dark:border-white/8 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                       <div>
                         <p className="text-[11.5px] font-medium text-[#6A645C] dark:text-[#989288]">
-                          Monthly Plan · 30 Days
+                          {billingCycle === 'yearly'
+                            ? 'Yearly Plan · 365 Days · 20% Off'
+                            : 'Monthly Plan · 30 Days'}
                         </p>
-                        <div className="mt-0.5 flex items-baseline gap-1.5 tabular-nums">
+                        <div className="mt-0.5 flex items-baseline gap-2 tabular-nums">
+                          {regularPriceDisplay && (
+                            <span className="text-[14px] font-medium text-[#8B857D] line-through">
+                              {regularPriceDisplay}
+                            </span>
+                          )}
                           <span className="font-display text-[28px] font-black tracking-[-0.03em] text-[#141414] dark:text-[#F5F2EE] leading-none">
-                            {currency === 'USD' ? '$3.90' : '500 ETB'}
+                            {activePriceDisplay}
                           </span>
                           <span className="text-[12.5px] font-medium text-[#6A645C] dark:text-[#989288]">
-                            / month
+                            {activePlan.periodSuffix}
                           </span>
                         </div>
                       </div>
@@ -355,7 +497,9 @@ export function ProUpgradeModal({
                                 : 'text-[#5C5750] dark:text-[#989288] hover:text-[#141414] dark:hover:text-[#F5F2EE]'
                             }`}
                           >
-                            {curr === 'ETB' ? 'ETB · 500' : 'USD · $3.90'}
+                            {curr === 'ETB'
+                              ? `ETB · ${activePlan.etb.toLocaleString()}`
+                              : `USD · ${activePlan.usdDisplay}`}
                           </button>
                         ))}
                       </div>
@@ -385,13 +529,11 @@ export function ProUpgradeModal({
                           {initializing ? (
                             <>
                               <Loader2 className="w-4 h-4 animate-spin" />
-                              <span>Connecting to Chapa...</span>
+                              <span>Redirecting to Chapa...</span>
                             </>
                           ) : (
                             <>
-                              <span>
-                                Continue to Chapa ({currency === 'USD' ? '$3.90' : '500 ETB'})
-                              </span>
+                              <span>Continue with Chapa ({activePriceDisplay})</span>
                               <ArrowUpRight className="w-4 h-4" />
                             </>
                           )}
@@ -438,7 +580,7 @@ export function ProUpgradeModal({
                               }}
                               className="h-10 px-4 rounded-lg border border-[#141414]/15 dark:border-white/15 text-[13px] font-semibold text-[#5E5952] dark:text-[#A49E94] hover:text-[#141414] dark:hover:text-[#F5F2EE] transition-colors cursor-pointer"
                             >
-                              Change Currency
+                              Change Plan
                             </button>
                           </div>
 

@@ -2,12 +2,13 @@ import { useState } from 'react';
 import { motion } from 'motion/react';
 import { ArrowUpLeft, Bell } from 'lucide-react';
 import { LandingPlansSection } from './LandingPlansSection';
+import type { ProBillingCycle } from '../services/userApi';
 
 const MARQUEE_ITEMS = Array.from({ length: 12 }, (_, index) => index);
 
 interface TrendingSectionProps {
   onStartFree?: () => void;
-  onUpgradePro?: () => void;
+  onUpgradePro?: (billingCycle?: ProBillingCycle) => void;
 }
 
 export function TrendingSection({

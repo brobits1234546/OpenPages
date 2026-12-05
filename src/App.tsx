@@ -36,6 +36,7 @@ import {
   syncRemoveBookFromDb,
   syncRemoveReadingProgressFromDb,
   syncSaveBookToDb,
+  type ProBillingCycle,
   type UserEntitlements,
   type UserPreferencesPayload,
 } from './services/userApi';
@@ -102,7 +103,11 @@ export default function App() {
   );
   const [proModalOpen, setProModalOpen] = useState(false);
   const [proModalReason, setProModalReason] = useState<ProUpgradeReason>('general');
+  const [proModalBillingCycle, setProModalBillingCycle] =
+    useState<ProBillingCycle>('monthly');
   const [pendingUpgradeAfterLogin, setPendingUpgradeAfterLogin] = useState(false);
+  const [pendingUpgradeCycleAfterLogin, setPendingUpgradeCycleAfterLogin] =
+    useState<ProBillingCycle>('monthly');
   const [currentRoute, setCurrentRoute] = useState<PageRoute>(() =>
     authErrorNotice || pendingDashboardSection === 'history' ? 'login' : 'home'
   );
@@ -214,10 +219,16 @@ export default function App() {
     }
     if (pendingUpgradeAfterLogin) {
       setPendingUpgradeAfterLogin(false);
+      setProModalBillingCycle(pendingUpgradeCycleAfterLogin);
       setProModalReason('general');
       setProModalOpen(true);
     }
-  }, [signedInUser, pendingChapaRef, pendingUpgradeAfterLogin]);
+  }, [
+    signedInUser,
+    pendingChapaRef,
+    pendingUpgradeAfterLogin,
+    pendingUpgradeCycleAfterLogin,
+  ]);
 
   // Register live Turso database progress sync whenever signed in
   useEffect(() => {
@@ -351,6 +362,8 @@ export default function App() {
     setProModalOpen(false);
     setPendingChapaRef(null);
     setPendingUpgradeAfterLogin(false);
+    setPendingUpgradeCycleAfterLogin('monthly');
+    setProModalBillingCycle('monthly');
     setSyncedPrefs(null);
     setSavedIds(['first-90-days', 'atomic-habits']);
     setSelectedBookId(null);
@@ -556,7 +569,8 @@ export default function App() {
                           setPendingUpgradeAfterLogin(false);
                           handleNavigate('login');
                         }}
-                        onUpgradePro={() => {
+                        onUpgradePro={(cycle) => {
+                          setPendingUpgradeCycleAfterLogin(cycle === 'yearly' ? 'yearly' : 'monthly');
                           setPendingUpgradeAfterLogin(true);
                           handleNavigate('login');
                         }}
@@ -616,6 +630,7 @@ export default function App() {
           <ProUpgradeModal
             open={proModalOpen}
             reason={proModalReason}
+            initialBillingCycle={proModalBillingCycle}
             entitlements={entitlements}
             initialVerifyRef={pendingChapaRef}
             onClose={() => {

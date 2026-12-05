@@ -1,9 +1,21 @@
 import crypto from 'node:crypto';
 import { readServerEnv } from './auth.ts';
 
-export const PRO_PLAN_PRICE_USD = 3.9;
-export const PRO_PLAN_PRICE_ETB = 500;
-export const PRO_PLAN_DURATION_DAYS = 30;
+export type ProBillingCycle = 'monthly' | 'yearly';
+
+export const PRO_MONTHLY_PRICE_USD = 1;
+export const PRO_MONTHLY_PRICE_ETB = 130;
+export const PRO_MONTHLY_DURATION_DAYS = 30;
+
+export const PRO_YEARLY_DISCOUNT_PCT = 20;
+export const PRO_YEARLY_PRICE_USD = 9.6; // $12 * 0.8 (20% off)
+export const PRO_YEARLY_PRICE_ETB = 1248; // 1560 ETB * 0.8 (20% off)
+export const PRO_YEARLY_DURATION_DAYS = 365;
+
+// Backwards-compatible monthly aliases
+export const PRO_PLAN_PRICE_USD = PRO_MONTHLY_PRICE_USD;
+export const PRO_PLAN_PRICE_ETB = PRO_MONTHLY_PRICE_ETB;
+export const PRO_PLAN_DURATION_DAYS = PRO_MONTHLY_DURATION_DAYS;
 
 const ALLOWED_CHAPA_HOSTS = new Set([
   'checkout.chapa.co',
@@ -30,6 +42,8 @@ export interface ChapaInitializeResult {
   checkoutUrl: string;
   amount: number;
   currency: SupportedChapaCurrency;
+  billingCycle: ProBillingCycle;
+  durationDays: number;
   mode: 'test' | 'live';
 }
 
@@ -89,8 +103,18 @@ export function getChapaConfigStatus(): ChapaConfigStatus {
   };
 }
 
-export function getPlanAmountForCurrency(currency: SupportedChapaCurrency): number {
-  return currency === 'USD' ? PRO_PLAN_PRICE_USD : PRO_PLAN_PRICE_ETB;
+export function getPlanAmountForCurrency(
+  currency: SupportedChapaCurrency,
+  billingCycle: ProBillingCycle = 'monthly'
+): number {
+  if (billingCycle === 'yearly') {
+    return currency === 'USD' ? PRO_YEARLY_PRICE_USD : PRO_YEARLY_PRICE_ETB;
+  }
+  return currency === 'USD' ? PRO_MONTHLY_PRICE_USD : PRO_MONTHLY_PRICE_ETB;
+}
+
+export function getPlanDurationDays(billingCycle: ProBillingCycle = 'monthly'): number {
+  return billingCycle === 'yearly' ? PRO_YEARLY_DURATION_DAYS : PRO_MONTHLY_DURATION_DAYS;
 }
 
 /** Generate a Chapa-compatible unique merchant reference (<= 20 chars for v2 compliance) */
@@ -153,6 +177,7 @@ async function callChapaHostedV2(params: {
   secretKey: string;
   amount: number;
   currency: SupportedChapaCurrency;
+  billingCycle: ProBillingCycle;
   merchantReference: string;
   email: string;
   firstName: string;
@@ -160,6 +185,13 @@ async function callChapaHostedV2(params: {
   returnUrl: string;
   callbackUrl: string;
 }): Promise<{ checkoutUrl: string; chapaReference?: string }> {
+  const planTitle =
+    params.billingCycle === 'yearly' ? 'OpenPages Pro (Yearly)' : 'OpenPages Pro';
+  const planDesc =
+    params.billingCycle === 'yearly'
+      ? 'Yearly subscription (20% off, 365 days) — Audiobooks, unlimited downloads & languages'
+      : 'Monthly subscription (30 days) — Audiobooks, unlimited downloads & languages';
+
   const res = await fetch('https://api.chapa.global/v2/payments/hosted', {
     method: 'POST',
     headers: {
@@ -179,8 +211,8 @@ async function callChapaHostedV2(params: {
       return_url: params.returnUrl,
       callback_url: params.callbackUrl,
       customization: {
-        title: 'OpenPages Pro',
-        description: 'Monthly subscription — Audiobooks, unlimited downloads & languages',
+        title: planTitle,
+        description: planDesc,
       },
     }),
   });
@@ -218,6 +250,7 @@ async function callChapaHostedV1(params: {
   secretKey: string;
   amount: number;
   currency: SupportedChapaCurrency;
+  billingCycle: ProBillingCycle;
   merchantReference: string;
   email: string;
   firstName: string;
@@ -225,6 +258,13 @@ async function callChapaHostedV1(params: {
   returnUrl: string;
   callbackUrl: string;
 }): Promise<{ checkoutUrl: string; chapaReference?: string }> {
+  const planTitle =
+    params.billingCycle === 'yearly' ? 'OpenPages Pro (Yearly)' : 'OpenPages Pro';
+  const planDesc =
+    params.billingCycle === 'yearly'
+      ? 'OpenPages Pro Yearly Subscription (20% Off · 365 Days)'
+      : 'OpenPages Pro Monthly Subscription (30 Days)';
+
   const res = await fetch('https://api.chapa.co/v1/transaction/initialize', {
     method: 'POST',
     headers: {
@@ -241,8 +281,8 @@ async function callChapaHostedV1(params: {
       tx_ref: params.merchantReference,
       callback_url: params.callbackUrl,
       return_url: params.returnUrl,
-      'customization[title]': 'OpenPages Pro',
-      'customization[description]': 'OpenPages Pro Monthly Subscription',
+      'customization[title]': planTitle,
+      'customization[description]': planDesc,
     }),
   });
 
@@ -275,6 +315,7 @@ export async function initializeChapaCheckout(input: {
   fullName: string;
   origin: string;
   currency: SupportedChapaCurrency;
+  billingCycle?: ProBillingCycle;
 }): Promise<ChapaInitializeResult> {
   const config = getChapaConfigStatus();
   const secretKey = getChapaSecretKey();
@@ -284,8 +325,11 @@ export async function initializeChapaCheckout(input: {
     );
   }
 
+  const billingCycle: ProBillingCycle =
+    input.billingCycle === 'yearly' ? 'yearly' : 'monthly';
   const merchantReference = generateMerchantReference();
-  const amount = getPlanAmountForCurrency(input.currency);
+  const amount = getPlanAmountForCurrency(input.currency, billingCycle);
+  const durationDays = getPlanDurationDays(billingCycle);
   const { firstName, lastName } = splitCustomerName(input.fullName);
   const safeOrigin = input.origin.replace(/\/+$/, '');
   const returnUrl = `${safeOrigin}/?chapa_ref=${encodeURIComponent(merchantReference)}`;
@@ -295,6 +339,7 @@ export async function initializeChapaCheckout(input: {
     secretKey,
     amount,
     currency: input.currency,
+    billingCycle,
     merchantReference,
     email: input.email,
     firstName,
@@ -314,6 +359,8 @@ export async function initializeChapaCheckout(input: {
     checkoutUrl: result.checkoutUrl,
     amount,
     currency: input.currency,
+    billingCycle,
+    durationDays,
     mode: config.mode === 'live' ? 'live' : 'test',
   };
 }

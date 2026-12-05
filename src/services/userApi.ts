@@ -20,9 +20,12 @@ export interface SearchHistoryEntryPayload {
   lastSearchedAt: number;
 }
 
+export type ProBillingCycle = 'monthly' | 'yearly';
+
 export interface UserEntitlements {
   planTier: 'free' | 'pro';
   isPro: boolean;
+  billingCycle?: ProBillingCycle | null;
   proExpiresAt: number | null;
   weeklyDownloadsUsed: number;
   weeklyDownloadLimit: number | null;
@@ -34,6 +37,7 @@ export interface UserEntitlements {
 export const DEFAULT_FREE_ENTITLEMENTS: UserEntitlements = {
   planTier: 'free',
   isPro: false,
+  billingCycle: null,
   proExpiresAt: null,
   weeklyDownloadsUsed: 0,
   weeklyDownloadLimit: 4,
@@ -497,6 +501,19 @@ export interface EntitlementsResponse {
     usd: number;
     etb: number;
     durationDays: number;
+    monthly?: {
+      usd: number;
+      etb: number;
+      durationDays: number;
+    };
+    yearly?: {
+      usd: number;
+      etb: number;
+      regularUsd: number;
+      regularEtb: number;
+      discountPct: number;
+      durationDays: number;
+    };
   };
 }
 
@@ -513,15 +530,18 @@ export interface ChapaInitResponse {
   checkoutUrl: string;
   amount: number;
   currency: 'ETB' | 'USD';
+  billingCycle: ProBillingCycle;
+  durationDays: number;
   mode: 'test' | 'live';
 }
 
 export async function initializeChapaProCheckout(
-  currency: 'ETB' | 'USD' = 'ETB'
+  currency: 'ETB' | 'USD' = 'ETB',
+  billingCycle: ProBillingCycle = 'monthly'
 ): Promise<ChapaInitResponse> {
   return apiFetch<ChapaInitResponse>('/api/billing/chapa/initialize', {
     method: 'POST',
-    body: JSON.stringify({ currency }),
+    body: JSON.stringify({ currency, billingCycle }),
   });
 }
 

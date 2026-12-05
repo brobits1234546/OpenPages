@@ -187,6 +187,7 @@ export async function ensureDatabaseSchema(): Promise<void> {
           user_id TEXT PRIMARY KEY,
           plan_tier TEXT NOT NULL DEFAULT 'free',
           status TEXT NOT NULL DEFAULT 'inactive',
+          billing_cycle TEXT NOT NULL DEFAULT 'monthly',
           chapa_reference TEXT NOT NULL DEFAULT '',
           merchant_reference TEXT NOT NULL DEFAULT '',
           amount_paid REAL NOT NULL DEFAULT 0,
@@ -201,6 +202,8 @@ export async function ensureDatabaseSchema(): Promise<void> {
           user_id TEXT NOT NULL,
           amount REAL NOT NULL,
           currency TEXT NOT NULL,
+          billing_cycle TEXT NOT NULL DEFAULT 'monthly',
+          duration_days INTEGER NOT NULL DEFAULT 30,
           status TEXT NOT NULL DEFAULT 'pending',
           checkout_url TEXT NOT NULL DEFAULT '',
           created_at INTEGER NOT NULL,
@@ -219,6 +222,23 @@ export async function ensureDatabaseSchema(): Promise<void> {
       ],
       'write'
     );
+
+    const ensureColumn = async (tableName: string, columnName: string, columnDef: string) => {
+      const info = await db.execute({ sql: `PRAGMA table_info(${tableName})`, args: [] });
+      const hasColumn = info.rows.some(
+        (r) => String(r.name ?? '').toLowerCase() === columnName.toLowerCase()
+      );
+      if (!hasColumn) {
+        await db.execute({
+          sql: `ALTER TABLE ${tableName} ADD COLUMN ${columnName} ${columnDef}`,
+          args: [],
+        });
+      }
+    };
+
+    await ensureColumn('user_subscriptions', 'billing_cycle', `TEXT NOT NULL DEFAULT 'monthly'`);
+    await ensureColumn('chapa_transactions', 'billing_cycle', `TEXT NOT NULL DEFAULT 'monthly'`);
+    await ensureColumn('chapa_transactions', 'duration_days', `INTEGER NOT NULL DEFAULT 30`);
   })().catch((err) => {
     schemaReadyPromise = null;
     throw err;
@@ -2033,6 +2053,7 @@ const ROLLING_WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 export interface DbUserEntitlements {
   planTier: 'free' | 'pro';
   isPro: boolean;
+  billingCycle: 'monthly' | 'yearly' | null;
   proExpiresAt: number | null;
   weeklyDownloadsUsed: number;
   weeklyDownloadLimit: number | null;
@@ -2047,6 +2068,8 @@ export interface DbChapaTransaction {
   userId: string;
   amount: number;
   currency: string;
+  billingCycle: 'monthly' | 'yearly';
+  durationDays: number;
   status: 'pending' | 'success' | 'failed';
   checkoutUrl: string;
   createdAt: number;
@@ -2063,7 +2086,7 @@ export async function getUserEntitlements(
 
   const [subRes, dlRes] = await Promise.all([
     db.execute({
-      sql: `SELECT plan_tier, status, expires_at
+      sql: `SELECT plan_tier, status, billing_cycle, expires_at
             FROM user_subscriptions
             WHERE user_id = ?
             LIMIT 1`,
@@ -2085,6 +2108,11 @@ export async function getUserEntitlements(
       String(subRow.status) === 'active' &&
       expiresAt > now
   );
+  const billingCycle: 'monthly' | 'yearly' | null = isPro
+    ? String(subRow?.billing_cycle) === 'yearly'
+      ? 'yearly'
+      : 'monthly'
+    : null;
 
   const weeklyDownloadsUsed = Math.max(0, Number(dlRes.rows[0]?.cnt ?? 0));
   const weeklyDownloadLimit = isPro ? null : FREE_WEEKLY_DOWNLOAD_LIMIT;
@@ -2095,6 +2123,7 @@ export async function getUserEntitlements(
   return {
     planTier: isPro ? 'pro' : 'free',
     isPro,
+    billingCycle,
     proExpiresAt: isPro ? expiresAt : null,
     weeklyDownloadsUsed,
     weeklyDownloadLimit,
@@ -2110,20 +2139,32 @@ export async function createPendingChapaTransaction(input: {
   userId: string;
   amount: number;
   currency: string;
+  billingCycle?: 'monthly' | 'yearly';
+  durationDays?: number;
   checkoutUrl: string;
 }): Promise<void> {
   await ensureDatabaseSchema();
   const db = getDbClient();
   const now = Date.now();
+  const billingCycle: 'monthly' | 'yearly' =
+    input.billingCycle === 'yearly' ? 'yearly' : 'monthly';
+  const durationDays =
+    typeof input.durationDays === 'number' && input.durationDays > 0
+      ? Math.round(input.durationDays)
+      : billingCycle === 'yearly'
+      ? 365
+      : 30;
 
   await db.execute({
     sql: `INSERT INTO chapa_transactions (
             merchant_reference, chapa_reference, user_id, amount, currency,
-            status, checkout_url, created_at, verified_at
+            billing_cycle, duration_days, status, checkout_url, created_at, verified_at
           )
-          VALUES (?, ?, ?, ?, ?, 'pending', ?, ?, 0)
+          VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, 0)
           ON CONFLICT(merchant_reference) DO UPDATE SET
             chapa_reference = excluded.chapa_reference,
+            billing_cycle = excluded.billing_cycle,
+            duration_days = excluded.duration_days,
             checkout_url = excluded.checkout_url`,
     args: [
       input.merchantReference,
@@ -2131,6 +2172,8 @@ export async function createPendingChapaTransaction(input: {
       input.userId,
       input.amount,
       input.currency.toUpperCase(),
+      billingCycle,
+      durationDays,
       input.checkoutUrl,
       now,
     ],
@@ -2147,7 +2190,7 @@ export async function findChapaTransaction(
 
   const res = await db.execute({
     sql: `SELECT merchant_reference, chapa_reference, user_id, amount, currency,
-                 status, checkout_url, created_at, verified_at
+                 billing_cycle, duration_days, status, checkout_url, created_at, verified_at
           FROM chapa_transactions
           WHERE merchant_reference = ? OR chapa_reference = ?
           LIMIT 1`,
@@ -2160,6 +2203,15 @@ export async function findChapaTransaction(
   const statusRaw = String(row.status || 'pending');
   const status: 'pending' | 'success' | 'failed' =
     statusRaw === 'success' || statusRaw === 'failed' ? statusRaw : 'pending';
+  const billingCycle: 'monthly' | 'yearly' =
+    String(row.billing_cycle || 'monthly') === 'yearly' ? 'yearly' : 'monthly';
+  const rawDuration = Number(row.duration_days ?? 0);
+  const durationDays =
+    Number.isFinite(rawDuration) && rawDuration > 0
+      ? Math.round(rawDuration)
+      : billingCycle === 'yearly'
+      ? 365
+      : 30;
 
   return {
     merchantReference: String(row.merchant_reference),
@@ -2167,6 +2219,8 @@ export async function findChapaTransaction(
     userId: String(row.user_id),
     amount: Number(row.amount ?? 0),
     currency: String(row.currency || 'ETB').toUpperCase(),
+    billingCycle,
+    durationDays,
     status,
     checkoutUrl: String(row.checkout_url ?? ''),
     createdAt: Number(row.created_at ?? 0),
@@ -2206,12 +2260,21 @@ export async function activateUserProSubscription(input: {
   chapaReference?: string;
   amountPaid: number;
   currency: string;
+  billingCycle?: 'monthly' | 'yearly';
   durationDays?: number;
 }): Promise<DbUserEntitlements> {
   await ensureDatabaseSchema();
   const db = getDbClient();
   const now = Date.now();
-  const durationMs = (input.durationDays ?? 30) * 24 * 60 * 60 * 1000;
+  const billingCycle: 'monthly' | 'yearly' =
+    input.billingCycle === 'yearly' ? 'yearly' : 'monthly';
+  const durationDays =
+    typeof input.durationDays === 'number' && input.durationDays > 0
+      ? Math.round(input.durationDays)
+      : billingCycle === 'yearly'
+      ? 365
+      : 30;
+  const durationMs = durationDays * 24 * 60 * 60 * 1000;
 
   const existing = await db.execute({
     sql: `SELECT expires_at FROM user_subscriptions WHERE user_id = ? LIMIT 1`,
@@ -2223,13 +2286,14 @@ export async function activateUserProSubscription(input: {
 
   await db.execute({
     sql: `INSERT INTO user_subscriptions (
-            user_id, plan_tier, status, chapa_reference, merchant_reference,
+            user_id, plan_tier, status, billing_cycle, chapa_reference, merchant_reference,
             amount_paid, currency, started_at, expires_at, updated_at
           )
-          VALUES (?, 'pro', 'active', ?, ?, ?, ?, ?, ?, ?)
+          VALUES (?, 'pro', 'active', ?, ?, ?, ?, ?, ?, ?, ?)
           ON CONFLICT(user_id) DO UPDATE SET
             plan_tier = 'pro',
             status = 'active',
+            billing_cycle = excluded.billing_cycle,
             chapa_reference = excluded.chapa_reference,
             merchant_reference = excluded.merchant_reference,
             amount_paid = excluded.amount_paid,
@@ -2238,6 +2302,7 @@ export async function activateUserProSubscription(input: {
             updated_at = excluded.updated_at`,
     args: [
       input.userId,
+      billingCycle,
       input.chapaReference || '',
       input.merchantReference,
       input.amountPaid,

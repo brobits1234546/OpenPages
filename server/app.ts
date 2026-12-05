@@ -68,13 +68,19 @@ import {
   type DbUserRow,
 } from './db.ts';
 import {
-  PRO_PLAN_DURATION_DAYS,
-  PRO_PLAN_PRICE_ETB,
-  PRO_PLAN_PRICE_USD,
+  PRO_MONTHLY_DURATION_DAYS,
+  PRO_MONTHLY_PRICE_ETB,
+  PRO_MONTHLY_PRICE_USD,
+  PRO_YEARLY_DISCOUNT_PCT,
+  PRO_YEARLY_DURATION_DAYS,
+  PRO_YEARLY_PRICE_ETB,
+  PRO_YEARLY_PRICE_USD,
   getChapaConfigStatus,
+  getPlanDurationDays,
   initializeChapaCheckout,
   verifyChapaTransaction,
   verifyChapaWebhookSignature,
+  type ProBillingCycle,
   type SupportedChapaCurrency,
 } from './chapa.ts';
 import {
@@ -1707,9 +1713,22 @@ export function createApiApp(): express.Express {
           mode: chapa.mode,
         },
         pricing: {
-          usd: PRO_PLAN_PRICE_USD,
-          etb: PRO_PLAN_PRICE_ETB,
-          durationDays: PRO_PLAN_DURATION_DAYS,
+          usd: PRO_MONTHLY_PRICE_USD,
+          etb: PRO_MONTHLY_PRICE_ETB,
+          durationDays: PRO_MONTHLY_DURATION_DAYS,
+          monthly: {
+            usd: PRO_MONTHLY_PRICE_USD,
+            etb: PRO_MONTHLY_PRICE_ETB,
+            durationDays: PRO_MONTHLY_DURATION_DAYS,
+          },
+          yearly: {
+            usd: PRO_YEARLY_PRICE_USD,
+            etb: PRO_YEARLY_PRICE_ETB,
+            regularUsd: PRO_MONTHLY_PRICE_USD * 12,
+            regularEtb: PRO_MONTHLY_PRICE_ETB * 12,
+            discountPct: PRO_YEARLY_DISCOUNT_PCT,
+            durationDays: PRO_YEARLY_DURATION_DAYS,
+          },
         },
       });
     } catch (err) {
@@ -1729,6 +1748,9 @@ export function createApiApp(): express.Express {
         const rawCurrency =
           typeof body.currency === 'string' ? body.currency.trim().toUpperCase() : 'ETB';
         const currency: SupportedChapaCurrency = rawCurrency === 'USD' ? 'USD' : 'ETB';
+        const rawCycle =
+          typeof body.billingCycle === 'string' ? body.billingCycle.trim().toLowerCase() : 'monthly';
+        const billingCycle: ProBillingCycle = rawCycle === 'yearly' ? 'yearly' : 'monthly';
 
         const origin = resolveRequestOrigin(req);
         const init = await initializeChapaCheckout({
@@ -1736,6 +1758,7 @@ export function createApiApp(): express.Express {
           fullName: authUser.name,
           origin,
           currency,
+          billingCycle,
         });
 
         await createPendingChapaTransaction({
@@ -1744,6 +1767,8 @@ export function createApiApp(): express.Express {
           userId: authUser.sub,
           amount: init.amount,
           currency: init.currency,
+          billingCycle: init.billingCycle,
+          durationDays: init.durationDays,
           checkoutUrl: init.checkoutUrl,
         });
 
@@ -1753,6 +1778,8 @@ export function createApiApp(): express.Express {
           checkoutUrl: init.checkoutUrl,
           amount: init.amount,
           currency: init.currency,
+          billingCycle: init.billingCycle,
+          durationDays: init.durationDays,
           mode: init.mode,
         });
       } catch (err) {
@@ -1852,7 +1879,8 @@ export function createApiApp(): express.Express {
           chapaReference: verified.chapaReference || tx.chapaReference,
           amountPaid: tx.amount,
           currency: tx.currency,
-          durationDays: PRO_PLAN_DURATION_DAYS,
+          billingCycle: tx.billingCycle,
+          durationDays: tx.durationDays || getPlanDurationDays(tx.billingCycle),
         });
 
         res.json({
@@ -1935,7 +1963,8 @@ export function createApiApp(): express.Express {
           chapaReference: verified.chapaReference || tx.chapaReference,
           amountPaid: tx.amount,
           currency: tx.currency,
-          durationDays: PRO_PLAN_DURATION_DAYS,
+          billingCycle: tx.billingCycle,
+          durationDays: tx.durationDays || getPlanDurationDays(tx.billingCycle),
         });
       }
 
