@@ -276,14 +276,20 @@ export function GlobalView({
       {/* Sleek Search Bar + Directory Controls */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-3.5">
         <div className="relative flex-1 max-w-xl">
-          <Search className="w-4 h-4 text-[#7D776F] dark:text-[#969086] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <Search
+            className={`w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none transition-colors ${
+              query.trim()
+                ? 'text-[#008C96] dark:text-[#29C8D3]'
+                : 'text-[#7D776F] dark:text-[#969086]'
+            }`}
+          />
           <input
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search readers by name or @username..."
             aria-label="Search registered OpenPages readers"
-            className="w-full h-11 pl-10 pr-20 rounded-lg border border-[#D4CEC4] dark:border-[#2E2A25] bg-white dark:bg-[#161513] text-[14px] text-[#141414] dark:text-[#F5F3EE] placeholder:text-[#8E887E] focus:outline-none focus:border-[#141414] dark:focus:border-[#F5F3EE] transition-colors"
+            className="w-full h-11 pl-10 pr-20 rounded-xl border border-[#141414]/14 dark:border-white/12 bg-white/95 dark:bg-[#161513] text-[14px] text-[#141414] dark:text-[#F5F3EE] placeholder:text-[#8E887E] shadow-[0_2px_10px_-6px_rgba(20,18,16,0.12)] dark:shadow-none focus:outline-none focus:bg-white dark:focus:bg-[#1A1816] focus:border-[#008C96] dark:focus:border-[#00A9B5] focus:ring-2 focus:ring-[#00A9B5]/15 transition-all"
           />
           {isSearching && (
             <SearchingDots
@@ -298,9 +304,9 @@ export function GlobalView({
               type="button"
               onClick={() => setQuery('')}
               aria-label="Clear reader search"
-              className="absolute right-2 top-1/2 -translate-y-1/2 w-7 h-7 rounded-md flex items-center justify-center text-[#7D776F] hover:text-[#141414] dark:hover:text-[#F5F3EE] transition-colors cursor-pointer"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 w-6.5 h-6.5 rounded-full flex items-center justify-center text-[#7D776F] hover:bg-[#141414]/8 dark:hover:bg-white/10 hover:text-[#141414] dark:hover:text-[#F5F3EE] transition-colors cursor-pointer"
             >
-              <X className="w-4 h-4" />
+              <X className="w-3.5 h-3.5" />
             </button>
           )}
         </div>

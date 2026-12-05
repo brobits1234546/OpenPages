@@ -689,6 +689,7 @@ export function DashboardPage({
     discoverLoading ||
     (activeSection === 'discover' &&
       discoverInput.trim() !== debouncedDiscoverQuery);
+  const [navSearchFocused, setNavSearchFocused] = useState(false);
   const discoverInputRef = useRef<HTMLInputElement | null>(null);
   const mobileScrollRef = useRef<HTMLDivElement | null>(null);
 
@@ -1763,12 +1764,20 @@ export function DashboardPage({
                   recordReaderSearch(user.email.toLowerCase(), q);
                 }
               }}
-              className="hidden sm:flex flex-1 max-w-[440px] mx-auto items-center h-9 px-3 rounded-xl bg-[#ECE7E2]/90 dark:bg-[#15171D] border border-[#141414]/14 dark:border-white/12 focus-within:border-[#141414]/45 dark:focus-within:border-[#00A9B5] transition-colors"
+              className="hidden sm:flex flex-1 max-w-[460px] mx-auto items-center gap-2 h-10 px-3.5 rounded-xl bg-[#FAF8F5]/90 dark:bg-[#161820]/95 hover:bg-white dark:hover:bg-[#1A1D26] border border-[#141414]/12 dark:border-white/10 focus-within:bg-white dark:focus-within:bg-[#1C1F29] focus-within:border-[#008C96] dark:focus-within:border-[#00A9B5] focus-within:ring-2 focus-within:ring-[#00A9B5]/15 shadow-[0_1px_3px_rgba(20,18,16,0.05)] dark:shadow-none transition-all duration-150"
             >
-              <Search className="w-3.5 h-3.5 text-[#5A5651] dark:text-[#9CA3AF] mr-2.5 shrink-0" />
+              <Search
+                className={`w-4 h-4 shrink-0 transition-colors duration-150 ${
+                  navSearchFocused || discoverInput.trim().length > 0
+                    ? 'text-[#008C96] dark:text-[#29C8D3]'
+                    : 'text-[#6A655E] dark:text-[#9CA3AF]'
+                }`}
+              />
               <input
                 type="text"
                 value={discoverInput}
+                onFocus={() => setNavSearchFocused(true)}
+                onBlur={() => setNavSearchFocused(false)}
                 onChange={(e) => {
                   const val = e.target.value;
                   setDiscoverInput(val);
@@ -1782,9 +1791,9 @@ export function DashboardPage({
                 className="w-full min-w-0 bg-transparent text-[13.5px] text-[#141414] dark:text-[#F3F4F6] placeholder:text-[#76716B] dark:placeholder:text-[#6B7280] focus:outline-none"
               />
               {isDiscoverSearching && discoverInput.trim().length > 0 && (
-                <SearchingDots size="sm" className="mr-1.5" />
+                <SearchingDots size="sm" />
               )}
-              {discoverInput && (
+              {discoverInput ? (
                 <button
                   type="button"
                   onClick={() => {
@@ -1792,10 +1801,19 @@ export function DashboardPage({
                     setDebouncedDiscoverQuery('');
                   }}
                   aria-label="Clear search"
-                  className="p-1 rounded-md text-[#5A5651] dark:text-[#9CA3AF] hover:text-[#141414] dark:hover:text-white cursor-pointer"
+                  className="w-6 h-6 rounded-full inline-flex items-center justify-center text-[#5A5651] dark:text-[#9CA3AF] hover:bg-[#141414]/8 dark:hover:bg-white/10 hover:text-[#141414] dark:hover:text-white transition-colors cursor-pointer shrink-0"
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
+              ) : (
+                !navSearchFocused && (
+                  <kbd
+                    aria-hidden="true"
+                    className="hidden md:inline-flex items-center justify-center h-5 min-w-[20px] px-1.5 rounded-md border border-[#141414]/14 dark:border-white/14 bg-[#EDE8E2]/80 dark:bg-white/[0.06] text-[11px] font-mono font-medium text-[#6B665F] dark:text-[#9CA3AF] shrink-0"
+                  >
+                    /
+                  </kbd>
+                )
               )}
             </form>
 
@@ -2829,9 +2847,15 @@ export function DashboardPage({
                             recordReaderSearch(user.email.toLowerCase(), trimmed);
                           }
                         }}
-                        className="flex items-center rounded-2xl bg-[#ECE7E2]/90 dark:bg-[#15171D] border border-[#141414]/15 dark:border-white/12 focus-within:border-[#141414]/50 dark:focus-within:border-[#00A9B5] h-[50px] px-4 transition-colors max-w-[680px]"
+                        className="flex items-center gap-2.5 rounded-xl bg-white/90 dark:bg-[#161922] border border-[#141414]/14 dark:border-white/12 shadow-[0_8px_24px_-14px_rgba(20,18,16,0.18)] dark:shadow-none focus-within:bg-white dark:focus-within:bg-[#1B1E28] focus-within:border-[#008C96] dark:focus-within:border-[#00A9B5] focus-within:ring-2 focus-within:ring-[#00A9B5]/15 h-[52px] px-4 transition-all duration-150 max-w-[680px]"
                       >
-                        <Search className="w-4 h-4 text-[#5A5651] dark:text-[#9CA3AF] mr-3 shrink-0" />
+                        <Search
+                          className={`w-4 h-4 shrink-0 transition-colors ${
+                            discoverInput.trim()
+                              ? 'text-[#008C96] dark:text-[#29C8D3]'
+                              : 'text-[#6A655E] dark:text-[#9CA3AF]'
+                          }`}
+                        />
                         <input
                           ref={discoverInputRef}
                           type="text"
@@ -2842,21 +2866,29 @@ export function DashboardPage({
                           className="w-full min-w-0 bg-transparent text-[16px] sm:text-[15px] text-[#141414] dark:text-[#F3F4F6] placeholder:text-[#76716B] dark:placeholder:text-[#6B7280] focus:outline-none"
                         />
                         {isDiscoverSearching && (
-                          <SearchingDots size="sm" className="mr-1.5" />
+                          <SearchingDots size="sm" />
                         )}
                         {discoverInput && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setDiscoverInput('');
-                              setDebouncedDiscoverQuery('');
-                              discoverInputRef.current?.focus();
-                            }}
-                            aria-label="Clear search"
-                            className="p-1.5 rounded-lg text-[#5A5651] dark:text-[#9CA3AF] hover:text-[#141414] dark:hover:text-white cursor-pointer"
-                          >
-                            <X className="w-4 h-4" />
-                          </button>
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setDiscoverInput('');
+                                setDebouncedDiscoverQuery('');
+                                discoverInputRef.current?.focus();
+                              }}
+                              aria-label="Clear search"
+                              className="w-7 h-7 rounded-full inline-flex items-center justify-center text-[#5A5651] dark:text-[#9CA3AF] hover:bg-[#141414]/8 dark:hover:bg-white/10 hover:text-[#141414] dark:hover:text-white transition-colors cursor-pointer shrink-0"
+                            >
+                              <X className="w-4 h-4" />
+                            </button>
+                            <button
+                              type="submit"
+                              className="h-8 px-3.5 rounded-lg bg-[#141414] dark:bg-[#F3F4F6] text-[#F5F2EE] dark:text-[#111318] text-[12.5px] font-semibold hover:opacity-90 transition-opacity cursor-pointer whitespace-nowrap shrink-0"
+                            >
+                              Search
+                            </button>
+                          </>
                         )}
                       </form>
 
@@ -3292,14 +3324,14 @@ export function DashboardPage({
                             onChange={(e) => setCategoryFilterQuery(e.target.value)}
                             placeholder={`Filter ${activeCategoryMeta.label}...`}
                             aria-label={`Filter books in ${activeCategoryMeta.label}`}
-                            className="w-full sm:w-[210px] h-9 pl-8 pr-7 rounded-xl border border-[#141414]/15 dark:border-white/15 bg-white/85 dark:bg-[#0F1115] text-[13px] text-[#141414] dark:text-[#F3F4F6] placeholder:text-[#6E6963] dark:placeholder:text-[#6B7280] focus:outline-none focus:border-[#00A9B5]"
+                            className="w-full sm:w-[220px] h-9.5 pl-8.5 pr-8 rounded-xl border border-[#141414]/14 dark:border-white/12 bg-white/90 dark:bg-[#14161D] text-[13px] text-[#141414] dark:text-[#F3F4F6] placeholder:text-[#6E6963] dark:placeholder:text-[#6B7280] focus:outline-none focus:bg-white dark:focus:bg-[#181B24] focus:border-[#008C96] dark:focus:border-[#00A9B5] focus:ring-2 focus:ring-[#00A9B5]/15 transition-all"
                           />
                           {categoryFilterQuery && (
                             <button
                               type="button"
                               onClick={() => setCategoryFilterQuery('')}
                               aria-label="Clear category filter"
-                              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#6E6963] hover:text-[#141414] dark:hover:text-white cursor-pointer"
+                              className="absolute right-2 top-1/2 -translate-y-1/2 w-5 h-5 rounded-full inline-flex items-center justify-center text-[#6E6963] hover:bg-[#141414]/8 dark:hover:bg-white/10 hover:text-[#141414] dark:hover:text-white transition-colors cursor-pointer"
                             >
                               <X className="w-3.5 h-3.5" />
                             </button>
@@ -3814,14 +3846,14 @@ export function DashboardPage({
                                 onChange={(e) => setLibraryQuery(e.target.value)}
                                 placeholder="Search saved books..."
                                 aria-label="Search saved books in My Library"
-                                className="w-full h-9 pl-8 pr-7 rounded-xl border border-[#141414]/15 dark:border-white/15 bg-white/80 dark:bg-[#15171D] text-[13px] text-[#141414] dark:text-[#F3F4F6] placeholder:text-[#6E6963] dark:placeholder:text-[#6B7280] focus:outline-none focus:border-[#00A9B5]"
+                                className="w-full h-9.5 pl-8.5 pr-8 rounded-xl border border-[#141414]/14 dark:border-white/12 bg-white/90 dark:bg-[#15171D] text-[13px] text-[#141414] dark:text-[#F3F4F6] placeholder:text-[#6E6963] dark:placeholder:text-[#6B7280] focus:outline-none focus:bg-white dark:focus:bg-[#181B24] focus:border-[#008C96] dark:focus:border-[#00A9B5] focus:ring-2 focus:ring-[#00A9B5]/15 transition-all"
                               />
                               {libraryQuery && (
                                 <button
                                   type="button"
                                   onClick={() => setLibraryQuery('')}
                                   aria-label="Clear library search"
-                                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#6E6963] hover:text-[#141414] dark:hover:text-white cursor-pointer"
+                                  className="absolute right-2 top-1/2 -translate-y-1/2 w-5 h-5 rounded-full inline-flex items-center justify-center text-[#6E6963] hover:bg-[#141414]/8 dark:hover:bg-white/10 hover:text-[#141414] dark:hover:text-white transition-colors cursor-pointer"
                                 >
                                   <X className="w-3.5 h-3.5" />
                                 </button>
@@ -4235,14 +4267,14 @@ export function DashboardPage({
                                 onChange={(e) => setHistoryQuery(e.target.value)}
                                 placeholder="Filter reading history..."
                                 aria-label="Filter reading history"
-                                className="w-full h-9 pl-8 pr-7 rounded-xl border border-[#141414]/15 dark:border-white/15 bg-white/80 dark:bg-[#15171D] text-[13px] text-[#141414] dark:text-[#F3F4F6] placeholder:text-[#6E6963] dark:placeholder:text-[#6B7280] focus:outline-none focus:border-[#00A9B5]"
+                                className="w-full h-9.5 pl-8.5 pr-8 rounded-xl border border-[#141414]/14 dark:border-white/12 bg-white/90 dark:bg-[#15171D] text-[13px] text-[#141414] dark:text-[#F3F4F6] placeholder:text-[#6E6963] dark:placeholder:text-[#6B7280] focus:outline-none focus:bg-white dark:focus:bg-[#181B24] focus:border-[#008C96] dark:focus:border-[#00A9B5] focus:ring-2 focus:ring-[#00A9B5]/15 transition-all"
                               />
                               {historyQuery && (
                                 <button
                                   type="button"
                                   onClick={() => setHistoryQuery('')}
                                   aria-label="Clear history search"
-                                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#6E6963] hover:text-[#141414] dark:hover:text-white cursor-pointer"
+                                  className="absolute right-2 top-1/2 -translate-y-1/2 w-5 h-5 rounded-full inline-flex items-center justify-center text-[#6E6963] hover:bg-[#141414]/8 dark:hover:bg-white/10 hover:text-[#141414] dark:hover:text-white transition-colors cursor-pointer"
                                 >
                                   <X className="w-3.5 h-3.5" />
                                 </button>

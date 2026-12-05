@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import ePub, { type Book, type Location, type NavItem, type Rendition } from 'epubjs';
 import { motion } from 'motion/react';
-import { ChevronLeft, ChevronRight, Search } from 'lucide-react';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { BookUnavailableNotice } from './BookUnavailableNotice';
 import {
   fetchEpubArrayBuffer,
   findEpubCandidates,
@@ -71,6 +72,9 @@ interface EpubReaderViewProps {
   }) => void;
   onToggleFocusMode?: (next?: boolean) => void;
   onSwitchToTextMode: () => void;
+  readerUnavailable?: boolean;
+  onFindOtherBooks?: () => void;
+  onEmptyChange?: (empty: boolean) => void;
 }
 
 const GPU_EASE: [number, number, number, number] = [0.22, 1, 0.36, 1];
@@ -160,6 +164,9 @@ export function EpubReaderView({
   onControlsReady,
   onToggleFocusMode,
   onSwitchToTextMode,
+  readerUnavailable = false,
+  onFindOtherBooks,
+  onEmptyChange,
 }: EpubReaderViewProps) {
   const [status, setStatus] = useState<'searching' | 'downloading' | 'opening' | 'ready' | 'empty'>(
     'searching'
@@ -185,6 +192,10 @@ export function EpubReaderView({
   const spineCountRef = useRef<number>(1);
   const preferredEditionsRef = useRef(preferredEditions);
   preferredEditionsRef.current = preferredEditions;
+
+  useEffect(() => {
+    onEmptyChange?.(status === 'empty');
+  }, [status, onEmptyChange]);
 
   const isSpread = false;
 
@@ -712,45 +723,18 @@ export function EpubReaderView({
 
   if (status === 'empty') {
     return (
-      <div className="flex-1 overflow-y-auto flex flex-col items-center justify-center px-6 py-20 text-center">
-        <div className={`max-w-[540px] w-full border p-8 space-y-5 ${styles.panel}`}>
-          <div className="space-y-2">
-            <h1 className="font-display font-black uppercase text-[22px] tracking-[-0.02em]">
-              No Open EPUB File Found
-            </h1>
-            <p className={`text-[14px] leading-[1.6] ${styles.muted}`}>
-              Try refining the title or author below to locate a downloadable EPUB edition, or switch back to Reader mode.
-            </p>
-          </div>
-
-          <form onSubmit={handleManualEpubSearch} className="flex gap-2">
-            <div className="flex-1 flex items-center bg-white border border-[#141414] px-3 h-11 text-[#141414]">
-              <Search className="w-4 h-4 mr-2 shrink-0" />
-              <input
-                type="text"
-                value={customQuery}
-                onChange={(e) => setCustomQuery(e.target.value)}
-                placeholder="Search EPUB by title or author..."
-                className="w-full bg-transparent text-[16px] sm:text-[14px] focus:outline-none"
-              />
-            </div>
-            <button
-              type="submit"
-              className="h-11 px-5 bg-[#141414] text-[#F5F2EE] text-[13.5px] font-semibold cursor-pointer"
-            >
-              Find
-            </button>
-          </form>
-
-          <button
-            type="button"
-            onClick={onSwitchToTextMode}
-            className={`h-10 px-5 border text-[13px] font-semibold cursor-pointer ${styles.button}`}
-          >
-            Switch to Standard Reader
-          </button>
-        </div>
-      </div>
+      <BookUnavailableNotice
+        bookTitle={bookTitle}
+        bookAuthor={bookAuthor}
+        styles={styles}
+        bothModesUnavailable={readerUnavailable}
+        customQuery={customQuery}
+        onCustomQueryChange={setCustomQuery}
+        onManualLookup={handleManualEpubSearch}
+        onFindOtherBooks={onFindOtherBooks || onSwitchToTextMode}
+        alternateActionLabel={!readerUnavailable ? 'Switch to Standard Reader' : undefined}
+        onAlternateAction={!readerUnavailable ? onSwitchToTextMode : undefined}
+      />
     );
   }
 

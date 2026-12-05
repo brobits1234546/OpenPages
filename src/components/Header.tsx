@@ -79,12 +79,20 @@ export function Header({
               onSubmit={handleFormSubmit}
               animate={{
                 boxShadow: searchFocused
-                  ? '0 8px 24px -8px rgba(20, 18, 16, 0.16), 0 0 0 1.5px #141414'
-                  : '0 2px 8px -2px rgba(20, 18, 16, 0.06), 0 0 0 1px rgba(20, 18, 16, 0.04)',
+                  ? '0 10px 26px -10px rgba(20, 18, 16, 0.2), 0 0 0 1.5px #141414'
+                  : '0 2px 10px -4px rgba(20, 18, 16, 0.08), 0 0 0 1px rgba(20, 18, 16, 0.09)',
               }}
-              transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-              className="relative flex items-center bg-white h-[44px] w-[225px] xl:w-[250px] px-4"
+              transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+              className="relative flex items-center rounded-xl bg-[#FAF8F5]/95 hover:bg-white focus-within:bg-white h-[44px] w-[240px] xl:w-[276px] px-3.5 transition-colors"
             >
+              <Search
+                className={`w-4 h-4 mr-2.5 shrink-0 transition-colors duration-150 ${
+                  searchFocused || searchQuery
+                    ? 'text-[#008C96]'
+                    : 'text-[#6F6A64]'
+                }`}
+                strokeWidth={2.1}
+              />
               <input
                 type="text"
                 value={searchQuery}
@@ -93,30 +101,17 @@ export function Header({
                 onBlur={() => setSearchFocused(false)}
                 placeholder="Search book here..."
                 aria-label="Search books"
-                className="w-full bg-transparent text-[13.5px] text-[#141414] placeholder:text-[#8E8983] focus:outline-none pr-3"
+                className="w-full min-w-0 bg-transparent text-[13.5px] text-[#141414] placeholder:text-[#8E8983] focus:outline-none pr-1.5"
               />
               {isSearching && <SearchingDots size="sm" className="mr-1.5" />}
-              {searchQuery ? (
+              {searchQuery && (
                 <button
                   type="button"
                   onClick={() => onSearchChange('')}
                   aria-label="Clear search"
-                  className="text-[#6F6A64] hover:text-[#141414] transition-colors p-0.5 cursor-pointer"
+                  className="w-6 h-6 rounded-full inline-flex items-center justify-center text-[#6F6A64] hover:text-[#141414] hover:bg-[#141414]/8 transition-colors cursor-pointer shrink-0"
                 >
                   <X className="w-3.5 h-3.5" strokeWidth={2.2} />
-                </button>
-              ) : (
-                <button
-                  type="submit"
-                  aria-label="Submit search"
-                  className="cursor-pointer inline-flex items-center justify-center"
-                >
-                  <Search
-                    className={`w-4 h-4 shrink-0 transition-transform duration-200 ${
-                      searchFocused ? 'scale-110 text-[#141414]' : 'text-[#1A1918]'
-                    }`}
-                    strokeWidth={2.1}
-                  />
                 </button>
               )}
             </motion.form>
@@ -241,14 +236,15 @@ export function Header({
                 onSubmit={handleFormSubmit}
                 className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 sm:gap-3"
               >
-                <div className="flex items-center bg-white h-11 px-3.5 flex-1 border border-[#141414]/15 focus-within:border-[#141414]">
+                <div className="flex items-center rounded-xl bg-white h-11 px-3.5 flex-1 border border-[#141414]/14 focus-within:border-[#141414] focus-within:ring-2 focus-within:ring-[#141414]/8 shadow-[0_2px_8px_-4px_rgba(20,18,16,0.08)] transition-all">
+                  <Search className="w-4 h-4 mr-2.5 text-[#6F6A64] shrink-0" />
                   <input
                     type="text"
                     value={searchQuery}
                     onChange={(e) => onSearchChange(e.target.value)}
                     placeholder="Search book here..."
                     aria-label="Search books"
-                    className="w-full bg-transparent text-[16px] sm:text-[14px] text-[#141414] placeholder:text-[#8E8983] focus:outline-none pr-2"
+                    className="w-full min-w-0 bg-transparent text-[16px] sm:text-[14px] text-[#141414] placeholder:text-[#8E8983] focus:outline-none pr-2"
                   />
                   {isSearching && <SearchingDots size="sm" className="mr-1.5" />}
                   {searchQuery && (
@@ -256,18 +252,11 @@ export function Header({
                       type="button"
                       onClick={() => onSearchChange('')}
                       aria-label="Clear search"
-                      className="p-1 text-[#6F6A64] hover:text-[#141414] cursor-pointer mr-1"
+                      className="w-7 h-7 rounded-full inline-flex items-center justify-center text-[#6F6A64] hover:text-[#141414] hover:bg-[#141414]/8 cursor-pointer shrink-0"
                     >
                       <X className="w-3.5 h-3.5" />
                     </button>
                   )}
-                  <button
-                    type="submit"
-                    aria-label="Submit search"
-                    className="p-1 cursor-pointer inline-flex items-center justify-center"
-                  >
-                    <Search className="w-4 h-4 text-[#141414] shrink-0" />
-                  </button>
                 </div>
                 {user ? (
                   <button

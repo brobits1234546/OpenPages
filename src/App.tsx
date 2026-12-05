@@ -65,7 +65,7 @@ export default function App() {
     return null;
   });
   const [pendingDashboardSection, setPendingDashboardSection] = useState<
-    'history' | null
+    'history' | 'discover' | null
   >(() => {
     try {
       const params = new URLSearchParams(window.location.search);
@@ -489,6 +489,18 @@ export default function App() {
                   setReadingBookId(null);
                   setReadingInitialMode(undefined);
                   setReadingBookLang(undefined);
+                }}
+                onFindOtherBooks={() => {
+                  setReadingBookId(null);
+                  setReadingInitialMode(undefined);
+                  setReadingBookLang(undefined);
+                  setSelectedBookId(null);
+                  if (signedInUser) {
+                    setPendingDashboardSection('discover');
+                  } else {
+                    setCurrentRoute('home');
+                    window.setTimeout(() => scrollToCatalog(), 120);
+                  }
                 }}
                 onToggleSave={handleToggleSave}
               />

@@ -35,6 +35,7 @@ import {
 } from 'lucide-react';
 import type { BookCoverId, CatalogBook } from '../data/books';
 import { BookCoverArt } from '../components/BookCoverArt';
+import { BookUnavailableNotice } from '../components/BookUnavailableNotice';
 import {
   EpubReaderView,
   type EpubProgressInfo,
@@ -83,6 +84,7 @@ interface BookReaderPageProps {
   canTranslate?: boolean;
   onRequireProUpgrade?: () => void;
   onBack: () => void;
+  onFindOtherBooks?: () => void;
   onToggleSave: (id: BookCoverId) => void;
 }
 
@@ -548,6 +550,7 @@ export function BookReaderPage({
   canTranslate = false,
   onRequireProUpgrade,
   onBack,
+  onFindOtherBooks,
   onToggleSave,
 }: BookReaderPageProps) {
   const [editions, setEditions] = useState<ArchiveEditionSummary[]>([]);
@@ -557,6 +560,8 @@ export function BookReaderPage({
   const [status, setStatus] = useState<'searching' | 'loading' | 'ready' | 'empty'>(
     'searching'
   );
+  const [readerUnavailable, setReaderUnavailable] = useState(false);
+  const [epubUnavailable, setEpubUnavailable] = useState(false);
   const [prepProgress, setPrepProgress] = useState<{
     percent: number;
     label: string;
@@ -879,6 +884,7 @@ export function BookReaderPage({
       if (signal?.aborted) return;
 
       if (loaded.hasReadableText) {
+        setReaderUnavailable(false);
         setContent(loaded);
         if (!userNavigatedRef.current) {
           const saved = getSavedReadingState(book.id);
@@ -924,6 +930,7 @@ export function BookReaderPage({
         );
         if (signal?.aborted) return;
         if (altLoaded.hasReadableText) {
+          setReaderUnavailable(false);
           setSelectedEdition(altCandidate);
           setContent(altLoaded);
           setPageIndex(0);
@@ -933,6 +940,7 @@ export function BookReaderPage({
         }
       }
 
+      setReaderUnavailable(true);
       setContent(loaded);
       setPageIndex(0);
       setViewMode('epub');
@@ -946,6 +954,8 @@ export function BookReaderPage({
     const controller = new AbortController();
     setViewMode(initialViewMode ?? 'text');
     setStatus('searching');
+    setReaderUnavailable(false);
+    setEpubUnavailable(false);
     setPrepProgress({
       percent: 12,
       label: 'Locating readable edition',
@@ -974,6 +984,7 @@ export function BookReaderPage({
         if (controller.signal.aborted) return;
         setEditions(found);
         if (found.length === 0) {
+          setReaderUnavailable(true);
           setStatus('empty');
           setViewMode('epub');
           return;
@@ -1305,6 +1316,7 @@ export function BookReaderPage({
     const q = customSearch.trim();
     if (!q) return;
     setStatus('searching');
+    setReaderUnavailable(false);
     setPrepProgress({
       percent: 12,
       label: 'Locating readable edition',
@@ -1313,6 +1325,7 @@ export function BookReaderPage({
     const found = await searchArchiveEditions(q, '', undefined);
     setEditions(found);
     if (found.length === 0) {
+      setReaderUnavailable(true);
       setStatus('empty');
       setViewMode('epub');
       return;
@@ -2614,6 +2627,9 @@ export function BookReaderPage({
               onSwitchToTextMode={() =>
                 setViewMode(content?.hasReadableText ? 'text' : content ? 'pages' : 'text')
               }
+              readerUnavailable={readerUnavailable}
+              onFindOtherBooks={onFindOtherBooks || onBack}
+              onEmptyChange={setEpubUnavailable}
             />
           ) : status === 'searching' || status === 'loading' ? (
             <div className="flex-1 min-h-0 flex flex-col items-center justify-center px-4 sm:px-8 py-6">
@@ -2716,45 +2732,16 @@ export function BookReaderPage({
               </div>
             </div>
           ) : status === 'empty' ? (
-            <div className="flex-1 overflow-y-auto flex flex-col items-center justify-center px-6 py-20 text-center">
-              <div className={`max-w-[500px] w-full border p-7 space-y-5 ${styles.panel}`}>
-                <div className="space-y-2">
-                  <h2 className="font-display font-bold text-[20px]">
-                    No Readable Edition Matched Automatically
-                  </h2>
-                  <p className={`text-[13.5px] leading-[1.6] ${styles.muted}`}>
-                    Try refining the title or author below to locate an available digital edition of this book.
-                  </p>
-                </div>
-
-                <form onSubmit={handleManualLookup} className="flex gap-2">
-                  <div className="flex-1 flex items-center bg-white border border-[#141414]/20 px-3 h-10 text-[#141414]">
-                    <Search className="w-4 h-4 mr-2 shrink-0 text-[#5C5751]" />
-                    <input
-                      type="text"
-                      value={customSearch}
-                      onChange={(e) => setCustomSearch(e.target.value)}
-                      placeholder="Enter book title or author..."
-                      className="w-full bg-transparent text-[16px] sm:text-[13.5px] focus:outline-none"
-                    />
-                  </div>
-                  <button
-                    type="submit"
-                    className="h-10 px-5 bg-[#141414] text-[#F4F0EC] text-[13px] font-semibold cursor-pointer"
-                  >
-                    Find
-                  </button>
-                </form>
-
-                <button
-                  type="button"
-                  onClick={onBack}
-                  className={`h-9 px-4 border text-[13px] font-semibold cursor-pointer ${styles.button}`}
-                >
-                  Return to Book Details
-                </button>
-              </div>
-            </div>
+            <BookUnavailableNotice
+              bookTitle={book.title}
+              bookAuthor={book.author}
+              styles={styles}
+              bothModesUnavailable={readerUnavailable || epubUnavailable}
+              customQuery={customSearch}
+              onCustomQueryChange={setCustomSearch}
+              onManualLookup={handleManualLookup}
+              onFindOtherBooks={onFindOtherBooks || onBack}
+            />
           ) : status === 'ready' && content ? (
             viewMode === 'pages' ? (
               <div className="flex-1 min-h-0 flex flex-col bg-[#141414]">
