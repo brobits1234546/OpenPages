@@ -26,7 +26,6 @@ import {
   Moon,
   Search,
   Settings,
-  Sparkles,
   Star,
   Sun,
   Trash2,
@@ -2098,10 +2097,10 @@ export function DashboardPage({
                   <button
                     type="button"
                     onClick={() => onOpenProUpgrade('general')}
-                    className="w-full h-9 px-3 rounded-xl flex items-center gap-2.5 text-[12.5px] font-semibold text-[#141414] dark:text-[#F3F4F6] bg-gradient-to-r from-[#00A9B5]/14 via-[#38BDF8]/12 to-[#F59E0B]/14 hover:from-[#00A9B5]/22 hover:to-[#F59E0B]/22 border border-[#00A9B5]/25 transition-colors cursor-pointer"
+                    className="w-full h-9 px-3 rounded-xl flex items-center justify-between text-[12.5px] font-semibold text-[#141414] dark:text-[#F3F4F6] bg-[#141414]/[0.05] dark:bg-white/[0.05] hover:bg-[#141414] hover:text-[#F5F2EE] dark:hover:bg-[#F5F2EE] dark:hover:text-[#141414] transition-colors cursor-pointer"
                   >
-                    <Sparkles className="w-3.5 h-3.5 text-[#00A9B5] shrink-0" strokeWidth={2.2} />
-                    <span className="truncate">Upgrade to Pro</span>
+                    <span className="truncate">OpenPages Pro</span>
+                    <ArrowRight className="w-3.5 h-3.5 shrink-0" strokeWidth={2} />
                   </button>
                 )}
 

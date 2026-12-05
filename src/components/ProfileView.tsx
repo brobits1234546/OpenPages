@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react';
 import {
   ArrowLeft,
+  ArrowUpRight,
   BookOpen,
   Bookmark,
   Heart,
   Lock,
   Settings,
-  Sparkles,
 } from 'lucide-react';
 import { BookCoverArt } from './BookCoverArt';
 import type { BookCategory, CatalogBook } from '../data/books';
@@ -301,9 +301,8 @@ export function ProfileView({
             {/* Identity Typography */}
             <div className="min-w-0">
               {profile.isPro && (
-                <div className="mb-1.5 inline-flex items-center gap-1.5 text-[11.5px] font-extrabold uppercase tracking-[0.14em] bg-gradient-to-r from-[#008C96] via-[#0284C7] to-[#D97706] dark:from-[#29C8D3] dark:via-[#38BDF8] dark:to-[#FBBF24] bg-clip-text text-transparent">
-                  <Sparkles className="w-3.5 h-3.5 text-[#00A9B5] shrink-0" />
-                  <span>OpenPages Pro</span>
+                <div className="mb-1.5 text-[11.5px] font-extrabold uppercase tracking-[0.14em] bg-gradient-to-r from-[#008C96] via-[#0284C7] to-[#D97706] dark:from-[#29C8D3] dark:via-[#38BDF8] dark:to-[#FBBF24] bg-clip-text text-transparent">
+                  OpenPages Pro
                 </div>
               )}
 
@@ -373,10 +372,10 @@ export function ProfileView({
                   <button
                     type="button"
                     onClick={onUpgradePro}
-                    className="h-10 px-4 rounded-lg bg-gradient-to-r from-[#008C96] via-[#0284C7] to-[#D97706] text-white text-[13px] font-semibold inline-flex items-center gap-1.5 hover:brightness-105 transition-all whitespace-nowrap shrink-0 cursor-pointer"
+                    className="h-10 px-4 rounded-lg border border-[#141414]/20 dark:border-white/20 bg-white/80 dark:bg-[#1B1A18] text-[#141414] dark:text-[#F2EFE9] hover:border-[#008C96] hover:text-[#008C96] dark:hover:border-[#00A9B5] dark:hover:text-[#29C8D3] text-[13px] font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                   >
-                    <Sparkles className="w-3.5 h-3.5" />
-                    <span>Upgrade Pro</span>
+                    <span>Upgrade to Pro</span>
+                    <ArrowUpRight className="w-3.5 h-3.5" />
                   </button>
                 )}
                 {onOpenSettings && (

@@ -1,5 +1,5 @@
 import { motion } from 'motion/react';
-import { ArrowUpRight, Check, Minus, Sparkles } from 'lucide-react';
+import { ArrowUpRight, Check, Minus } from 'lucide-react';
 
 interface LandingPlansSectionProps {
   onStartFree: () => void;
@@ -17,7 +17,7 @@ export function LandingPlansSection({
       aria-label="OpenPages Reading Plans"
       className="pt-8 sm:pt-10 lg:pt-12 space-y-6 sm:space-y-7"
     >
-      {/* Editorial Plan Notice Bar */}
+      {/* Editorial Plan Header Bar */}
       <motion.div
         initial={{ opacity: 0, y: 12 }}
         whileInView={{ opacity: 1, y: 0 }}
@@ -26,14 +26,14 @@ export function LandingPlansSection({
         className="w-full border border-[#141414] bg-[#ECE7E2] px-4 sm:px-6 py-3.5 sm:py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
       >
         <p className="font-display font-bold text-[14.5px] sm:text-[16px] leading-[1.4] tracking-[-0.01em] text-[#141414]">
-          Start free forever or upgrade to OpenPages Pro anytime via Chapa
+          Start free or subscribe to OpenPages Pro anytime
         </p>
-        <span className="text-[12px] font-semibold uppercase tracking-[0.12em] text-[#008C96] whitespace-nowrap shrink-0">
-          Free &amp; Pro Available Now
+        <span className="text-[12px] font-semibold uppercase tracking-[0.12em] text-[#5A5651] whitespace-nowrap shrink-0">
+          Free Plan · OpenPages Pro
         </span>
       </motion.div>
 
-      {/* Two Plan Boxes: Free Plan & OpenPages Pro (Active) */}
+      {/* Two Plan Boxes: Warm Paper Free Plan & Deep Ink OpenPages Pro */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-5 sm:gap-6 items-stretch">
         {/* 01 · FREE PLAN */}
         <motion.article
@@ -78,8 +78,7 @@ export function LandingPlansSection({
               <li className="flex items-start gap-2.5 text-[#66615B]">
                 <Minus className="w-4 h-4 text-[#8C857D] shrink-0 mt-0.5" strokeWidth={2.2} />
                 <span>
-                  <strong className="font-semibold text-[#4B4742]">No audiobooks</strong> included
-                  on Free Plan
+                  <strong className="font-semibold text-[#4B4742]">Audiobook</strong> not included
                 </span>
               </li>
               <li className="flex items-start gap-2.5 text-[#66615B]">
@@ -92,10 +91,6 @@ export function LandingPlansSection({
               <li className="flex items-start gap-2.5">
                 <Check className="w-4 h-4 text-[#008C96] shrink-0 mt-0.5" strokeWidth={2.4} />
                 <span>Unlimited online eBook reading in browser</span>
-              </li>
-              <li className="flex items-start gap-2.5">
-                <Check className="w-4 h-4 text-[#008C96] shrink-0 mt-0.5" strokeWidth={2.4} />
-                <span>Personal library, reading history &amp; search feed</span>
               </li>
             </ul>
           </div>
@@ -112,82 +107,72 @@ export function LandingPlansSection({
           </div>
         </motion.article>
 
-        {/* 02 · OPENPAGES PRO PLAN (Active · Powered by Chapa) */}
+        {/* 02 · OPENPAGES PRO PLAN (Inverted Editorial Ink Sheet) */}
         <motion.article
           initial={{ opacity: 0, y: 16 }}
           whileInView={{ opacity: 1, y: 0 }}
           viewport={{ once: true, amount: 0.2 }}
           transition={{ duration: 0.5, delay: 0.06, ease: [0.16, 1, 0.3, 1] }}
-          className="relative overflow-hidden border-[1.5px] border-[#141414] bg-gradient-to-br from-[#F7F4EF] via-[#F2F7F8] to-[#FDF6EB] p-6 sm:p-7 flex flex-col justify-between"
+          className="relative border-[1.5px] border-[#141414] bg-[#141414] text-[#F5F2EE] p-6 sm:p-7 flex flex-col justify-between"
         >
-          {/* Editorial Pro Top Gradient Hairline */}
-          <span
-            aria-hidden="true"
-            className="absolute inset-x-0 top-0 h-[3.5px] bg-gradient-to-r from-[#00A9B5] via-[#38BDF8] to-[#F59E0B]"
-          />
-
           <div className="space-y-5">
-            <div className="flex items-baseline justify-between gap-3 pb-4 border-b border-[#141414]/15">
+            <div className="flex items-baseline justify-between gap-3 pb-4 border-b border-white/14">
               <div>
-                <div className="inline-flex items-center gap-1.5 text-[11.5px] font-bold uppercase tracking-[0.12em] bg-gradient-to-r from-[#008C96] via-[#0284C7] to-[#D97706] bg-clip-text text-transparent">
-                  <Sparkles className="w-3.5 h-3.5 text-[#00A9B5]" />
-                  <span>Chapa Checkout</span>
+                <div className="text-[11.5px] font-semibold uppercase tracking-[0.12em] text-[#29C8D3]">
+                  Monthly Plan
                 </div>
-                <h3 className="mt-1 font-display font-black text-[24px] tracking-[-0.025em] text-[#141414]">
+                <h3 className="mt-1 font-display font-black text-[24px] tracking-[-0.025em] text-[#F5F2EE]">
                   OpenPages Pro
                 </h3>
               </div>
               <div className="text-right tabular-nums">
-                <span className="font-display font-black text-[34px] leading-none tracking-[-0.03em] text-[#141414]">
+                <span className="font-display font-black text-[34px] leading-none tracking-[-0.03em] text-[#F5F2EE]">
                   ${PRO_MONTHLY_PRICE.toFixed(2)}
                 </span>
-                <span className="block text-[12px] font-medium text-[#5A5651] mt-0.5">
+                <span className="block text-[12px] font-medium text-[#A9A299] mt-0.5">
                   / month · 500 ETB
                 </span>
               </div>
             </div>
 
-            <p className="text-[14px] leading-[1.6] text-[#3F3C38]">
-              Everything in Free Plan plus real audiobooks, unlimited offline downloads, global editions, and a gradient Pro profile.
+            <p className="text-[14px] leading-[1.6] text-[#CFC8BF]">
+              Full listening, unlimited offline EPUB downloads, and multi-language reading across the entire OpenPages catalog.
             </p>
 
-            <ul className="space-y-3 text-[13.5px] text-[#1D1C1A] pt-1">
+            <ul className="space-y-3 text-[13.5px] text-[#E6E0D8] pt-1">
               <li className="flex items-start gap-2.5">
-                <Check className="w-4 h-4 text-[#008C96] shrink-0 mt-0.5" strokeWidth={2.4} />
+                <Check className="w-4 h-4 text-[#29C8D3] shrink-0 mt-0.5" strokeWidth={2.4} />
                 <span>
-                  <strong className="font-semibold text-[#141414]">Audiobook</strong> — stream real
+                  <strong className="font-semibold text-white">Audiobook</strong> — stream real
                   Internet Archive &amp; LibriVox recordings
                 </span>
               </li>
               <li className="flex items-start gap-2.5">
-                <Check className="w-4 h-4 text-[#0284C7] shrink-0 mt-0.5" strokeWidth={2.4} />
+                <Check className="w-4 h-4 text-[#29C8D3] shrink-0 mt-0.5" strokeWidth={2.4} />
                 <span>
-                  <strong className="font-semibold text-[#141414]">Unlimited Download</strong> — save
+                  <strong className="font-semibold text-white">Unlimited Download</strong> — save
                   as many offline EPUBs as you like
                 </span>
               </li>
               <li className="flex items-start gap-2.5">
-                <Check className="w-4 h-4 text-[#D97706] shrink-0 mt-0.5" strokeWidth={2.4} />
+                <Check className="w-4 h-4 text-[#29C8D3] shrink-0 mt-0.5" strokeWidth={2.4} />
                 <span>
-                  <strong className="font-semibold text-[#141414]">Books in different languages</strong>{' '}
+                  <strong className="font-semibold text-white">Books in different languages</strong>{' '}
                   — Spanish, French, Amharic, Arabic, German, Japanese &amp; more
                 </span>
               </li>
               <li className="flex items-start gap-2.5">
-                <Check className="w-4 h-4 text-[#008C96] shrink-0 mt-0.5" strokeWidth={2.4} />
-                <span>
-                  <strong className="font-semibold text-[#141414]">Gradient Pro Profile</strong> —
-                  luminous gradient theme across your reader profile
-                </span>
+                <Check className="w-4 h-4 text-[#29C8D3] shrink-0 mt-0.5" strokeWidth={2.4} />
+                <span>Unlimited online eBook reading &amp; personal library</span>
               </li>
             </ul>
           </div>
 
-          <div className="pt-7 mt-6 border-t border-[#141414]/12">
+          <div className="pt-7 mt-6 border-t border-white/14">
             <button
               type="button"
               onClick={onUpgradePro ?? onStartFree}
-              className="w-full h-11 px-5 bg-gradient-to-r from-[#008C96] via-[#0284C7] to-[#D97706] text-white hover:brightness-105 text-[14px] font-semibold inline-flex items-center justify-center gap-2 transition-all cursor-pointer"
+              className="w-full h-11 px-5 bg-[#F5F2EE] text-[#141414] hover:bg-[#00A9B5] hover:text-white text-[14px] font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
             >
               <span>Upgrade to OpenPages Pro</span>
               <ArrowUpRight className="w-4 h-4" />

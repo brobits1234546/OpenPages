@@ -253,7 +253,7 @@ export function DownloadsView({
           </div>
           {entitlements?.isPro ? (
             <>
-              <div className="font-display font-bold text-[24px] sm:text-[28px] leading-none bg-gradient-to-r from-[#008C96] via-[#0284C7] to-[#D97706] dark:from-[#29C8D3] dark:via-[#38BDF8] dark:to-[#FBBF24] bg-clip-text text-transparent mt-1.5">
+              <div className="font-display font-bold text-[24px] sm:text-[28px] leading-none text-[#008C96] dark:text-[#29C8D3] mt-1.5">
                 Unlimited
               </div>
               <div className="text-[12px] text-[#6A655F] dark:text-[#9CA3AF] mt-1 tabular-nums">

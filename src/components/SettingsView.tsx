@@ -12,7 +12,6 @@ import {
   Moon,
   Search,
   Send,
-  Sparkles,
   Sun,
   Trash2,
   Type,
@@ -1084,30 +1083,22 @@ export function SettingsView({
                 </h2>
               </div>
 
-              {/* OpenPages Plan & Chapa Subscription Panel */}
-              <div
-                className={
-                  entitlements?.isPro
-                    ? 'relative overflow-hidden rounded-xl border border-[#00A9B5]/35 dark:border-[#38BDF8]/30 bg-gradient-to-br from-[#00A9B5]/[0.11] via-[#38BDF8]/[0.07] to-[#F59E0B]/[0.11] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4'
-                    : 'rounded-xl border border-[#D8D2C8] dark:border-[#2B2723] bg-white/75 dark:bg-[#161513] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4'
-                }
-              >
-                {entitlements?.isPro && (
-                  <span
-                    aria-hidden="true"
-                    className="absolute inset-x-0 top-0 h-[3px] bg-gradient-to-r from-[#00A9B5] via-[#38BDF8] to-[#F59E0B]"
-                  />
-                )}
+              {/* OpenPages Plan & Subscription Panel */}
+              <div className="rounded-xl border border-[#141414]/15 dark:border-white/12 bg-[#ECE7E2]/65 dark:bg-[#161513] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <Sparkles className="w-4 h-4 text-[#00A9B5] shrink-0" />
+                  <div className="flex items-center gap-2.5">
                     <p className="text-[15px] font-display font-bold text-[#141414] dark:text-[#F5F3EE]">
                       {entitlements?.isPro ? 'OpenPages Pro' : 'Free Plan'}
                     </p>
+                    {entitlements?.isPro && (
+                      <span className="text-[11px] font-semibold uppercase tracking-[0.1em] text-[#008C96] dark:text-[#29C8D3]">
+                        Active
+                      </span>
+                    )}
                   </div>
-                  <p className="text-[12.5px] text-[#66605A] dark:text-[#9E978D] mt-1">
+                  <p className="text-[12.5px] text-[#66605A] dark:text-[#9E978D] mt-1 tabular-nums">
                     {entitlements?.isPro
-                      ? `Audiobooks, unlimited downloads, multi-language books & gradient profile active${
+                      ? `Audiobooks, unlimited downloads & multi-language books active${
                           entitlements.proExpiresAt
                             ? ` until ${new Date(entitlements.proExpiresAt).toLocaleDateString(
                                 undefined,
@@ -1125,10 +1116,10 @@ export function SettingsView({
                   <button
                     type="button"
                     onClick={onUpgradePro}
-                    className="h-10 px-4 rounded-lg bg-gradient-to-r from-[#008C96] via-[#0284C7] to-[#D97706] text-white text-[13px] font-semibold inline-flex items-center gap-1.5 hover:brightness-105 transition-all whitespace-nowrap shrink-0 self-start sm:self-auto cursor-pointer"
+                    className="h-10 px-4 rounded-lg bg-[#141414] dark:bg-[#F5F2EE] text-[#F5F2EE] dark:text-[#141414] hover:bg-[#008C96] dark:hover:bg-[#00A9B5] dark:hover:text-white text-[13px] font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 self-start sm:self-auto cursor-pointer"
                   >
-                    <Sparkles className="w-3.5 h-3.5" />
                     <span>Upgrade to Pro</span>
+                    <ArrowUpRight className="w-3.5 h-3.5" />
                   </button>
                 )}
               </div>

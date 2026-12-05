@@ -436,7 +436,7 @@ export function BookDetailPage({
                     isListeningBook
                       ? 'border-[#00A9B5] bg-[#00A9B5] text-white'
                       : isAuthenticated && !canUseAudiobooks
-                      ? 'border-[#00A9B5]/35 bg-gradient-to-r from-[#00A9B5]/10 via-[#38BDF8]/10 to-[#F59E0B]/10 text-[#141414] dark:text-[#F3F4F6] hover:border-[#00A9B5]'
+                      ? 'border-[#141414]/20 dark:border-white/15 bg-[#ECE7E2]/70 dark:bg-[#1A1D25] text-[#141414] dark:text-[#F3F4F6] hover:border-[#00A9B5] dark:hover:border-[#00A9B5]'
                       : 'border-[#141414]/25 dark:border-white/20 bg-white/85 dark:bg-[#1A1D25] text-[#141414] dark:text-[#F3F4F6] hover:border-[#00A9B5] dark:hover:border-[#00A9B5]'
                   }`}
                 >

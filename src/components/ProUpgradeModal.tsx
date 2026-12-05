@@ -2,16 +2,14 @@ import { useCallback, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import {
+  ArrowUpRight,
   Check,
   CheckCircle2,
   Download,
-  ExternalLink,
   Globe,
   Headphones,
   Loader2,
   RefreshCw,
-  ShieldCheck,
-  Sparkles,
   X,
 } from 'lucide-react';
 import {
@@ -37,28 +35,28 @@ const REASON_COPY: Record<
   { eyebrow: string; title: string; subtitle: string }
 > = {
   audiobook: {
-    eyebrow: 'OpenPages Pro · Audiobooks',
-    title: 'Unlock Real Audiobooks',
+    eyebrow: 'OpenPages Pro',
+    title: 'Listen to Real Audiobooks',
     subtitle:
-      'Stream real LibriVox and Internet Archive audiobooks directly inside your OpenPages library with OpenPages Pro.',
+      'Stream full LibriVox and Internet Archive audiobook recordings directly inside your library.',
   },
   languages: {
-    eyebrow: 'OpenPages Pro · Global Editions',
-    title: 'Read Books in Different Languages',
+    eyebrow: 'OpenPages Pro',
+    title: 'Books in Different Languages',
     subtitle:
-      'Browse and search books across Spanish, French, German, Amharic, Arabic, Japanese, Portuguese, and more.',
+      'Search and read editions across Spanish, French, German, Amharic, Arabic, Japanese, Portuguese, and more.',
   },
   downloads: {
-    eyebrow: 'OpenPages Pro · Unlimited Offline Library',
-    title: 'Weekly Free Download Limit Reached',
+    eyebrow: 'OpenPages Pro',
+    title: 'Weekly Download Limit Reached',
     subtitle:
-      'The Free Plan includes 4 book downloads per week. Upgrade to OpenPages Pro for unlimited EPUB downloads anytime.',
+      'The Free Plan includes 4 book downloads per week. Upgrade to OpenPages Pro for unlimited EPUB downloads.',
   },
   general: {
-    eyebrow: 'OpenPages Pro · Chapa Checkout',
+    eyebrow: 'OpenPages Pro',
     title: 'Upgrade to OpenPages Pro',
     subtitle:
-      'Unlock real audiobooks, unlimited offline EPUB downloads, multi-language discovery, and your Pro gradient profile.',
+      'Full access to real audiobooks, unlimited offline EPUB downloads, and books in different languages.',
   },
 };
 
@@ -106,7 +104,7 @@ export function ProUpgradeModal({
           setStatusMsg(null);
           setErrorMsg(
             res.message ||
-              'Payment has not completed yet. Finish checkout on Chapa, then click Verify Payment.'
+              'Payment has not completed yet. Complete checkout on Chapa, then verify again.'
           );
         }
       } catch (err) {
@@ -131,7 +129,7 @@ export function ProUpgradeModal({
     void runVerification(initialVerifyRef, false);
   }, [open, initialVerifyRef, entitlements.isPro, runVerification]);
 
-  // Auto-verify silently when the user returns to this tab after finishing Chapa checkout
+  // Auto-verify silently when returning from Chapa checkout tab
   useEffect(() => {
     if (!open || !activeRef || upgradedNow || entitlements.isPro) return;
     const handleFocus = () => {
@@ -193,42 +191,35 @@ export function ProUpgradeModal({
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
-              transition={{ duration: 0.18 }}
+              transition={{ duration: 0.16 }}
               onClick={onClose}
-              className="fixed inset-0 bg-[#0D0C0B]/65 backdrop-blur-[3px]"
+              className="fixed inset-0 bg-[#141414]/60 backdrop-blur-[2px]"
             />
 
-            {/* Dialog Card */}
+            {/* Editorial Sheet Dialog */}
             <motion.div
               role="dialog"
               aria-modal="true"
               aria-label="OpenPages Pro Subscription"
-              initial={{ opacity: 0, y: 18, scale: 0.98 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: 12, scale: 0.98 }}
-              transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
-              className="relative z-10 w-full max-w-[540px] max-h-[92vh] overflow-y-auto rounded-2xl bg-[#FAF8F5] dark:bg-[#121110] text-[#141414] dark:text-[#F5F3EE] border border-[#D8D1C7] dark:border-[#2B2723] shadow-[0_28px_90px_rgba(0,0,0,0.34)]"
+              initial={{ opacity: 0, y: 14 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 10 }}
+              transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+              className="relative z-10 w-full max-w-[510px] max-h-[92vh] overflow-y-auto rounded-xl bg-[#F5F2EE] dark:bg-[#141312] text-[#141414] dark:text-[#F5F2EE] border border-[#141414]/15 dark:border-white/12 shadow-[0_24px_70px_rgba(0,0,0,0.28)]"
             >
-              {/* Signature OpenPages Pro Editorial Gradient Top Rule */}
-              <div
-                aria-hidden="true"
-                className="h-[3.5px] w-full bg-gradient-to-r from-[#00A9B5] via-[#38BDF8] to-[#F59E0B]"
-              />
-
               <div className="p-6 sm:p-7 space-y-6">
                 {/* Header */}
-                <div className="flex items-start justify-between gap-4">
+                <div className="flex items-start justify-between gap-4 pb-5 border-b border-[#141414]/12 dark:border-white/10">
                   <div>
-                    <div className="inline-flex items-center gap-1.5 text-[11.5px] font-bold uppercase tracking-[0.12em] bg-gradient-to-r from-[#008C96] via-[#0284C7] to-[#D97706] dark:from-[#29C8D3] dark:via-[#38BDF8] dark:to-[#FBBF24] bg-clip-text text-transparent">
-                      <Sparkles className="w-3.5 h-3.5 text-[#00A9B5] shrink-0" />
-                      <span>{copy.eyebrow}</span>
-                    </div>
-                    <h2 className="mt-1.5 font-display text-[24px] sm:text-[27px] font-black tracking-[-0.03em] leading-[1.12] text-[#141414] dark:text-[#F5F3EE]">
+                    <p className="text-[11.5px] font-semibold uppercase tracking-[0.1em] text-[#008C96] dark:text-[#29C8D3]">
+                      {copy.eyebrow}
+                    </p>
+                    <h2 className="mt-1 font-display text-[24px] sm:text-[26px] font-black tracking-[-0.03em] leading-[1.12] text-[#141414] dark:text-[#F5F2EE] text-balance">
                       {isProActive ? 'OpenPages Pro Active' : copy.title}
                     </h2>
                     <p className="mt-1.5 text-[13.5px] leading-[1.55] text-[#5C5750] dark:text-[#9E978D]">
                       {isProActive
-                        ? 'Your account now has full OpenPages Pro access, including your gradient profile identity.'
+                        ? 'Your OpenPages Pro subscription is active across your library.'
                         : copy.subtitle}
                     </p>
                   </div>
@@ -236,8 +227,8 @@ export function ProUpgradeModal({
                   <button
                     type="button"
                     onClick={onClose}
-                    aria-label="Close upgrade dialog"
-                    className="w-9 h-9 rounded-lg border border-[#DDD7CD] dark:border-[#2B2723] bg-white/80 dark:bg-[#191715] flex items-center justify-center text-[#5E5952] dark:text-[#A49E94] hover:text-[#141414] dark:hover:text-[#F5F3EE] transition-colors cursor-pointer shrink-0"
+                    aria-label="Close dialog"
+                    className="w-8 h-8 rounded-lg border border-[#141414]/15 dark:border-white/12 bg-[#ECE7E2]/70 dark:bg-[#1D1B19] flex items-center justify-center text-[#5E5952] dark:text-[#A49E94] hover:text-[#141414] dark:hover:text-[#F5F2EE] transition-colors cursor-pointer shrink-0"
                   >
                     <X className="w-4 h-4" />
                   </button>
@@ -245,31 +236,27 @@ export function ProUpgradeModal({
 
                 {isProActive ? (
                   <div className="space-y-5">
-                    <div className="rounded-xl p-5 bg-gradient-to-br from-[#00A9B5]/12 via-[#38BDF8]/10 to-[#F59E0B]/12 border border-[#00A9B5]/30 space-y-3">
-                      <div className="flex items-center gap-2.5 text-[#008C96] dark:text-[#29C8D3] font-display font-bold text-[16px]">
-                        <CheckCircle2 className="w-5 h-5 shrink-0" />
-                        <span>Welcome to OpenPages Pro</span>
+                    <div className="rounded-lg p-5 bg-[#ECE7E2]/80 dark:bg-[#1B1A18] border border-[#141414]/12 dark:border-white/10 space-y-3">
+                      <div className="flex items-center gap-2 text-[#008C96] dark:text-[#29C8D3] font-display font-bold text-[15px]">
+                        <CheckCircle2 className="w-4 h-4 shrink-0" />
+                        <span>Included in your plan</span>
                       </div>
                       <ul className="space-y-2 text-[13.5px] text-[#2D2A26] dark:text-[#E2DDD5]">
-                        <li className="flex items-center gap-2">
-                          <Check className="w-4 h-4 text-[#00A9B5] shrink-0" />
-                          <span>Real Archive.org Audiobooks unlocked</span>
+                        <li className="flex items-center gap-2.5">
+                          <Check className="w-4 h-4 text-[#008C96] dark:text-[#29C8D3] shrink-0" />
+                          <span>Audiobook streaming from Archive.org &amp; LibriVox</span>
                         </li>
-                        <li className="flex items-center gap-2">
-                          <Check className="w-4 h-4 text-[#00A9B5] shrink-0" />
-                          <span>Unlimited offline EPUB downloads active</span>
+                        <li className="flex items-center gap-2.5">
+                          <Check className="w-4 h-4 text-[#008C96] dark:text-[#29C8D3] shrink-0" />
+                          <span>Unlimited offline EPUB downloads</span>
                         </li>
-                        <li className="flex items-center gap-2">
-                          <Check className="w-4 h-4 text-[#00A9B5] shrink-0" />
-                          <span>Books in 11+ languages unlocked</span>
-                        </li>
-                        <li className="flex items-center gap-2">
-                          <Check className="w-4 h-4 text-[#00A9B5] shrink-0" />
-                          <span>OpenPages Pro gradient profile theme enabled</span>
+                        <li className="flex items-center gap-2.5">
+                          <Check className="w-4 h-4 text-[#008C96] dark:text-[#29C8D3] shrink-0" />
+                          <span>Books in 11+ different languages</span>
                         </li>
                       </ul>
                       {entitlements.proExpiresAt && (
-                        <p className="pt-2 border-t border-[#141414]/10 dark:border-white/10 text-[12px] text-[#6A645C] dark:text-[#989288] tabular-nums">
+                        <p className="pt-2.5 border-t border-[#141414]/10 dark:border-white/10 text-[12px] text-[#6A645C] dark:text-[#989288] tabular-nums">
                           Active until{' '}
                           {new Date(entitlements.proExpiresAt).toLocaleDateString(undefined, {
                             month: 'short',
@@ -283,86 +270,73 @@ export function ProUpgradeModal({
                     <button
                       type="button"
                       onClick={onClose}
-                      className="w-full h-11 rounded-xl bg-[#141414] dark:bg-[#F5F3EE] text-[#FAF8F5] dark:text-[#141414] font-semibold text-[14px] hover:opacity-90 transition-opacity cursor-pointer"
+                      className="w-full h-11 rounded-lg bg-[#141414] dark:bg-[#F5F2EE] text-[#F5F2EE] dark:text-[#141414] font-semibold text-[14px] hover:bg-[#008C96] dark:hover:bg-[#00A9B5] dark:hover:text-white transition-colors cursor-pointer"
                     >
-                      Start Using OpenPages Pro
+                      Continue Reading
                     </button>
                   </div>
                 ) : (
                   <>
-                    {/* Pro Feature Ledger */}
-                    <div className="border-y border-[#E6E0D6] dark:border-[#24211D] py-4 space-y-3">
-                      <div className="flex items-start gap-3">
-                        <Headphones className="w-4 h-4 text-[#00A9B5] shrink-0 mt-0.5" />
-                        <div className="text-[13.5px]">
-                          <strong className="font-semibold text-[#141414] dark:text-[#F5F3EE]">
+                    {/* Core Pro Features */}
+                    <ul className="space-y-3 text-[13.5px]">
+                      <li className="flex items-start gap-3">
+                        <Headphones className="w-4 h-4 text-[#008C96] dark:text-[#29C8D3] shrink-0 mt-0.5" />
+                        <div>
+                          <strong className="font-semibold text-[#141414] dark:text-[#F5F2EE]">
                             Audiobook
                           </strong>
                           <span className="text-[#5E5952] dark:text-[#989288]">
                             {' '}
-                            — Stream full LibriVox &amp; Internet Archive audio recordings
+                            — Listen to full LibriVox &amp; Internet Archive recordings
                           </span>
                         </div>
-                      </div>
-                      <div className="flex items-start gap-3">
-                        <Download className="w-4 h-4 text-[#0EA5E9] shrink-0 mt-0.5" />
-                        <div className="text-[13.5px]">
-                          <strong className="font-semibold text-[#141414] dark:text-[#F5F3EE]">
+                      </li>
+                      <li className="flex items-start gap-3">
+                        <Download className="w-4 h-4 text-[#008C96] dark:text-[#29C8D3] shrink-0 mt-0.5" />
+                        <div>
+                          <strong className="font-semibold text-[#141414] dark:text-[#F5F2EE]">
                             Unlimited Download
                           </strong>
                           <span className="text-[#5E5952] dark:text-[#989288]">
                             {' '}
-                            — Remove the 4 books/week Free Plan download limit
+                            — Save offline EPUB editions with no weekly cap
                           </span>
                         </div>
-                      </div>
-                      <div className="flex items-start gap-3">
-                        <Globe className="w-4 h-4 text-[#D97706] dark:text-[#F59E0B] shrink-0 mt-0.5" />
-                        <div className="text-[13.5px]">
-                          <strong className="font-semibold text-[#141414] dark:text-[#F5F3EE]">
+                      </li>
+                      <li className="flex items-start gap-3">
+                        <Globe className="w-4 h-4 text-[#008C96] dark:text-[#29C8D3] shrink-0 mt-0.5" />
+                        <div>
+                          <strong className="font-semibold text-[#141414] dark:text-[#F5F2EE]">
                             Books in different languages
                           </strong>
                           <span className="text-[#5E5952] dark:text-[#989288]">
                             {' '}
-                            — Discover &amp; search editions in Spanish, French, Amharic, Arabic, German, Japanese &amp; more
+                            — Spanish, French, Amharic, Arabic, German, Japanese &amp; more
                           </span>
                         </div>
-                      </div>
-                      <div className="flex items-start gap-3">
-                        <Sparkles className="w-4 h-4 text-[#00A9B5] shrink-0 mt-0.5" />
-                        <div className="text-[13.5px]">
-                          <strong className="font-semibold text-[#141414] dark:text-[#F5F3EE]">
-                            Pro Gradient Profile
-                          </strong>
-                          <span className="text-[#5E5952] dark:text-[#989288]">
-                            {' '}
-                            — Distinctive editorial gradient treatment across your reader profile &amp; Global rank
-                          </span>
-                        </div>
-                      </div>
-                    </div>
+                      </li>
+                    </ul>
 
-                    {/* Currency & Price Row */}
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    {/* Pricing Strip + Currency Switcher */}
+                    <div className="rounded-lg bg-[#ECE7E2] dark:bg-[#1B1A18] border border-[#141414]/10 dark:border-white/8 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                       <div>
-                        <div className="text-[12px] font-semibold text-[#756F67] dark:text-[#989288]">
-                          Monthly Subscription · 30 Days
-                        </div>
+                        <p className="text-[11.5px] font-medium text-[#6A645C] dark:text-[#989288]">
+                          Monthly Plan · 30 Days
+                        </p>
                         <div className="mt-0.5 flex items-baseline gap-1.5 tabular-nums">
-                          <span className="font-display text-[32px] font-black tracking-[-0.03em] text-[#141414] dark:text-[#F5F3EE] leading-none">
+                          <span className="font-display text-[28px] font-black tracking-[-0.03em] text-[#141414] dark:text-[#F5F2EE] leading-none">
                             {currency === 'USD' ? '$3.90' : '500 ETB'}
                           </span>
-                          <span className="text-[13px] font-medium text-[#6A645C] dark:text-[#989288]">
+                          <span className="text-[12.5px] font-medium text-[#6A645C] dark:text-[#989288]">
                             / month
                           </span>
                         </div>
                       </div>
 
-                      {/* Currency Segmented Toggle */}
                       <div
                         role="radiogroup"
                         aria-label="Checkout currency"
-                        className="inline-flex items-center p-1 rounded-lg bg-[#EAE5DD] dark:bg-[#1B1917] self-start sm:self-auto shrink-0"
+                        className="inline-flex items-center p-1 rounded-md bg-[#E1DBD3] dark:bg-[#121110] self-start sm:self-auto shrink-0"
                       >
                         {(['ETB', 'USD'] as const).map((curr) => (
                           <button
@@ -375,13 +349,13 @@ export function ProUpgradeModal({
                               setCurrency(curr);
                               setErrorMsg(null);
                             }}
-                            className={`px-3.5 py-1.5 rounded-md text-[12.5px] font-bold transition-colors cursor-pointer disabled:opacity-60 ${
+                            className={`px-3 py-1 rounded text-[12px] font-bold tabular-nums transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap ${
                               currency === curr
-                                ? 'bg-white dark:bg-[#2B2824] text-[#141414] dark:text-[#F5F3EE] shadow-xs'
-                                : 'text-[#6A645C] dark:text-[#989288] hover:text-[#141414] dark:hover:text-[#F5F3EE]'
+                                ? 'bg-[#141414] text-[#F5F2EE] dark:bg-[#F5F2EE] dark:text-[#141414]'
+                                : 'text-[#5C5750] dark:text-[#989288] hover:text-[#141414] dark:hover:text-[#F5F2EE]'
                             }`}
                           >
-                            {curr === 'ETB' ? 'ETB (500)' : 'USD ($3.90)'}
+                            {curr === 'ETB' ? 'ETB · 500' : 'USD · $3.90'}
                           </button>
                         ))}
                       </div>
@@ -389,24 +363,24 @@ export function ProUpgradeModal({
 
                     {/* Status / Error feedback */}
                     {errorMsg && (
-                      <div className="rounded-xl border border-[#DC2626]/30 bg-[#FEF2F2] dark:bg-[#2B1616] px-4 py-3 text-[13px] text-[#991B1B] dark:text-[#FCA5A5]">
+                      <div className="rounded-lg border border-[#DC2626]/30 bg-[#FEF2F2] dark:bg-[#2B1616] px-3.5 py-2.5 text-[13px] text-[#991B1B] dark:text-[#FCA5A5]">
                         {errorMsg}
                       </div>
                     )}
                     {statusMsg && !errorMsg && (
-                      <div className="rounded-xl border border-[#00A9B5]/30 bg-[#00A9B5]/8 px-4 py-3 text-[13px] text-[#007780] dark:text-[#5EEAD4]">
+                      <div className="rounded-lg border border-[#008C96]/30 bg-[#00A9B5]/8 px-3.5 py-2.5 text-[13px] text-[#007780] dark:text-[#5EEAD4]">
                         {statusMsg}
                       </div>
                     )}
 
                     {/* Chapa Checkout Actions */}
-                    <div className="space-y-3">
+                    <div className="space-y-2.5 pt-1">
                       {!checkout ? (
                         <button
                           type="button"
                           disabled={initializing}
                           onClick={() => void handleStartChapaCheckout()}
-                          className="w-full h-12 px-5 rounded-xl bg-gradient-to-r from-[#008C96] via-[#0284C7] to-[#D97706] text-white font-display font-bold text-[14.5px] tracking-[-0.01em] inline-flex items-center justify-center gap-2 hover:brightness-105 active:scale-[0.99] transition-all cursor-pointer disabled:opacity-60 shadow-sm"
+                          className="w-full h-11 px-5 rounded-lg bg-[#141414] dark:bg-[#F5F2EE] text-[#F5F2EE] dark:text-[#141414] hover:bg-[#008C96] dark:hover:bg-[#00A9B5] dark:hover:text-white font-semibold text-[14px] inline-flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-60"
                         >
                           {initializing ? (
                             <>
@@ -414,9 +388,12 @@ export function ProUpgradeModal({
                               <span>Connecting to Chapa...</span>
                             </>
                           ) : (
-                            <span>
-                              Pay {currency === 'USD' ? '$3.90' : '500 ETB'} with Chapa
-                            </span>
+                            <>
+                              <span>
+                                Continue to Chapa ({currency === 'USD' ? '$3.90' : '500 ETB'})
+                              </span>
+                              <ArrowUpRight className="w-4 h-4" />
+                            </>
                           )}
                         </button>
                       ) : (
@@ -425,10 +402,10 @@ export function ProUpgradeModal({
                             href={checkout.checkoutUrl}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="w-full h-12 px-5 rounded-xl bg-gradient-to-r from-[#008C96] via-[#0284C7] to-[#D97706] text-white font-display font-bold text-[14.5px] tracking-[-0.01em] inline-flex items-center justify-center gap-2 hover:brightness-105 transition-all shadow-sm"
+                            className="w-full h-11 px-5 rounded-lg bg-[#008C96] hover:bg-[#00767F] text-white font-semibold text-[14px] inline-flex items-center justify-center gap-2 transition-colors"
                           >
                             <span>Open Chapa Checkout</span>
-                            <ExternalLink className="w-4 h-4" />
+                            <ArrowUpRight className="w-4 h-4" />
                           </a>
 
                           <div className="flex flex-col sm:flex-row gap-2">
@@ -436,17 +413,17 @@ export function ProUpgradeModal({
                               type="button"
                               disabled={verifying}
                               onClick={() => void runVerification(checkout.merchantReference, false)}
-                              className="flex-1 h-11 px-4 rounded-xl bg-[#141414] dark:bg-[#F5F3EE] text-[#FAF8F5] dark:text-[#141414] text-[13.5px] font-semibold inline-flex items-center justify-center gap-2 hover:opacity-90 transition-opacity cursor-pointer disabled:opacity-60"
+                              className="flex-1 h-10 px-4 rounded-lg bg-[#141414] dark:bg-[#F5F2EE] text-[#F5F2EE] dark:text-[#141414] text-[13px] font-semibold inline-flex items-center justify-center gap-2 hover:opacity-90 transition-opacity cursor-pointer disabled:opacity-60"
                             >
                               {verifying ? (
                                 <>
-                                  <Loader2 className="w-4 h-4 animate-spin" />
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
                                   <span>Verifying...</span>
                                 </>
                               ) : (
                                 <>
                                   <RefreshCw className="w-3.5 h-3.5" />
-                                  <span>I&apos;ve Paid — Verify Now</span>
+                                  <span>Verify Payment</span>
                                 </>
                               )}
                             </button>
@@ -459,14 +436,14 @@ export function ProUpgradeModal({
                                 setErrorMsg(null);
                                 setStatusMsg(null);
                               }}
-                              className="h-11 px-4 rounded-xl border border-[#D4CEC4] dark:border-[#322E29] text-[13px] font-semibold text-[#5E5952] dark:text-[#A49E94] hover:text-[#141414] dark:hover:text-[#F5F3EE] transition-colors cursor-pointer"
+                              className="h-10 px-4 rounded-lg border border-[#141414]/15 dark:border-white/15 text-[13px] font-semibold text-[#5E5952] dark:text-[#A49E94] hover:text-[#141414] dark:hover:text-[#F5F2EE] transition-colors cursor-pointer"
                             >
                               Change Currency
                             </button>
                           </div>
 
                           <p className="text-[11.5px] font-mono text-[#7A746B] dark:text-[#928C82] text-center tabular-nums">
-                            Ref: {checkout.merchantReference}
+                            Ref {checkout.merchantReference}
                           </p>
                         </div>
                       )}
@@ -476,7 +453,7 @@ export function ProUpgradeModal({
                           type="button"
                           disabled={verifying}
                           onClick={() => void runVerification(initialVerifyRef, false)}
-                          className="w-full h-10 px-4 rounded-xl border border-[#141414]/20 dark:border-white/20 text-[13px] font-semibold text-[#141414] dark:text-[#F5F3EE] inline-flex items-center justify-center gap-2 cursor-pointer"
+                          className="w-full h-10 px-4 rounded-lg border border-[#141414]/18 dark:border-white/18 text-[13px] font-semibold text-[#141414] dark:text-[#F5F2EE] inline-flex items-center justify-center gap-2 cursor-pointer"
                         >
                           {verifying ? (
                             <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -487,10 +464,9 @@ export function ProUpgradeModal({
                         </button>
                       )}
 
-                      <div className="flex items-center justify-center gap-1.5 text-[11.5px] text-[#7A746B] dark:text-[#928C82] pt-1">
-                        <ShieldCheck className="w-3.5 h-3.5 text-[#00A9B5] shrink-0" />
-                        <span>Payments securely processed and verified via Chapa</span>
-                      </div>
+                      <p className="text-[11.5px] text-[#7A746B] dark:text-[#8E887E] text-center pt-1">
+                        Securely processed through Chapa
+                      </p>
                     </div>
                   </>
                 )}
