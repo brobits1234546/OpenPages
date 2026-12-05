@@ -605,3 +605,57 @@ export async function toggleReaderLike(username: string): Promise<{
   });
 }
 
+export interface BookCommentItem {
+  id: string;
+  bookId: string;
+  authorName: string;
+  authorUsername: string;
+  authorAvatarUrl: string;
+  authorIsPro: boolean;
+  body: string;
+  rating: number | null;
+  isMine: boolean;
+  createdAt: number;
+}
+
+export async function fetchBookComments(bookId: string): Promise<{
+  comments: BookCommentItem[];
+  totalCount: number;
+}> {
+  return apiFetch<{ comments: BookCommentItem[]; totalCount: number }>(
+    `/api/books/${encodeURIComponent(bookId.trim())}/comments`,
+    { method: 'GET', cache: 'no-store' }
+  );
+}
+
+export async function postBookComment(
+  bookId: string,
+  body: string,
+  rating?: number | null
+): Promise<BookCommentItem> {
+  const res = await apiFetch<{ ok: boolean; comment: BookCommentItem }>(
+    `/api/books/${encodeURIComponent(bookId.trim())}/comments`,
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        body,
+        rating: typeof rating === 'number' ? rating : null,
+      }),
+    }
+  );
+  return res.comment;
+}
+
+export async function deleteBookComment(
+  bookId: string,
+  commentId: string
+): Promise<void> {
+  await apiFetch<{ ok: boolean }>(
+    `/api/books/${encodeURIComponent(bookId.trim())}/comments/${encodeURIComponent(
+      commentId.trim()
+    )}`,
+    { method: 'DELETE' }
+  );
+}
+
+

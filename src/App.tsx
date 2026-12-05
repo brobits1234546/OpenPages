@@ -550,6 +550,10 @@ export default function App() {
                         onToggleSave={handleToggleSave}
                         onSelectBook={setSelectedBookId}
                         onRegisterBooks={registerBooks}
+                        onRequireAuth={() => {
+                          setSelectedBookId(null);
+                          setCurrentRoute('login');
+                        }}
                       />
                     </motion.div>
                   ) : currentRoute === 'home' ? (

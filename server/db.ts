@@ -219,6 +219,17 @@ export async function ensureDatabaseSchema(): Promise<void> {
         )`,
         `CREATE INDEX IF NOT EXISTS idx_user_download_events_window
           ON user_download_events (user_id, created_at DESC)`,
+        `CREATE TABLE IF NOT EXISTS book_comments (
+          id TEXT PRIMARY KEY,
+          book_id TEXT NOT NULL,
+          user_id TEXT NOT NULL,
+          body TEXT NOT NULL,
+          rating INTEGER,
+          created_at INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL
+        )`,
+        `CREATE INDEX IF NOT EXISTS idx_book_comments_book_created
+          ON book_comments (book_id, created_at DESC)`,
       ],
       'write'
     );
@@ -2383,6 +2394,186 @@ export async function recordDownloadEventWithQuota(
     entitlements: updatedEntitlements,
   };
 }
+
+// ---------------------------------------------------------------------------
+// Book Comments & Reader Notes
+// ---------------------------------------------------------------------------
+
+export interface DbBookComment {
+  id: string;
+  bookId: string;
+  authorName: string;
+  authorUsername: string;
+  authorAvatarUrl: string;
+  authorIsPro: boolean;
+  body: string;
+  rating: number | null;
+  isMine: boolean;
+  createdAt: number;
+}
+
+function mapBookCommentRow(
+  row: Record<string, unknown>,
+  viewerUserId?: string | null
+): DbBookComment {
+  const now = Date.now();
+  const planTier = String(row.plan_tier || 'free');
+  const subStatus = String(row.sub_status || 'inactive');
+  const expiresAt = Number(row.expires_at ?? 0);
+  const authorIsPro =
+    planTier === 'pro' && subStatus === 'active' && expiresAt > now;
+  const isPublicProfile =
+    row.is_public === undefined || row.is_public === null
+      ? true
+      : Number(row.is_public) === 1;
+  const rawRating = row.rating !== null && row.rating !== undefined ? Number(row.rating) : NaN;
+  const rating =
+    Number.isInteger(rawRating) && rawRating >= 1 && rawRating <= 5
+      ? rawRating
+      : null;
+
+  return {
+    id: String(row.id),
+    bookId: String(row.book_id),
+    authorName: String(row.user_name || 'OpenPages Reader'),
+    authorUsername: isPublicProfile ? String(row.username || '') : '',
+    authorAvatarUrl: String(row.avatar_url || ''),
+    authorIsPro,
+    body: String(row.body || ''),
+    rating,
+    isMine: Boolean(viewerUserId && String(row.user_id) === viewerUserId),
+    createdAt: Number(row.created_at ?? now),
+  };
+}
+
+export async function listBookComments(
+  bookId: string,
+  viewerUserId?: string | null,
+  limit = 60
+): Promise<{ comments: DbBookComment[]; totalCount: number }> {
+  await ensureDatabaseSchema();
+  const db = getDbClient();
+  const cleanBookId = bookId.trim().slice(0, 160);
+  if (!cleanBookId) {
+    return { comments: [], totalCount: 0 };
+  }
+  const safeLimit = Math.min(100, Math.max(1, Math.round(limit)));
+
+  const [rowsRes, countRes] = await Promise.all([
+    db.execute({
+      sql: `SELECT
+              c.id, c.book_id, c.user_id, c.body, c.rating, c.created_at,
+              u.name AS user_name,
+              p.username, p.avatar_url, p.is_public,
+              s.plan_tier, s.status AS sub_status, s.expires_at
+            FROM book_comments c
+            LEFT JOIN users u ON u.id = c.user_id
+            LEFT JOIN user_profiles p ON p.user_id = c.user_id
+            LEFT JOIN user_subscriptions s ON s.user_id = c.user_id
+            WHERE c.book_id = ?
+            ORDER BY c.created_at DESC
+            LIMIT ?`,
+      args: [cleanBookId, safeLimit],
+    }),
+    db.execute({
+      sql: `SELECT COUNT(*) AS cnt FROM book_comments WHERE book_id = ?`,
+      args: [cleanBookId],
+    }),
+  ]);
+
+  const comments = rowsRes.rows.map((row) =>
+    mapBookCommentRow(row as Record<string, unknown>, viewerUserId)
+  );
+  const totalCount = Math.max(comments.length, Number(countRes.rows[0]?.cnt ?? 0));
+
+  return { comments, totalCount };
+}
+
+export async function createBookComment(input: {
+  id: string;
+  bookId: string;
+  userId: string;
+  body: string;
+  rating?: number | null;
+  createdAt?: number;
+}): Promise<DbBookComment> {
+  await ensureDatabaseSchema();
+  const db = getDbClient();
+  const now = input.createdAt ?? Date.now();
+  const cleanBookId = input.bookId.trim().slice(0, 160);
+  const cleanBody = input.body.trim().slice(0, 800);
+  const rating =
+    typeof input.rating === 'number' &&
+    Number.isInteger(input.rating) &&
+    input.rating >= 1 &&
+    input.rating <= 5
+      ? input.rating
+      : null;
+
+  await db.execute({
+    sql: `INSERT INTO book_comments (id, book_id, user_id, body, rating, created_at, updated_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    args: [input.id, cleanBookId, input.userId, cleanBody, rating, now, now],
+  });
+
+  const res = await db.execute({
+    sql: `SELECT
+            c.id, c.book_id, c.user_id, c.body, c.rating, c.created_at,
+            u.name AS user_name,
+            p.username, p.avatar_url, p.is_public,
+            s.plan_tier, s.status AS sub_status, s.expires_at
+          FROM book_comments c
+          LEFT JOIN users u ON u.id = c.user_id
+          LEFT JOIN user_profiles p ON p.user_id = c.user_id
+          LEFT JOIN user_subscriptions s ON s.user_id = c.user_id
+          WHERE c.id = ?
+          LIMIT 1`,
+    args: [input.id],
+  });
+
+  const row = res.rows[0];
+  if (!row) {
+    return {
+      id: input.id,
+      bookId: cleanBookId,
+      authorName: 'OpenPages Reader',
+      authorUsername: '',
+      authorAvatarUrl: '',
+      authorIsPro: false,
+      body: cleanBody,
+      rating,
+      isMine: true,
+      createdAt: now,
+    };
+  }
+
+  return mapBookCommentRow(row as Record<string, unknown>, input.userId);
+}
+
+export async function deleteBookComment(
+  bookId: string,
+  commentId: string,
+  userId: string
+): Promise<boolean> {
+  await ensureDatabaseSchema();
+  const db = getDbClient();
+  const cleanBookId = bookId.trim().slice(0, 160);
+  const cleanCommentId = commentId.trim().slice(0, 120);
+  if (!cleanBookId || !cleanCommentId) return false;
+
+  const existing = await db.execute({
+    sql: `SELECT id FROM book_comments WHERE id = ? AND book_id = ? AND user_id = ? LIMIT 1`,
+    args: [cleanCommentId, cleanBookId, userId],
+  });
+  if (existing.rows.length === 0) return false;
+
+  await db.execute({
+    sql: `DELETE FROM book_comments WHERE id = ? AND book_id = ? AND user_id = ?`,
+    args: [cleanCommentId, cleanBookId, userId],
+  });
+  return true;
+}
+
 
 
 

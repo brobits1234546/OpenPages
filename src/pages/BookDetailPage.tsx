@@ -32,6 +32,7 @@ import {
 import { BookCoverArt } from '../components/BookCoverArt';
 import { TiltBookCard } from '../components/TiltBookCard';
 import { SelectEditionDownloadModal } from '../components/SelectEditionDownloadModal';
+import { BookCommentsSection } from '../components/BookCommentsSection';
 import type { UserEntitlements } from '../services/userApi';
 import type { ProUpgradeReason } from '../components/ProUpgradeModal';
 
@@ -54,6 +55,7 @@ interface BookDetailPageProps {
   onSelectBook: (id: BookCoverId) => void;
   onRegisterBooks: (books: CatalogBook[]) => void;
   onOpenDownloads?: () => void;
+  onRequireAuth?: () => void;
 }
 
 const GPU_EASE: [number, number, number, number] = [0.22, 1, 0.36, 1];
@@ -78,6 +80,7 @@ export function BookDetailPage({
   onSelectBook,
   onRegisterBooks,
   onOpenDownloads,
+  onRequireAuth,
 }: BookDetailPageProps) {
   const canUseAudiobooks = Boolean(entitlements?.canUseAudiobooks);
   const isAtFreeDownloadLimit = Boolean(
@@ -750,6 +753,14 @@ export function BookDetailPage({
           </div>
         </section>
       )}
+
+      {/* Reader Comments & Discussion */}
+      <BookCommentsSection
+        bookId={book.id}
+        bookTitle={details.book.title}
+        isAuthenticated={isAuthenticated}
+        onRequireAuth={onRequireAuth}
+      />
 
       {/* Full Catalog Metadata, Taxonomy, Classification & Links */}
       <section className="rounded-2xl border border-[#141414]/12 dark:border-white/10 bg-[#ECE7E2]/70 dark:bg-[#15171D] p-4 sm:p-8 space-y-6">

@@ -22,10 +22,12 @@ import {
   clearUserSearchHistory,
   consumeOtpChallenge,
   countRecentOtpChallenges,
+  createBookComment,
   createOrActivateUser,
   createPendingChapaTransaction,
   createSiteReview,
   createUserSession,
+  deleteBookComment,
   deleteReadingProgressBook,
   deleteUserSearch,
   ensureDatabaseSchema,
@@ -45,6 +47,7 @@ import {
   incrementOtpAttempts,
   insertOtpChallenge,
   isTursoConfigured,
+  listBookComments,
   listSiteReviews,
   markChapaTransactionStatus,
   markReadingReminderSent,
@@ -2298,6 +2301,140 @@ export function createApiApp(): express.Express {
       res.status(500).json({ error: 'Could not load platform statistics.' });
     }
   });
+
+  // Book Reader Comments (GET public with optional auth, POST/DELETE requireAuth)
+  const bookCommentCooldown = new Map<string, number>();
+
+  async function resolveOptionalViewerUserId(req: Request): Promise<string | null> {
+    try {
+      const { token } = extractAuthToken(req);
+      if (!token) return null;
+      const payload = verifySessionToken(token);
+      if (!payload) return null;
+      const activeSession = await findActiveSession(payload.sid);
+      if (!activeSession) return null;
+      return payload.sub;
+    } catch {
+      return null;
+    }
+  }
+
+  app.get('/api/books/:bookId/comments', async (req, res) => {
+    try {
+      res.setHeader('Cache-Control', 'no-store');
+      const rawBookId = String(req.params.bookId || '').trim();
+      if (!rawBookId || rawBookId.length > 160) {
+        res.status(400).json({ error: 'Invalid book identifier.' });
+        return;
+      }
+      const viewerUserId = await resolveOptionalViewerUserId(req);
+      const data = await listBookComments(rawBookId, viewerUserId, 60);
+      res.json(data);
+    } catch (err) {
+      console.error('[book comments GET]', err);
+      res.status(500).json({ error: 'Could not load reader comments.' });
+    }
+  });
+
+  app.post(
+    '/api/books/:bookId/comments',
+    requireAuth,
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        const userId = req.authUser!.sub;
+        const rawBookId = String(req.params.bookId || '').trim();
+        if (!rawBookId || rawBookId.length > 160) {
+          res.status(400).json({ error: 'Invalid book identifier.' });
+          return;
+        }
+
+        const now = Date.now();
+        const lastPostAt = bookCommentCooldown.get(userId) ?? 0;
+        if (now - lastPostAt < 2500) {
+          res.status(429).json({
+            error: 'Please wait a moment before posting another comment.',
+          });
+          return;
+        }
+
+        const bodyObj = (req.body ?? {}) as Record<string, unknown>;
+        const rawBody =
+          typeof bodyObj.body === 'string'
+            ? bodyObj.body.replace(/\r\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim()
+            : '';
+
+        if (rawBody.length < 2 || rawBody.length > 800) {
+          res.status(400).json({
+            error: 'Comment must be between 2 and 800 characters.',
+          });
+          return;
+        }
+
+        let rating: number | null = null;
+        if (bodyObj.rating !== undefined && bodyObj.rating !== null && bodyObj.rating !== '') {
+          const parsedRating = Number(bodyObj.rating);
+          if (!Number.isInteger(parsedRating) || parsedRating < 1 || parsedRating > 5) {
+            res.status(400).json({ error: 'Rating must be an integer from 1 to 5.' });
+            return;
+          }
+          rating = parsedRating;
+        }
+
+        await ensureUserProfile({
+          id: userId,
+          name: req.authUser!.name,
+          email: req.authUser!.email,
+        });
+
+        const comment = await createBookComment({
+          id: crypto.randomUUID(),
+          bookId: rawBookId,
+          userId,
+          body: rawBody,
+          rating,
+          createdAt: now,
+        });
+
+        if (bookCommentCooldown.size > 500) {
+          bookCommentCooldown.clear();
+        }
+        bookCommentCooldown.set(userId, now);
+
+        res.status(201).json({ ok: true, comment });
+      } catch (err) {
+        console.error('[book comments POST]', err);
+        res.status(500).json({ error: 'Could not post comment right now.' });
+      }
+    }
+  );
+
+  app.delete(
+    '/api/books/:bookId/comments/:commentId',
+    requireAuth,
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        const rawBookId = String(req.params.bookId || '').trim();
+        const rawCommentId = String(req.params.commentId || '').trim();
+        if (!rawBookId || rawBookId.length > 160 || !rawCommentId || rawCommentId.length > 120) {
+          res.status(400).json({ error: 'Invalid comment identifier.' });
+          return;
+        }
+        const deleted = await deleteBookComment(
+          rawBookId,
+          rawCommentId,
+          req.authUser!.sub
+        );
+        if (!deleted) {
+          res.status(404).json({ error: 'Comment not found.' });
+          return;
+        }
+        res.json({ ok: true });
+      } catch (err) {
+        console.error('[book comments DELETE]', err);
+        res.status(500).json({ error: 'Could not delete comment right now.' });
+      }
+    }
+  );
 
   // Explicit JSON 404 for unknown /api/* endpoints
   app.all('/api/*', (_req, res) => {
