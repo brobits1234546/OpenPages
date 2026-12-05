@@ -99,6 +99,11 @@ import { SettingsView } from '../components/SettingsView';
 import type { ProUpgradeReason } from '../components/ProUpgradeModal';
 import type { AudiobookPlayerController } from '../hooks/useAudiobookPlayer';
 import { BookDetailPage } from './BookDetailPage';
+import {
+  isDarkDashboardTheme,
+  normalizeDashboardTheme,
+  type DashboardTheme,
+} from '../constants/themes';
 
 type SidebarSection =
   | 'home'
@@ -114,7 +119,6 @@ type SidebarSection =
   | 'downloads'
   | 'settings';
 
-type DashboardTheme = 'dark' | 'light';
 type ReaderFontPref = 'literata' | 'merriweather' | 'lora' | 'georgia';
 type AlphabetOrder = 'asc' | 'desc';
 type TrendingShelfTab = 'Popular' | 'Top Read' | 'New';
@@ -366,7 +370,7 @@ function loadDashboardTheme(): DashboardTheme {
   try {
     window.localStorage.removeItem(LEGACY_THEME_STORAGE_KEY);
     const raw = window.localStorage.getItem(THEME_STORAGE_KEY);
-    if (raw === 'dark' || raw === 'light') return raw;
+    return normalizeDashboardTheme(raw);
   } catch {
     // Ignore storage error
   }
@@ -622,6 +626,14 @@ export function DashboardPage({
     }, 3600);
     return () => window.clearTimeout(timer);
   }, [showWelcomeAlert]);
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    document.documentElement.dataset.dashTheme = dashTheme;
+    return () => {
+      delete document.documentElement.dataset.dashTheme;
+    };
+  }, [dashTheme]);
 
   const selectDashboardTheme = (nextTheme: DashboardTheme) => {
     setDashTheme(nextTheme);
@@ -1697,10 +1709,13 @@ export function DashboardPage({
     );
   };
 
+  const isDarkTheme = isDarkDashboardTheme(dashTheme);
+
   return (
     <div
+      data-dash-theme={dashTheme}
       className={`${
-        dashTheme === 'dark' ? 'dark' : ''
+        isDarkTheme ? 'dark' : ''
       } min-h-dvh transition-colors duration-200`}
     >
       <div className="fixed inset-0 z-20 flex flex-col overflow-hidden bg-[#DFD9D3] dark:bg-[#0D0E11] text-[#141414] dark:text-[#F3F4F6] transition-colors duration-200 lg:static lg:inset-auto lg:z-auto lg:block lg:min-h-screen lg:overflow-visible">

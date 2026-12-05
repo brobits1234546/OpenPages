@@ -1269,8 +1269,19 @@ export function createApiApp(): express.Express {
     async (req: AuthenticatedRequest, res) => {
       try {
         const body = (req.body ?? {}) as Record<string, unknown>;
+        const dashThemeRaw = typeof body.dashTheme === 'string' ? body.dashTheme : 'light';
+        const validThemes: DbUserPreferences['dashTheme'][] = [
+          'light',
+          'cream',
+          'sage',
+          'dark',
+          'midnight',
+          'forest',
+        ];
         const prefs: DbUserPreferences = {
-          dashTheme: body.dashTheme === 'dark' ? 'dark' : 'light',
+          dashTheme: validThemes.includes(dashThemeRaw as DbUserPreferences['dashTheme'])
+            ? (dashThemeRaw as DbUserPreferences['dashTheme'])
+            : 'light',
           readerFont:
             body.readerFont === 'merriweather' ||
             body.readerFont === 'lora' ||

@@ -354,6 +354,7 @@ export default function App() {
     try {
       window.localStorage.removeItem('openpages_dashboard_theme_v1');
       window.localStorage.removeItem('openpages_dashboard_theme_v2');
+      delete document.documentElement.dataset.dashTheme;
     } catch {
       // Ignore storage error
     }

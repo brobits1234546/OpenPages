@@ -271,8 +271,32 @@ export interface DbOtpRow {
   created_at: number;
 }
 
+export type DbDashTheme =
+  | 'light'
+  | 'cream'
+  | 'sage'
+  | 'dark'
+  | 'midnight'
+  | 'forest';
+
+const VALID_DASH_THEMES = new Set<DbDashTheme>([
+  'light',
+  'cream',
+  'sage',
+  'dark',
+  'midnight',
+  'forest',
+]);
+
+export function normalizeDbDashTheme(raw: unknown): DbDashTheme {
+  if (typeof raw === 'string' && VALID_DASH_THEMES.has(raw as DbDashTheme)) {
+    return raw as DbDashTheme;
+  }
+  return 'light';
+}
+
 export interface DbUserPreferences {
-  dashTheme: 'dark' | 'light';
+  dashTheme: DbDashTheme;
   readerFont: 'literata' | 'merriweather' | 'lora' | 'georgia';
   fontScale: 'Standard' | 'Editorial' | 'Large';
   audioSpeed: '1.0x' | '1.25x' | '1.5x';
@@ -744,7 +768,7 @@ export async function getUserBundle(userId: string): Promise<{
   const prefRow = prefRes.rows[0];
   const reminderRow = reminderRes.rows[0];
   const preferences: DbUserPreferences = {
-    dashTheme: prefRow?.dash_theme === 'dark' ? 'dark' : 'light',
+    dashTheme: normalizeDbDashTheme(prefRow?.dash_theme),
     readerFont:
       prefRow?.reader_font === 'merriweather' ||
       prefRow?.reader_font === 'lora' ||

@@ -43,6 +43,11 @@ import {
   type UserEntitlements,
 } from '../services/userApi';
 import { BookCoverArt } from './BookCoverArt';
+import {
+  isDarkDashboardTheme,
+  normalizeDashboardTheme,
+  type DashboardTheme,
+} from '../constants/themes';
 
 interface SelectEditionDownloadModalProps {
   open: boolean;
@@ -57,13 +62,19 @@ interface SelectEditionDownloadModalProps {
 
 const GPU_EASE: [number, number, number, number] = [0.22, 1, 0.36, 1];
 
-function detectDashboardDarkMode(): boolean {
-  if (typeof document === 'undefined') return false;
-  if (document.querySelector('.dark')) return true;
+function detectDashboardTheme(): DashboardTheme {
+  if (typeof document === 'undefined') return 'light';
+  const attr =
+    document.documentElement.dataset.dashTheme ||
+    document.querySelector('[data-dash-theme]')?.getAttribute('data-dash-theme');
+  if (attr) return normalizeDashboardTheme(attr);
+  if (document.querySelector('.dark')) return 'dark';
   try {
-    return window.localStorage.getItem('openpages_dashboard_theme_v2') === 'dark';
+    return normalizeDashboardTheme(
+      window.localStorage.getItem('openpages_dashboard_theme_v2')
+    );
   } catch {
-    return false;
+    return 'light';
   }
 }
 
@@ -88,8 +99,8 @@ export function SelectEditionDownloadModal({
   );
   const [discoveryError, setDiscoveryError] = useState<string | null>(null);
   const [existingIds, setExistingIds] = useState<Set<string>>(() => new Set());
-  const [isDarkTheme, setIsDarkTheme] = useState<boolean>(() =>
-    detectDashboardDarkMode()
+  const [dashTheme, setDashTheme] = useState<DashboardTheme>(() =>
+    detectDashboardTheme()
   );
   const [checkingQuota, setCheckingQuota] = useState(false);
   const hadActiveJobRef = useRef(false);
@@ -107,7 +118,7 @@ export function SelectEditionDownloadModal({
   // Sync active theme so portaled drawer always matches dashboard light/dark mode
   useEffect(() => {
     if (!open) return;
-    setIsDarkTheme(detectDashboardDarkMode());
+    setDashTheme(detectDashboardTheme());
   }, [open]);
 
   // Sync active jobs and locally saved editions in real time
@@ -259,8 +270,10 @@ export function SelectEditionDownloadModal({
     return null;
   }
 
+  const isDarkTheme = isDarkDashboardTheme(dashTheme);
+
   return createPortal(
-    <div className={isDarkTheme ? 'dark' : ''}>
+    <div data-dash-theme={dashTheme} className={isDarkTheme ? 'dark' : ''}>
       <AnimatePresence>
         {open && (
           <div

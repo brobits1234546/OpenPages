@@ -25,6 +25,11 @@ import {
   type ReaderProfileView,
   type UserEntitlements,
 } from '../services/userApi';
+import {
+  DASHBOARD_THEMES,
+  isDarkDashboardTheme,
+  type DashboardTheme,
+} from '../constants/themes';
 
 type ReaderFontPref = 'literata' | 'merriweather' | 'lora' | 'georgia';
 type FontScalePref = 'Standard' | 'Editorial' | 'Large';
@@ -38,8 +43,8 @@ interface SettingsViewProps {
   onUpgradePro?: () => void;
   onProfileUpdated: (profile: ReaderProfileView) => void;
   onOpenProfile: () => void;
-  dashTheme: 'light' | 'dark';
-  onChangeDashTheme: (next: 'light' | 'dark') => void;
+  dashTheme: DashboardTheme;
+  onChangeDashTheme: (next: DashboardTheme) => void;
   readerFont: ReaderFontPref;
   onChangeReaderFont: (next: ReaderFontPref) => void;
   fontScale: FontScalePref;
@@ -201,7 +206,31 @@ export function SettingsView({
   const showProfilePrivacy = tabAllows('profile') && matches('profile', 'public', 'private', 'privacy', 'global', 'leaderboard', 'visibility', 'search');
   const showProfileSection = showProfilePhoto || showProfileIdentity || showProfilePrivacy;
 
-  const showAppearance = tabAllows('appearance') && matches('appearance', 'theme', 'dark', 'light', 'mode', 'color', 'display');
+  const showAppearance =
+    tabAllows('appearance') &&
+    matches(
+      'appearance',
+      'theme',
+      'themes',
+      'dark',
+      'light',
+      'warm',
+      'paper',
+      'cream',
+      'parchment',
+      'sepia',
+      'sage',
+      'green',
+      'obsidian',
+      'midnight',
+      'blue',
+      'navy',
+      'forest',
+      'olive',
+      'mode',
+      'color',
+      'display'
+    );
 
   const showFont = tabAllows('reading') && matches('reading', 'font', 'typeface', 'serif', 'literata', 'merriweather', 'lora', 'georgia');
   const showScale = tabAllows('reading') && matches('reading', 'size', 'scale', 'typography', 'text', 'standard', 'editorial', 'large');
@@ -754,7 +783,7 @@ export function SettingsView({
           {showAppearance && (
             <section className="space-y-5">
               <div className="pb-3 border-b border-[#141414]/12 dark:border-white/10 flex items-center gap-2.5">
-                {dashTheme === 'dark' ? (
+                {isDarkDashboardTheme(dashTheme) ? (
                   <Moon className="w-4 h-4 text-[#008C96] dark:text-[#29C8D3]" />
                 ) : (
                   <Sun className="w-4 h-4 text-[#008C96] dark:text-[#29C8D3]" />
@@ -769,75 +798,113 @@ export function SettingsView({
                   Interface &amp; Reader Theme
                 </p>
                 <p className="text-[12.5px] text-[#6E6860] dark:text-[#989288] mt-0.5">
-                  Applies to your dashboard and sets the default reader canvas.
+                  Choose from 6 reading &amp; workspace themes. Updates your dashboard and default reader canvas.
                 </p>
 
-                <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                  {/* Light Swatch */}
-                  <button
-                    type="button"
-                    onClick={() => onChangeDashTheme('light')}
-                    className={`group rounded-xl border p-4 text-left transition-all cursor-pointer ${
-                      dashTheme === 'light'
-                        ? 'border-[#141414] dark:border-[#F5F3EE] bg-white dark:bg-[#191715] ring-1 ring-[#141414] dark:ring-[#F5F3EE]'
-                        : 'border-[#DDD7CD] dark:border-[#2A2622] bg-white/60 dark:bg-[#151412] hover:border-[#8A847C]'
-                    }`}
-                  >
-                    <div className="h-16 rounded-lg border border-[#E2DDD6] bg-[#F5F2EE] p-3 flex flex-col justify-between">
-                      <div className="flex items-center justify-between">
-                        <span className="w-16 h-2 rounded-full bg-[#141414]" />
-                        <span className="w-4 h-2 rounded-full bg-[#00A9B5]" />
-                      </div>
-                      <div className="space-y-1.5">
-                        <span className="block w-full h-1.5 rounded-full bg-[#D8D2C8]" />
-                        <span className="block w-2/3 h-1.5 rounded-full bg-[#E3DDD5]" />
-                      </div>
-                    </div>
-                    <div className="mt-3 flex items-center justify-between">
-                      <div className="flex items-center gap-2">
-                        <Sun className="w-3.5 h-3.5 text-[#5E5952] dark:text-[#A49E94]" />
-                        <span className="text-[13.5px] font-bold text-[#141414] dark:text-[#F5F3EE]">
-                          Warm Paper
-                        </span>
-                      </div>
-                      {dashTheme === 'light' && (
-                        <Check className="w-4 h-4 text-[#008C96] dark:text-[#29C8D3]" />
-                      )}
-                    </div>
-                  </button>
+                <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                  {DASHBOARD_THEMES.map((theme) => {
+                    const active = dashTheme === theme.id;
+                    return (
+                      <button
+                        key={theme.id}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => onChangeDashTheme(theme.id)}
+                        className={`group rounded-xl border p-3.5 text-left transition-all cursor-pointer ${
+                          active
+                            ? 'border-[#141414] dark:border-[#F5F3EE] bg-white dark:bg-[#191715] ring-1 ring-[#141414] dark:ring-[#F5F3EE]'
+                            : 'border-[#DDD7CD] dark:border-[#2A2622] bg-white/60 dark:bg-[#151412] hover:border-[#8A847C]'
+                        }`}
+                      >
+                        <div
+                          className="h-[72px] rounded-lg border overflow-hidden flex"
+                          style={{
+                            backgroundColor: theme.preview.canvas,
+                            borderColor: theme.preview.border,
+                          }}
+                        >
+                          <div
+                            className="w-[28%] h-full p-2 flex flex-col justify-between border-r"
+                            style={{
+                              backgroundColor: theme.preview.sidebar,
+                              borderColor: theme.preview.border,
+                            }}
+                          >
+                            <div className="space-y-1.5">
+                              <span
+                                className="block w-full h-1.5 rounded-full"
+                                style={{ backgroundColor: theme.preview.ink }}
+                              />
+                              <span
+                                className="block w-4/5 h-1 rounded-full"
+                                style={{ backgroundColor: theme.preview.muted }}
+                              />
+                              <span
+                                className="block w-3/4 h-1 rounded-full"
+                                style={{ backgroundColor: theme.preview.muted }}
+                              />
+                            </div>
+                            <span
+                              className="block w-3/5 h-1 rounded-full opacity-75"
+                              style={{ backgroundColor: theme.preview.accent }}
+                            />
+                          </div>
 
-                  {/* Dark Swatch */}
-                  <button
-                    type="button"
-                    onClick={() => onChangeDashTheme('dark')}
-                    className={`group rounded-xl border p-4 text-left transition-all cursor-pointer ${
-                      dashTheme === 'dark'
-                        ? 'border-[#141414] dark:border-[#F5F3EE] bg-white dark:bg-[#191715] ring-1 ring-[#141414] dark:ring-[#F5F3EE]'
-                        : 'border-[#DDD7CD] dark:border-[#2A2622] bg-white/60 dark:bg-[#151412] hover:border-[#8A847C]'
-                    }`}
-                  >
-                    <div className="h-16 rounded-lg border border-[#2C2824] bg-[#141311] p-3 flex flex-col justify-between">
-                      <div className="flex items-center justify-between">
-                        <span className="w-16 h-2 rounded-full bg-[#F5F3EE]" />
-                        <span className="w-4 h-2 rounded-full bg-[#29C8D3]" />
-                      </div>
-                      <div className="space-y-1.5">
-                        <span className="block w-full h-1.5 rounded-full bg-[#2F2B27]" />
-                        <span className="block w-2/3 h-1.5 rounded-full bg-[#24211E]" />
-                      </div>
-                    </div>
-                    <div className="mt-3 flex items-center justify-between">
-                      <div className="flex items-center gap-2">
-                        <Moon className="w-3.5 h-3.5 text-[#5E5952] dark:text-[#A49E94]" />
-                        <span className="text-[13.5px] font-bold text-[#141414] dark:text-[#F5F3EE]">
-                          Obsidian Dark
-                        </span>
-                      </div>
-                      {dashTheme === 'dark' && (
-                        <Check className="w-4 h-4 text-[#008C96] dark:text-[#29C8D3]" />
-                      )}
-                    </div>
-                  </button>
+                          <div className="flex-1 p-2.5 flex flex-col justify-between">
+                            <div className="flex items-center justify-between gap-2">
+                              <span
+                                className="w-12 h-1.5 rounded-full"
+                                style={{ backgroundColor: theme.preview.ink }}
+                              />
+                              <span
+                                className="w-4 h-1.5 rounded-full"
+                                style={{ backgroundColor: theme.preview.accent }}
+                              />
+                            </div>
+
+                            <div
+                              className="rounded-md border p-2 space-y-1.5"
+                              style={{
+                                backgroundColor: theme.preview.surface,
+                                borderColor: theme.preview.border,
+                              }}
+                            >
+                              <span
+                                className="block w-full h-1.5 rounded-full opacity-80"
+                                style={{ backgroundColor: theme.preview.muted }}
+                              />
+                              <span
+                                className="block w-2/3 h-1.5 rounded-full opacity-65"
+                                style={{ backgroundColor: theme.preview.muted }}
+                              />
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="mt-3 flex items-center justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5">
+                              {theme.isDark ? (
+                                <Moon className="w-3.5 h-3.5 text-[#5E5952] dark:text-[#A49E94] shrink-0" />
+                              ) : (
+                                <Sun className="w-3.5 h-3.5 text-[#5E5952] dark:text-[#A49E94] shrink-0" />
+                              )}
+                              <span className="text-[13.5px] font-bold text-[#141414] dark:text-[#F5F3EE] truncate">
+                                {theme.name}
+                              </span>
+                            </div>
+                            <p className="text-[11.5px] text-[#7A746B] dark:text-[#928C82] mt-0.5 pl-5 truncate">
+                              {theme.subtitle}
+                            </p>
+                          </div>
+
+                          {active && (
+                            <Check className="w-4 h-4 text-[#008C96] dark:text-[#29C8D3] shrink-0" />
+                          )}
+                        </div>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
             </section>

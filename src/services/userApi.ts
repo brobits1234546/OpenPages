@@ -1,9 +1,10 @@
 import type { CatalogBook } from '../data/books';
 import type { SignedInUser } from '../components/Header';
 import type { SavedReadingState } from './archiveReaderApi';
+import type { DashboardTheme } from '../constants/themes';
 
 export interface UserPreferencesPayload {
-  dashTheme: 'dark' | 'light';
+  dashTheme: DashboardTheme;
   readerFont: 'literata' | 'merriweather' | 'lora' | 'georgia';
   fontScale: 'Standard' | 'Editorial' | 'Large';
   audioSpeed: '1.0x' | '1.25x' | '1.5x';

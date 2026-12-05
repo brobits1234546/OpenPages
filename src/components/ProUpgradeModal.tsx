@@ -19,6 +19,11 @@ import {
   type ProBillingCycle,
   type UserEntitlements,
 } from '../services/userApi';
+import {
+  isDarkDashboardTheme,
+  normalizeDashboardTheme,
+  type DashboardTheme,
+} from '../constants/themes';
 
 export type ProUpgradeReason = 'audiobook' | 'languages' | 'downloads' | 'general';
 
@@ -87,9 +92,20 @@ const REASON_COPY: Record<
   },
 };
 
-function detectDarkMode(): boolean {
-  if (typeof document === 'undefined') return false;
-  return Boolean(document.querySelector('.dark'));
+function detectActiveDashboardTheme(): DashboardTheme {
+  if (typeof document === 'undefined') return 'light';
+  const attr =
+    document.documentElement.dataset.dashTheme ||
+    document.querySelector('[data-dash-theme]')?.getAttribute('data-dash-theme');
+  if (attr) return normalizeDashboardTheme(attr);
+  if (document.querySelector('.dark')) return 'dark';
+  try {
+    return normalizeDashboardTheme(
+      window.localStorage.getItem('openpages_dashboard_theme_v2')
+    );
+  } catch {
+    return 'light';
+  }
 }
 
 export function ProUpgradeModal({
@@ -234,12 +250,13 @@ export function ProUpgradeModal({
 
   if (typeof document === 'undefined') return null;
 
-  const isDark = detectDarkMode();
+  const activeTheme = detectActiveDashboardTheme();
+  const isDark = isDarkDashboardTheme(activeTheme);
   const copy = REASON_COPY[reason] ?? REASON_COPY.general;
   const isProActive = upgradedNow || entitlements.isPro;
 
   return createPortal(
-    <div className={isDark ? 'dark' : ''}>
+    <div data-dash-theme={activeTheme} className={isDark ? 'dark' : ''}>
       <AnimatePresence>
         {open && (
           <div className="fixed inset-0 z-[130] flex items-center justify-center p-4 sm:p-6">

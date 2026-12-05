@@ -52,6 +52,10 @@ import {
   type EpubCandidate,
   type EpubTocItem,
 } from '../services/epubService';
+import {
+  getDashboardThemeOption,
+  normalizeDashboardTheme,
+} from '../constants/themes';
 
 type ReaderTheme = 'paper' | 'cream' | 'sage' | 'night';
 type ReaderFont = 'literata' | 'merriweather' | 'lora' | 'georgia';
@@ -273,8 +277,10 @@ function loadSavedReaderSize(): ReaderSize {
 
 function loadSavedReaderTheme(): ReaderTheme {
   try {
-    const dashTheme = window.localStorage.getItem('openpages_dashboard_theme_v2');
-    if (dashTheme === 'dark') return 'night';
+    const raw = window.localStorage.getItem('openpages_dashboard_theme_v2');
+    if (raw) {
+      return getDashboardThemeOption(normalizeDashboardTheme(raw)).readerTheme;
+    }
   } catch {
     // Ignore storage read error
   }

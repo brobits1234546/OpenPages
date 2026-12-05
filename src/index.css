@@ -92,3 +92,128 @@
     animation: none;
   }
 }
+
+/* Editorial Dashboard Themes (Warm Paper & Obsidian Dark use base Tailwind light/dark tokens) */
+[data-dash-theme="cream"] {
+  --dash-canvas: #EDE3D2;
+  --dash-canvas-bar: rgba(237, 227, 210, 0.96);
+  --dash-surface: #E3D6C0;
+  --dash-surface-elevated: #F8F2E7;
+  --dash-ink: #231B12;
+  --dash-accent: #9E5A1E;
+  --dash-accent-hover: #854914;
+}
+
+[data-dash-theme="sage"] {
+  --dash-canvas: #DCE5DC;
+  --dash-canvas-bar: rgba(220, 229, 220, 0.96);
+  --dash-surface: #CFE0CF;
+  --dash-surface-elevated: #EFF5EF;
+  --dash-ink: #162018;
+  --dash-accent: #247A58;
+  --dash-accent-hover: #1B6044;
+}
+
+[data-dash-theme="midnight"] {
+  --dash-canvas: #0B111B;
+  --dash-canvas-bar: rgba(11, 17, 27, 0.96);
+  --dash-surface: #131D2D;
+  --dash-surface-elevated: #18253A;
+  --dash-ink: #EAF0FA;
+  --dash-accent: #4F9CF0;
+  --dash-accent-hover: #3B84D6;
+}
+
+[data-dash-theme="forest"] {
+  --dash-canvas: #0D1511;
+  --dash-canvas-bar: rgba(13, 21, 17, 0.96);
+  --dash-surface: #14221B;
+  --dash-surface-elevated: #1A2B22;
+  --dash-ink: #EAF2EC;
+  --dash-accent: #42B883;
+  --dash-accent-hover: #339C6D;
+}
+
+/* Light editorial theme surfaces (Parchment & Studio Sage) */
+:is([data-dash-theme="cream"], [data-dash-theme="sage"]) [class*="bg-[#DFD9D3]"] {
+  background-color: var(--dash-canvas);
+}
+
+:is([data-dash-theme="cream"], [data-dash-theme="sage"]) :is(header, nav)[class*="bg-[#DFD9D3]"] {
+  background-color: var(--dash-canvas-bar);
+}
+
+:is([data-dash-theme="cream"], [data-dash-theme="sage"]) [class*="bg-[#ECE7E2]"],
+:is([data-dash-theme="cream"], [data-dash-theme="sage"]) [class*="bg-[#EAE5DD]"] {
+  background-color: var(--dash-surface);
+}
+
+:is([data-dash-theme="cream"], [data-dash-theme="sage"]) [class*="bg-[#F4F0EC]"] {
+  background-color: var(--dash-surface-elevated);
+}
+
+:is([data-dash-theme="cream"], [data-dash-theme="sage"]) [class*="text-[#141414]"] {
+  color: var(--dash-ink);
+}
+
+:is([data-dash-theme="cream"], [data-dash-theme="sage"]) [class*="text-[#008C96]"],
+:is([data-dash-theme="cream"], [data-dash-theme="sage"]) [class*="text-[#00A9B5]"] {
+  color: var(--dash-accent);
+}
+
+:is([data-dash-theme="cream"], [data-dash-theme="sage"]) [class*="bg-[#00A9B5]"] {
+  background-color: var(--dash-accent);
+}
+
+:is([data-dash-theme="cream"], [data-dash-theme="sage"]) [class*="accent-[#00A9B5]"] {
+  accent-color: var(--dash-accent);
+}
+
+/* Dark editorial theme surfaces (Midnight Ink & Deep Forest) */
+:is([data-dash-theme="midnight"], [data-dash-theme="forest"]) [class*="dark:bg-[#0D0E11]"] {
+  background-color: var(--dash-canvas);
+}
+
+:is([data-dash-theme="midnight"], [data-dash-theme="forest"]) :is(header, nav)[class*="dark:bg-[#0D0E11]"] {
+  background-color: var(--dash-canvas-bar);
+}
+
+:is([data-dash-theme="midnight"], [data-dash-theme="forest"]) [class*="dark:bg-[#15171D]"],
+:is([data-dash-theme="midnight"], [data-dash-theme="forest"]) [class*="dark:bg-[#161513]"],
+:is([data-dash-theme="midnight"], [data-dash-theme="forest"]) [class*="dark:bg-[#151412]"],
+:is([data-dash-theme="midnight"], [data-dash-theme="forest"]) [class*="dark:bg-[#17191F]"],
+:is([data-dash-theme="midnight"], [data-dash-theme="forest"]) [class*="dark:bg-[#141311]"],
+:is([data-dash-theme="midnight"], [data-dash-theme="forest"]) [class*="dark:bg-[#1C1A17]"] {
+  background-color: var(--dash-surface);
+}
+
+:is([data-dash-theme="midnight"], [data-dash-theme="forest"]) [class*="dark:bg-[#191C24]"],
+:is([data-dash-theme="midnight"], [data-dash-theme="forest"]) [class*="dark:bg-[#1B1E26]"],
+:is([data-dash-theme="midnight"], [data-dash-theme="forest"]) [class*="dark:bg-[#191715]"],
+:is([data-dash-theme="midnight"], [data-dash-theme="forest"]) [class*="dark:bg-[#1E2129]"],
+:is([data-dash-theme="midnight"], [data-dash-theme="forest"]) [class*="dark:bg-[#2B2824]"],
+:is([data-dash-theme="midnight"], [data-dash-theme="forest"]) [class*="dark:bg-[#161614]"],
+:is([data-dash-theme="midnight"], [data-dash-theme="forest"]) [class*="dark:bg-[#171614]"] {
+  background-color: var(--dash-surface-elevated);
+}
+
+:is([data-dash-theme="midnight"], [data-dash-theme="forest"]) [class*="dark:text-[#29C8D3]"],
+:is([data-dash-theme="midnight"], [data-dash-theme="forest"]) [class*="dark:text-[#00A9B5]"] {
+  color: var(--dash-accent);
+}
+
+:is([data-dash-theme="midnight"], [data-dash-theme="forest"]) [class*="dark:bg-[#00A9B5]"],
+:is([data-dash-theme="midnight"], [data-dash-theme="forest"]) [class*="bg-[#00A9B5]"] {
+  background-color: var(--dash-accent);
+}
+
+:is([data-dash-theme="midnight"], [data-dash-theme="forest"]) [class*="dark:border-[#00A9B5]"],
+:is([data-dash-theme="midnight"], [data-dash-theme="forest"]) [class*="dark:focus-within:border-[#00A9B5]"],
+:is([data-dash-theme="midnight"], [data-dash-theme="forest"]) [class*="dark:hover:border-[#00A9B5]"] {
+  border-color: var(--dash-accent);
+}
+
+:is([data-dash-theme="midnight"], [data-dash-theme="forest"]) [class*="accent-[#00A9B5]"] {
+  accent-color: var(--dash-accent);
+}
+
