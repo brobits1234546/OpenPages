@@ -25,6 +25,7 @@ import {
 } from './services/archiveReaderApi';
 import { hydrateReaderSearchesFromServer } from './services/searchFeedService';
 import {
+  DEFAULT_FREE_ENTITLEMENTS,
   fetchUserLibraryData,
   hasMemoryAuthToken,
   logoutServerSession,
@@ -35,8 +36,13 @@ import {
   syncRemoveBookFromDb,
   syncRemoveReadingProgressFromDb,
   syncSaveBookToDb,
+  type UserEntitlements,
   type UserPreferencesPayload,
 } from './services/userApi';
+import {
+  ProUpgradeModal,
+  type ProUpgradeReason,
+} from './components/ProUpgradeModal';
 
 export default function App() {
   const [signedInUser, setSignedInUser] = useState<SignedInUser | null>(null);
@@ -75,6 +81,28 @@ export default function App() {
     }
     return null;
   });
+  const [pendingChapaRef, setPendingChapaRef] = useState<string | null>(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const ref = params.get('chapa_ref')?.trim();
+      if (ref) {
+        params.delete('chapa_ref');
+        const qs = params.toString();
+        const nextUrl = `${window.location.pathname}${qs ? `?${qs}` : ''}${window.location.hash}`;
+        window.history.replaceState({}, '', nextUrl);
+        return ref;
+      }
+    } catch {
+      // Ignore query parse error
+    }
+    return null;
+  });
+  const [entitlements, setEntitlements] = useState<UserEntitlements>(
+    DEFAULT_FREE_ENTITLEMENTS
+  );
+  const [proModalOpen, setProModalOpen] = useState(false);
+  const [proModalReason, setProModalReason] = useState<ProUpgradeReason>('general');
+  const [pendingUpgradeAfterLogin, setPendingUpgradeAfterLogin] = useState(false);
   const [currentRoute, setCurrentRoute] = useState<PageRoute>(() =>
     authErrorNotice || pendingDashboardSection === 'history' ? 'login' : 'home'
   );
@@ -141,6 +169,9 @@ export default function App() {
       if (bundle.preferences) {
         setSyncedPrefs(bundle.preferences);
       }
+      if (bundle.entitlements) {
+        setEntitlements(bundle.entitlements);
+      }
       const targetUserKey = userIdOverride || signedInUser?.email;
       if (targetUserKey && bundle.searchHistory) {
         hydrateReaderSearchesFromServer(targetUserKey.toLowerCase(), bundle.searchHistory);
@@ -158,6 +189,9 @@ export default function App() {
         if (!active) return;
         if (res?.user) {
           setSignedInUser(res.user);
+          if (res.entitlements) {
+            setEntitlements(res.entitlements);
+          }
           setCurrentRoute('dashboard');
           void hydrateFromDatabase(res.user.email);
         }
@@ -169,6 +203,21 @@ export default function App() {
       active = false;
     };
   }, [hydrateFromDatabase]);
+
+  // Auto-open Chapa verification or pending Pro upgrade modal once authenticated
+  useEffect(() => {
+    if (!signedInUser) return;
+    if (pendingChapaRef) {
+      setProModalReason('general');
+      setProModalOpen(true);
+      return;
+    }
+    if (pendingUpgradeAfterLogin) {
+      setPendingUpgradeAfterLogin(false);
+      setProModalReason('general');
+      setProModalOpen(true);
+    }
+  }, [signedInUser, pendingChapaRef, pendingUpgradeAfterLogin]);
 
   // Register live Turso database progress sync whenever signed in
   useEffect(() => {
@@ -223,6 +272,11 @@ export default function App() {
     setReadingBookId(id);
   };
 
+  const openProUpgradeModal = useCallback((reason: ProUpgradeReason = 'general') => {
+    setProModalReason(reason);
+    setProModalOpen(true);
+  }, []);
+
   const handleRequestListenBook = (id: BookCoverId) => {
     if (!signedInUser) {
       setPendingListenBookId(id);
@@ -230,6 +284,10 @@ export default function App() {
       setPendingDownloadBookId(null);
       setSelectedBookId(null);
       setCurrentRoute('login');
+      return;
+    }
+    if (!entitlements.canUseAudiobooks) {
+      openProUpgradeModal('audiobook');
       return;
     }
     const targetBook = bookMap[id];
@@ -255,6 +313,10 @@ export default function App() {
   };
 
   const handleAddBookToQueue = (book: CatalogBook) => {
+    if (signedInUser && !entitlements.canUseAudiobooks) {
+      openProUpgradeModal('audiobook');
+      return;
+    }
     registerBooks([book]);
     void audioPlayer.enqueueBook(book);
   };
@@ -272,9 +334,6 @@ export default function App() {
     setReadingBookId(nextBookToRead ?? null);
     setCurrentRoute('dashboard');
     void hydrateFromDatabase(user.email);
-    if (nextBookToListen && bookMap[nextBookToListen]) {
-      void audioPlayer.playBook(bookMap[nextBookToListen]);
-    }
   };
 
   const handleSignOut = async () => {
@@ -288,6 +347,10 @@ export default function App() {
       // Ignore storage error
     }
     setSignedInUser(null);
+    setEntitlements(DEFAULT_FREE_ENTITLEMENTS);
+    setProModalOpen(false);
+    setPendingChapaRef(null);
+    setPendingUpgradeAfterLogin(false);
     setSyncedPrefs(null);
     setSavedIds(['first-90-days', 'atomic-habits']);
     setSelectedBookId(null);
@@ -305,6 +368,7 @@ export default function App() {
       setPendingReadBookId(null);
       setPendingListenBookId(null);
       setPendingDownloadBookId(null);
+      setPendingUpgradeAfterLogin(false);
     }
     if (signedInUser) {
       setCurrentRoute('dashboard');
@@ -412,6 +476,9 @@ export default function App() {
             >
               <DashboardPage
                 user={signedInUser}
+                entitlements={entitlements}
+                onEntitlementsChange={setEntitlements}
+                onOpenProUpgrade={openProUpgradeModal}
                 bookMap={bookMap}
                 savedIds={savedIds}
                 selectedBookId={selectedBookId}
@@ -484,7 +551,16 @@ export default function App() {
                         onExplore={scrollToCatalog}
                         onSelectBook={setSelectedBookId}
                       />
-                      <TrendingSection onStartFree={() => handleNavigate('login')} />
+                      <TrendingSection
+                        onStartFree={() => {
+                          setPendingUpgradeAfterLogin(false);
+                          handleNavigate('login');
+                        }}
+                        onUpgradePro={() => {
+                          setPendingUpgradeAfterLogin(true);
+                          handleNavigate('login');
+                        }}
+                      />
                       <HomeCuratedCatalog
                         searchQuery={searchQuery}
                         onClearSearch={() => setSearchQuery('')}
@@ -512,7 +588,9 @@ export default function App() {
                           handleNavigate(route);
                         }}
                         authNotice={
-                          pendingReadBookId
+                          pendingUpgradeAfterLogin
+                            ? 'Sign in or create an account to upgrade to OpenPages Pro.'
+                            : pendingReadBookId
                             ? 'Sign in or create an account to read this book.'
                             : pendingListenBookId
                             ? 'Sign in or create an account to listen to this audiobook.'
@@ -533,6 +611,24 @@ export default function App() {
             </>
           )}
         </div>
+
+        {signedInUser && (
+          <ProUpgradeModal
+            open={proModalOpen}
+            reason={proModalReason}
+            entitlements={entitlements}
+            initialVerifyRef={pendingChapaRef}
+            onClose={() => {
+              setProModalOpen(false);
+              setPendingChapaRef(null);
+            }}
+            onUpgraded={(nextEntitlements) => {
+              setEntitlements(nextEntitlements);
+              setPendingChapaRef(null);
+              setSyncVersion((v) => v + 1);
+            }}
+          />
+        )}
       </div>
     </MotionConfig>
   );

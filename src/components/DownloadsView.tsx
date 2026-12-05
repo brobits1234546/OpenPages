@@ -32,10 +32,13 @@ import {
   type LocalDownloadMetadata,
 } from '../services/downloadService';
 import { formatEpubSize } from '../services/epubService';
+import type { UserEntitlements } from '../services/userApi';
 import { BookCoverArt } from './BookCoverArt';
 import { TiltBookCard } from './TiltBookCard';
 
 interface DownloadsViewProps {
+  entitlements?: UserEntitlements;
+  onUpgradePro?: () => void;
   onOpenBook: (book: CatalogBook) => void;
   onReadBook: (bookId: BookCoverId) => void;
   onBrowseBooks: () => void;
@@ -65,6 +68,8 @@ function getSourceKindLabel(kind: DownloadSourceKind): string {
 }
 
 export function DownloadsView({
+  entitlements,
+  onUpgradePro,
   onOpenBook,
   onReadBook,
   onBrowseBooks,
@@ -244,14 +249,36 @@ export function DownloadsView({
 
         <div className="sm:pl-6">
           <div className="text-[12px] font-medium text-[#5A5651] dark:text-[#9CA3AF]">
-            Local Storage
+            {entitlements?.isPro ? 'Download Plan' : 'Weekly Quota'}
           </div>
-          <div className="font-display font-bold text-[24px] sm:text-[28px] leading-none text-[#141414] dark:text-[#F9FAFB] tabular-nums mt-1.5">
-            {totalBytes > 0 ? formatEpubSize(totalBytes) : '0 B'}
-          </div>
-          <div className="text-[12px] text-[#6A655F] dark:text-[#9CA3AF] mt-1">
-            Saved on this device
-          </div>
+          {entitlements?.isPro ? (
+            <>
+              <div className="font-display font-bold text-[24px] sm:text-[28px] leading-none bg-gradient-to-r from-[#008C96] via-[#0284C7] to-[#D97706] dark:from-[#29C8D3] dark:via-[#38BDF8] dark:to-[#FBBF24] bg-clip-text text-transparent mt-1.5">
+                Unlimited
+              </div>
+              <div className="text-[12px] text-[#6A655F] dark:text-[#9CA3AF] mt-1 tabular-nums">
+                OpenPages Pro · {totalBytes > 0 ? formatEpubSize(totalBytes) : '0 B'} saved
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="font-display font-bold text-[24px] sm:text-[28px] leading-none text-[#141414] dark:text-[#F9FAFB] tabular-nums mt-1.5">
+                {entitlements?.weeklyDownloadsUsed ?? 0} / {entitlements?.weeklyDownloadLimit ?? 4}
+              </div>
+              <div className="text-[12px] text-[#6A655F] dark:text-[#9CA3AF] mt-1 flex flex-wrap items-center gap-x-2">
+                <span>Free Plan</span>
+                {onUpgradePro && (
+                  <button
+                    type="button"
+                    onClick={onUpgradePro}
+                    className="font-semibold text-[#008C96] dark:text-[#29C8D3] hover:underline cursor-pointer"
+                  >
+                    Unlock Unlimited
+                  </button>
+                )}
+              </div>
+            </>
+          )}
         </div>
       </div>
 

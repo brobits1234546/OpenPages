@@ -38,11 +38,18 @@ import {
   type LocalDownloadMetadata,
 } from '../services/downloadService';
 import { formatEpubSize } from '../services/epubService';
+import {
+  syncDownloadCountToDb,
+  type UserEntitlements,
+} from '../services/userApi';
 import { BookCoverArt } from './BookCoverArt';
 
 interface SelectEditionDownloadModalProps {
   open: boolean;
   details: FullBookDetails;
+  entitlements?: UserEntitlements;
+  onEntitlementsChange?: (next: UserEntitlements) => void;
+  onRequireProUpgrade?: () => void;
   onClose: () => void;
   onOpenDownloads?: () => void;
   onDownloadComplete?: (record: LocalDownloadMetadata) => void;
@@ -63,6 +70,9 @@ function detectDashboardDarkMode(): boolean {
 export function SelectEditionDownloadModal({
   open,
   details,
+  entitlements,
+  onEntitlementsChange,
+  onRequireProUpgrade,
   onClose,
   onOpenDownloads,
   onDownloadComplete,
@@ -81,7 +91,16 @@ export function SelectEditionDownloadModal({
   const [isDarkTheme, setIsDarkTheme] = useState<boolean>(() =>
     detectDashboardDarkMode()
   );
+  const [checkingQuota, setCheckingQuota] = useState(false);
   const hadActiveJobRef = useRef(false);
+
+  const isPro = Boolean(entitlements?.isPro);
+  const weeklyLimit = entitlements?.weeklyDownloadLimit ?? 4;
+  const weeklyUsed = entitlements?.weeklyDownloadsUsed ?? 0;
+  const weeklyRemaining = isPro
+    ? null
+    : Math.max(0, entitlements?.weeklyDownloadsRemaining ?? weeklyLimit - weeklyUsed);
+  const isAtFreeLimit = !isPro && weeklyRemaining !== null && weeklyRemaining <= 0;
 
   const targetFileName = buildCorrectEpubFilename(details.book.title);
 
@@ -170,10 +189,41 @@ export function SelectEditionDownloadModal({
   const anyActiveJob = selectedJob ?? activeJobs[0] ?? null;
   const isDownloadingSelected = selectedJob?.status === 'downloading';
 
-  const handleStartDownload = () => {
-    if (!selectedEdition) return;
+  const handleStartDownload = async () => {
+    if (!selectedEdition || checkingQuota) return;
+    if (isAtFreeLimit) {
+      onClose();
+      onRequireProUpgrade?.();
+      return;
+    }
+
     setDiscoveryError(null);
     setCompletedRecord(null);
+    setCheckingQuota(true);
+
+    try {
+      const quotaRes = await syncDownloadCountToDb({
+        increment: true,
+        bookId: details.book.id,
+      });
+      if (quotaRes.entitlements) {
+        onEntitlementsChange?.(quotaRes.entitlements);
+      }
+    } catch (err) {
+      const typedErr = err as Error & { code?: string; status?: number };
+      setCheckingQuota(false);
+      if (typedErr.code === 'PRO_REQUIRED' || typedErr.status === 403) {
+        onClose();
+        onRequireProUpgrade?.();
+        return;
+      }
+      setDiscoveryError(
+        typedErr.message || 'Could not verify download quota right now.'
+      );
+      return;
+    }
+
+    setCheckingQuota(false);
     hadActiveJobRef.current = true;
 
     void downloadBookEditionAsEpub(details, selectedEdition)
@@ -251,7 +301,11 @@ export function SelectEditionDownloadModal({
                       Select Edition
                     </h2>
                     <p className="text-[13.5px] font-semibold leading-snug text-[#2F2C28] dark:text-[#CBD5E1] mt-1">
-                      Pick an edition to download and save locally
+                      {isPro
+                        ? 'Unlimited offline EPUB downloads · OpenPages Pro'
+                        : isAtFreeLimit
+                        ? 'Free weekly download limit reached (4 / 4)'
+                        : `${weeklyRemaining} of ${weeklyLimit} weekly downloads left on Free Plan`}
                     </p>
                   </div>
                 </div>

@@ -12,6 +12,7 @@ import {
   Moon,
   Search,
   Send,
+  Sparkles,
   Sun,
   Trash2,
   Type,
@@ -23,6 +24,7 @@ import type { SignedInUser } from './Header';
 import {
   updateMyProfile,
   type ReaderProfileView,
+  type UserEntitlements,
 } from '../services/userApi';
 
 type ReaderFontPref = 'literata' | 'merriweather' | 'lora' | 'georgia';
@@ -33,6 +35,8 @@ type SettingsSectionTab = 'all' | 'profile' | 'appearance' | 'reading' | 'remind
 interface SettingsViewProps {
   user: SignedInUser;
   myProfile: ReaderProfileView | null;
+  entitlements?: UserEntitlements;
+  onUpgradePro?: () => void;
   onProfileUpdated: (profile: ReaderProfileView) => void;
   onOpenProfile: () => void;
   dashTheme: 'light' | 'dark';
@@ -128,6 +132,8 @@ async function compressAvatarFile(file: File): Promise<string> {
 export function SettingsView({
   user,
   myProfile,
+  entitlements,
+  onUpgradePro,
   onProfileUpdated,
   onOpenProfile,
   dashTheme,
@@ -205,7 +211,7 @@ export function SettingsView({
   const showReadingSection = showFont || showScale || showSpeed || showGoal;
 
   const showReminders = tabAllows('reminders') && matches('email', 'reminder', 'unfinished', 'notification', 'alert', '2 days', 'two days', 'send');
-  const showSupportAccount = tabAllows('account') && matches('support', 'help', 'contact', 'account', 'email', 'sign out', 'logout', 'session');
+  const showSupportAccount = tabAllows('account') && matches('support', 'help', 'contact', 'account', 'email', 'sign out', 'logout', 'session', 'plan', 'pro', 'subscription', 'chapa', 'billing', 'upgrade');
 
   const hasAnyMatch =
     showProfileSection ||
@@ -1069,13 +1075,62 @@ export function SettingsView({
             </section>
           )}
 
-          {/* 5. Support & Account */}
+          {/* 5. Plan, Support & Account */}
           {showSupportAccount && (
             <section className="space-y-6">
               <div className="pb-3 border-b border-[#141414]/12 dark:border-white/10">
                 <h2 className="font-display text-[20px] font-bold tracking-[-0.02em] text-[#141414] dark:text-[#F5F3EE]">
-                  Support &amp; Account
+                  Plan, Support &amp; Account
                 </h2>
+              </div>
+
+              {/* OpenPages Plan & Chapa Subscription Panel */}
+              <div
+                className={
+                  entitlements?.isPro
+                    ? 'relative overflow-hidden rounded-xl border border-[#00A9B5]/35 dark:border-[#38BDF8]/30 bg-gradient-to-br from-[#00A9B5]/[0.11] via-[#38BDF8]/[0.07] to-[#F59E0B]/[0.11] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4'
+                    : 'rounded-xl border border-[#D8D2C8] dark:border-[#2B2723] bg-white/75 dark:bg-[#161513] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4'
+                }
+              >
+                {entitlements?.isPro && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute inset-x-0 top-0 h-[3px] bg-gradient-to-r from-[#00A9B5] via-[#38BDF8] to-[#F59E0B]"
+                  />
+                )}
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <Sparkles className="w-4 h-4 text-[#00A9B5] shrink-0" />
+                    <p className="text-[15px] font-display font-bold text-[#141414] dark:text-[#F5F3EE]">
+                      {entitlements?.isPro ? 'OpenPages Pro' : 'Free Plan'}
+                    </p>
+                  </div>
+                  <p className="text-[12.5px] text-[#66605A] dark:text-[#9E978D] mt-1">
+                    {entitlements?.isPro
+                      ? `Audiobooks, unlimited downloads, multi-language books & gradient profile active${
+                          entitlements.proExpiresAt
+                            ? ` until ${new Date(entitlements.proExpiresAt).toLocaleDateString(
+                                undefined,
+                                { month: 'short', day: 'numeric', year: 'numeric' }
+                              )}`
+                            : ''
+                        }.`
+                      : `${entitlements?.weeklyDownloadsUsed ?? 0} of ${
+                          entitlements?.weeklyDownloadLimit ?? 4
+                        } weekly downloads used. Upgrade via Chapa for audiobooks, unlimited downloads & multiple languages.`}
+                  </p>
+                </div>
+
+                {onUpgradePro && !entitlements?.isPro && (
+                  <button
+                    type="button"
+                    onClick={onUpgradePro}
+                    className="h-10 px-4 rounded-lg bg-gradient-to-r from-[#008C96] via-[#0284C7] to-[#D97706] text-white text-[13px] font-semibold inline-flex items-center gap-1.5 hover:brightness-105 transition-all whitespace-nowrap shrink-0 self-start sm:self-auto cursor-pointer"
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    <span>Upgrade to Pro</span>
+                  </button>
+                )}
               </div>
 
               <SupportContactPanel userName={user.name} userEmail={user.email} />

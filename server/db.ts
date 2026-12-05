@@ -183,6 +183,39 @@ export async function ensureDatabaseSchema(): Promise<void> {
         )`,
         `CREATE INDEX IF NOT EXISTS idx_site_reviews_created
           ON site_reviews (created_at DESC)`,
+        `CREATE TABLE IF NOT EXISTS user_subscriptions (
+          user_id TEXT PRIMARY KEY,
+          plan_tier TEXT NOT NULL DEFAULT 'free',
+          status TEXT NOT NULL DEFAULT 'inactive',
+          chapa_reference TEXT NOT NULL DEFAULT '',
+          merchant_reference TEXT NOT NULL DEFAULT '',
+          amount_paid REAL NOT NULL DEFAULT 0,
+          currency TEXT NOT NULL DEFAULT 'ETB',
+          started_at INTEGER NOT NULL DEFAULT 0,
+          expires_at INTEGER NOT NULL DEFAULT 0,
+          updated_at INTEGER NOT NULL
+        )`,
+        `CREATE TABLE IF NOT EXISTS chapa_transactions (
+          merchant_reference TEXT PRIMARY KEY,
+          chapa_reference TEXT NOT NULL DEFAULT '',
+          user_id TEXT NOT NULL,
+          amount REAL NOT NULL,
+          currency TEXT NOT NULL,
+          status TEXT NOT NULL DEFAULT 'pending',
+          checkout_url TEXT NOT NULL DEFAULT '',
+          created_at INTEGER NOT NULL,
+          verified_at INTEGER NOT NULL DEFAULT 0
+        )`,
+        `CREATE INDEX IF NOT EXISTS idx_chapa_transactions_user
+          ON chapa_transactions (user_id, created_at DESC)`,
+        `CREATE TABLE IF NOT EXISTS user_download_events (
+          id TEXT PRIMARY KEY,
+          user_id TEXT NOT NULL,
+          book_id TEXT NOT NULL DEFAULT '',
+          created_at INTEGER NOT NULL
+        )`,
+        `CREATE INDEX IF NOT EXISTS idx_user_download_events_window
+          ON user_download_events (user_id, created_at DESC)`,
       ],
       'write'
     );
@@ -624,6 +657,7 @@ export async function getUserBundle(userId: string): Promise<{
   readingProgress: Record<string, Record<string, unknown>>;
   preferences: DbUserPreferences;
   searchHistory: DbSearchHistoryEntry[];
+  entitlements: DbUserEntitlements;
 }> {
   await ensureDatabaseSchema();
   const db = getDbClient();
@@ -743,7 +777,8 @@ export async function getUserBundle(userId: string): Promise<{
     });
   }
 
-  return { savedBookIds, savedBooks, readingProgress, preferences, searchHistory };
+  const entitlements = await getUserEntitlements(userId);
+  return { savedBookIds, savedBooks, readingProgress, preferences, searchHistory, entitlements };
 }
 
 export async function upsertSavedBook(
@@ -1164,6 +1199,7 @@ export interface DbReaderProfileView {
   bio: string;
   avatarUrl: string;
   isPublic: boolean;
+  isPro: boolean;
   joinedAt: number;
   isOwnProfile?: boolean;
   likedByMe: boolean;
@@ -1179,6 +1215,7 @@ export interface DbGlobalReaderRow {
   username: string;
   bio: string;
   avatarUrl: string;
+  isPro: boolean;
   joinedAt: number;
   finishedBooks: number;
   inProgressBooks: number;
@@ -1507,6 +1544,7 @@ export async function getGlobalTopReaders(
   const safeLimit = Math.min(100, Math.max(1, Math.round(limit)));
   const viewerId = viewerUserId || '';
 
+  const now = Date.now();
   const res = await db.execute({
     sql: `SELECT
             u.id AS user_id,
@@ -1516,6 +1554,7 @@ export async function getGlobalTopReaders(
             up.bio AS bio,
             up.avatar_url AS avatar_url,
             up.downloads_count AS downloads_count,
+            CASE WHEN sub.plan_tier = 'pro' AND sub.status = 'active' AND sub.expires_at > ? THEN 1 ELSE 0 END AS is_pro,
             COALESCE(rp_stats.finished_books, 0) AS finished_books,
             COALESCE(rp_stats.in_progress_books, 0) AS in_progress_books,
             COALESCE(rp_stats.total_pages_read, 0) AS total_pages_read,
@@ -1524,6 +1563,7 @@ export async function getGlobalTopReaders(
             CASE WHEN my_like.liker_user_id IS NOT NULL THEN 1 ELSE 0 END AS liked_by_me
           FROM users u
           INNER JOIN user_profiles up ON up.user_id = u.id
+          LEFT JOIN user_subscriptions sub ON sub.user_id = u.id
           LEFT JOIN (
             SELECT
               user_id,
@@ -1552,7 +1592,7 @@ export async function getGlobalTopReaders(
             COALESCE(lib_stats.favorite_count, 0) DESC,
             u.created_at ASC
           LIMIT ?`,
-    args: [viewerId, safeLimit],
+    args: [now, viewerId, safeLimit],
   });
 
   return res.rows.map((row, idx) => ({
@@ -1561,6 +1601,7 @@ export async function getGlobalTopReaders(
     username: String(row.username || 'reader'),
     bio: String(row.bio ?? ''),
     avatarUrl: String(row.avatar_url ?? ''),
+    isPro: Number(row.is_pro ?? 0) === 1,
     joinedAt: Number(row.joined_at ?? Date.now()),
     finishedBooks: Number(row.finished_books ?? 0),
     inProgressBooks: Number(row.in_progress_books ?? 0),
@@ -1594,6 +1635,7 @@ export async function searchPublicReaders(
   const pattern = `%${trimmed.replace(/[%_]/g, '')}%`;
   const viewerId = viewerUserId || '';
 
+  const now = Date.now();
   const res = await db.execute({
     sql: `SELECT
             u.id AS user_id,
@@ -1603,6 +1645,7 @@ export async function searchPublicReaders(
             up.bio AS bio,
             up.avatar_url AS avatar_url,
             up.downloads_count AS downloads_count,
+            CASE WHEN sub.plan_tier = 'pro' AND sub.status = 'active' AND sub.expires_at > ? THEN 1 ELSE 0 END AS is_pro,
             COALESCE(rp_stats.finished_books, 0) AS finished_books,
             COALESCE(rp_stats.in_progress_books, 0) AS in_progress_books,
             COALESCE(rp_stats.total_pages_read, 0) AS total_pages_read,
@@ -1611,6 +1654,7 @@ export async function searchPublicReaders(
             CASE WHEN my_like.liker_user_id IS NOT NULL THEN 1 ELSE 0 END AS liked_by_me
           FROM users u
           INNER JOIN user_profiles up ON up.user_id = u.id
+          LEFT JOIN user_subscriptions sub ON sub.user_id = u.id
           LEFT JOIN (
             SELECT
               user_id,
@@ -1639,7 +1683,7 @@ export async function searchPublicReaders(
             COALESCE(rp_stats.finished_books, 0) DESC,
             u.created_at ASC
           LIMIT ?`,
-    args: [viewerId, pattern, pattern, trimmed, `${trimmed}%`, safeLimit],
+    args: [now, viewerId, pattern, pattern, trimmed, `${trimmed}%`, safeLimit],
   });
 
   return res.rows.map((row) => {
@@ -1650,6 +1694,7 @@ export async function searchPublicReaders(
       username: String(row.username || 'reader'),
       bio: String(row.bio ?? ''),
       avatarUrl: String(row.avatar_url ?? ''),
+      isPro: Number(row.is_pro ?? 0) === 1,
       joinedAt: Number(row.joined_at ?? Date.now()),
       finishedBooks: Number(row.finished_books ?? 0),
       inProgressBooks: Number(row.in_progress_books ?? 0),
@@ -1684,7 +1729,7 @@ export async function getReaderProfileView(
     return { privateProfile: true };
   }
 
-  const [progRes, libRes, likesRes, myLikeRes, leaderboard] = await Promise.all([
+  const [progRes, libRes, likesRes, myLikeRes, leaderboard, entitlements] = await Promise.all([
     db.execute({
       sql: `SELECT book_id, page_index, total_pages, chapter_title, title, author, cover_url, accent_hex, progress_pct, status, updated_at
             FROM reading_progress
@@ -1710,6 +1755,7 @@ export async function getReaderProfileView(
       args: [targetUserId, viewerUserId],
     }),
     getGlobalTopReaders(100, viewerUserId),
+    getUserEntitlements(targetUserId),
   ]);
 
   let finishedBooks = 0;
@@ -1791,6 +1837,7 @@ export async function getReaderProfileView(
     bio: profile.bio,
     avatarUrl: profile.avatarUrl,
     isPublic: profile.isPublic,
+    isPro: entitlements.isPro,
     joinedAt: user.created_at,
     isOwnProfile,
     likedByMe,
@@ -1975,5 +2022,278 @@ export async function getPublicPlatformStats(): Promise<DbPublicPlatformStats> {
     totalBooksDownloaded: Math.max(0, Number(downloadsRes.rows[0]?.total ?? 0)),
   };
 }
+
+// ---------------------------------------------------------------------------
+// OpenPages Pro Subscriptions, Chapa Billing Transactions & Download Quota
+// ---------------------------------------------------------------------------
+
+export const FREE_WEEKLY_DOWNLOAD_LIMIT = 4;
+const ROLLING_WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+
+export interface DbUserEntitlements {
+  planTier: 'free' | 'pro';
+  isPro: boolean;
+  proExpiresAt: number | null;
+  weeklyDownloadsUsed: number;
+  weeklyDownloadLimit: number | null;
+  weeklyDownloadsRemaining: number | null;
+  canUseAudiobooks: boolean;
+  canUseMultiLanguage: boolean;
+}
+
+export interface DbChapaTransaction {
+  merchantReference: string;
+  chapaReference: string;
+  userId: string;
+  amount: number;
+  currency: string;
+  status: 'pending' | 'success' | 'failed';
+  checkoutUrl: string;
+  createdAt: number;
+  verifiedAt: number;
+}
+
+export async function getUserEntitlements(
+  userId: string
+): Promise<DbUserEntitlements> {
+  await ensureDatabaseSchema();
+  const db = getDbClient();
+  const now = Date.now();
+  const weekStart = now - ROLLING_WEEK_MS;
+
+  const [subRes, dlRes] = await Promise.all([
+    db.execute({
+      sql: `SELECT plan_tier, status, expires_at
+            FROM user_subscriptions
+            WHERE user_id = ?
+            LIMIT 1`,
+      args: [userId],
+    }),
+    db.execute({
+      sql: `SELECT COUNT(*) AS cnt
+            FROM user_download_events
+            WHERE user_id = ? AND created_at >= ?`,
+      args: [userId, weekStart],
+    }),
+  ]);
+
+  const subRow = subRes.rows[0];
+  const expiresAt = subRow ? Number(subRow.expires_at ?? 0) : 0;
+  const isPro = Boolean(
+    subRow &&
+      String(subRow.plan_tier) === 'pro' &&
+      String(subRow.status) === 'active' &&
+      expiresAt > now
+  );
+
+  const weeklyDownloadsUsed = Math.max(0, Number(dlRes.rows[0]?.cnt ?? 0));
+  const weeklyDownloadLimit = isPro ? null : FREE_WEEKLY_DOWNLOAD_LIMIT;
+  const weeklyDownloadsRemaining = isPro
+    ? null
+    : Math.max(0, FREE_WEEKLY_DOWNLOAD_LIMIT - weeklyDownloadsUsed);
+
+  return {
+    planTier: isPro ? 'pro' : 'free',
+    isPro,
+    proExpiresAt: isPro ? expiresAt : null,
+    weeklyDownloadsUsed,
+    weeklyDownloadLimit,
+    weeklyDownloadsRemaining,
+    canUseAudiobooks: isPro,
+    canUseMultiLanguage: isPro,
+  };
+}
+
+export async function createPendingChapaTransaction(input: {
+  merchantReference: string;
+  chapaReference?: string;
+  userId: string;
+  amount: number;
+  currency: string;
+  checkoutUrl: string;
+}): Promise<void> {
+  await ensureDatabaseSchema();
+  const db = getDbClient();
+  const now = Date.now();
+
+  await db.execute({
+    sql: `INSERT INTO chapa_transactions (
+            merchant_reference, chapa_reference, user_id, amount, currency,
+            status, checkout_url, created_at, verified_at
+          )
+          VALUES (?, ?, ?, ?, ?, 'pending', ?, ?, 0)
+          ON CONFLICT(merchant_reference) DO UPDATE SET
+            chapa_reference = excluded.chapa_reference,
+            checkout_url = excluded.checkout_url`,
+    args: [
+      input.merchantReference,
+      input.chapaReference || '',
+      input.userId,
+      input.amount,
+      input.currency.toUpperCase(),
+      input.checkoutUrl,
+      now,
+    ],
+  });
+}
+
+export async function findChapaTransaction(
+  reference: string
+): Promise<DbChapaTransaction | null> {
+  await ensureDatabaseSchema();
+  const db = getDbClient();
+  const cleaned = reference.trim();
+  if (!cleaned) return null;
+
+  const res = await db.execute({
+    sql: `SELECT merchant_reference, chapa_reference, user_id, amount, currency,
+                 status, checkout_url, created_at, verified_at
+          FROM chapa_transactions
+          WHERE merchant_reference = ? OR chapa_reference = ?
+          LIMIT 1`,
+    args: [cleaned, cleaned],
+  });
+
+  const row = res.rows[0];
+  if (!row) return null;
+
+  const statusRaw = String(row.status || 'pending');
+  const status: 'pending' | 'success' | 'failed' =
+    statusRaw === 'success' || statusRaw === 'failed' ? statusRaw : 'pending';
+
+  return {
+    merchantReference: String(row.merchant_reference),
+    chapaReference: String(row.chapa_reference ?? ''),
+    userId: String(row.user_id),
+    amount: Number(row.amount ?? 0),
+    currency: String(row.currency || 'ETB').toUpperCase(),
+    status,
+    checkoutUrl: String(row.checkout_url ?? ''),
+    createdAt: Number(row.created_at ?? 0),
+    verifiedAt: Number(row.verified_at ?? 0),
+  };
+}
+
+export async function markChapaTransactionStatus(input: {
+  merchantReference: string;
+  status: 'pending' | 'success' | 'failed';
+  chapaReference?: string;
+}): Promise<void> {
+  await ensureDatabaseSchema();
+  const db = getDbClient();
+  const verifiedAt = input.status === 'success' ? Date.now() : 0;
+
+  await db.execute({
+    sql: `UPDATE chapa_transactions
+          SET status = ?,
+              chapa_reference = CASE WHEN ? != '' THEN ? ELSE chapa_reference END,
+              verified_at = CASE WHEN ? > 0 THEN ? ELSE verified_at END
+          WHERE merchant_reference = ?`,
+    args: [
+      input.status,
+      input.chapaReference || '',
+      input.chapaReference || '',
+      verifiedAt,
+      verifiedAt,
+      input.merchantReference,
+    ],
+  });
+}
+
+export async function activateUserProSubscription(input: {
+  userId: string;
+  merchantReference: string;
+  chapaReference?: string;
+  amountPaid: number;
+  currency: string;
+  durationDays?: number;
+}): Promise<DbUserEntitlements> {
+  await ensureDatabaseSchema();
+  const db = getDbClient();
+  const now = Date.now();
+  const durationMs = (input.durationDays ?? 30) * 24 * 60 * 60 * 1000;
+
+  const existing = await db.execute({
+    sql: `SELECT expires_at FROM user_subscriptions WHERE user_id = ? LIMIT 1`,
+    args: [input.userId],
+  });
+  const currentExpiry = Number(existing.rows[0]?.expires_at ?? 0);
+  const baseStart = currentExpiry > now ? currentExpiry : now;
+  const nextExpiry = baseStart + durationMs;
+
+  await db.execute({
+    sql: `INSERT INTO user_subscriptions (
+            user_id, plan_tier, status, chapa_reference, merchant_reference,
+            amount_paid, currency, started_at, expires_at, updated_at
+          )
+          VALUES (?, 'pro', 'active', ?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(user_id) DO UPDATE SET
+            plan_tier = 'pro',
+            status = 'active',
+            chapa_reference = excluded.chapa_reference,
+            merchant_reference = excluded.merchant_reference,
+            amount_paid = excluded.amount_paid,
+            currency = excluded.currency,
+            expires_at = excluded.expires_at,
+            updated_at = excluded.updated_at`,
+    args: [
+      input.userId,
+      input.chapaReference || '',
+      input.merchantReference,
+      input.amountPaid,
+      input.currency.toUpperCase(),
+      now,
+      nextExpiry,
+      now,
+    ],
+  });
+
+  return getUserEntitlements(input.userId);
+}
+
+export async function recordDownloadEventWithQuota(
+  userId: string,
+  bookId: string
+): Promise<{
+  allowed: boolean;
+  downloadsCount: number;
+  entitlements: DbUserEntitlements;
+}> {
+  await ensureDatabaseSchema();
+  const db = getDbClient();
+
+  const currentEntitlements = await getUserEntitlements(userId);
+  if (
+    !currentEntitlements.isPro &&
+    currentEntitlements.weeklyDownloadsUsed >= FREE_WEEKLY_DOWNLOAD_LIMIT
+  ) {
+    const user = await findUserById(userId);
+    const profile = user
+      ? await ensureUserProfile({ id: user.id, name: user.name, email: user.email })
+      : null;
+    return {
+      allowed: false,
+      downloadsCount: profile?.downloadsCount ?? 0,
+      entitlements: currentEntitlements,
+    };
+  }
+
+  const eventId = `dl_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+  await db.execute({
+    sql: `INSERT INTO user_download_events (id, user_id, book_id, created_at)
+          VALUES (?, ?, ?, ?)`,
+    args: [eventId, userId, bookId.slice(0, 120), Date.now()],
+  });
+
+  const downloadsCount = await recordUserDownloadCount(userId, { increment: true });
+  const updatedEntitlements = await getUserEntitlements(userId);
+
+  return {
+    allowed: true,
+    downloadsCount,
+    entitlements: updatedEntitlements,
+  };
+}
+
 
 

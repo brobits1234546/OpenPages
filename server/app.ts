@@ -17,11 +17,13 @@ import {
   type SessionTokenPayload,
 } from './auth.ts';
 import {
+  activateUserProSubscription,
   clearReadingProgressForUser,
   clearUserSearchHistory,
   consumeOtpChallenge,
   countRecentOtpChallenges,
   createOrActivateUser,
+  createPendingChapaTransaction,
   createSiteReview,
   createUserSession,
   deleteReadingProgressBook,
@@ -29,6 +31,7 @@ import {
   ensureDatabaseSchema,
   ensureUserProfile,
   findActiveSession,
+  findChapaTransaction,
   findOtpChallengeById,
   findUserByEmail,
   findUserById,
@@ -38,11 +41,14 @@ import {
   getReaderProfileView,
   getUnfinishedBooksForUser,
   getUserBundle,
+  getUserEntitlements,
   incrementOtpAttempts,
   insertOtpChallenge,
   isTursoConfigured,
   listSiteReviews,
+  markChapaTransactionStatus,
   markReadingReminderSent,
+  recordDownloadEventWithQuota,
   recordUserDownloadCount,
   removeSavedBook,
   revokeAllUserSessions,
@@ -61,6 +67,16 @@ import {
   type DbUserPreferences,
   type DbUserRow,
 } from './db.ts';
+import {
+  PRO_PLAN_DURATION_DAYS,
+  PRO_PLAN_PRICE_ETB,
+  PRO_PLAN_PRICE_USD,
+  getChapaConfigStatus,
+  initializeChapaCheckout,
+  verifyChapaTransaction,
+  verifyChapaWebhookSignature,
+  type SupportedChapaCurrency,
+} from './chapa.ts';
 import {
   getSupportEmailAddress,
   isSmtpConfigured,
@@ -518,11 +534,14 @@ export function createApiApp(): express.Express {
   // Health & config status (never exposes secrets)
   app.get('/api/health', (_req, res) => {
     res.setHeader('Cache-Control', 'no-store');
+    const chapa = getChapaConfigStatus();
     res.json({
       ok: true,
       dbMode: isTursoConfigured() ? 'turso' : 'local',
       emailConfigured: isSmtpConfigured(),
       workosConfigured: isWorkosConfigured(),
+      chapaConfigured: chapa.configured,
+      chapaMode: chapa.mode,
       supportEmail: getSupportEmailAddress(),
     });
   });
@@ -1051,9 +1070,10 @@ export function createApiApp(): express.Express {
   app.get('/api/auth/workos/callback/', handleWorkosCallback);
 
   // Restore authenticated user session cleanly
-  app.get('/api/auth/me', requireAuth, (req: AuthenticatedRequest, res) => {
+  app.get('/api/auth/me', requireAuth, async (req: AuthenticatedRequest, res) => {
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
     const authUser = req.authUser!;
+    const entitlements = await getUserEntitlements(authUser.sub).catch(() => null);
     res.json({
       token: req.rawToken,
       user: {
@@ -1061,7 +1081,9 @@ export function createApiApp(): express.Express {
         name: authUser.name,
         email: authUser.email,
         provider: authUser.provider,
+        isPro: entitlements?.isPro ?? false,
       },
+      entitlements,
     });
   });
 
@@ -1630,21 +1652,302 @@ export function createApiApp(): express.Express {
       const userId = req.authUser!.sub;
       const body = (req.body || {}) as Record<string, unknown>;
       const increment = body.increment === true;
+      const bookId =
+        typeof body.bookId === 'string' ? sanitizeBookId(body.bookId) || 'book' : 'book';
       const minCount =
         typeof body.minCount === 'number' && Number.isFinite(body.minCount)
           ? Math.max(0, Math.min(5000, Math.round(body.minCount)))
           : undefined;
 
-      const downloadsCount = await recordUserDownloadCount(userId, {
-        increment,
-        minCount,
-      });
-      res.json({ ok: true, downloadsCount });
+      if (increment) {
+        const result = await recordDownloadEventWithQuota(userId, bookId);
+        if (!result.allowed) {
+          res.status(403).json({
+            ok: false,
+            code: 'PRO_REQUIRED',
+            error:
+              'Free Plan allows up to 4 book downloads per week. Upgrade to OpenPages Pro for unlimited downloads.',
+            downloadsCount: result.downloadsCount,
+            entitlements: result.entitlements,
+          });
+          return;
+        }
+        res.json({
+          ok: true,
+          downloadsCount: result.downloadsCount,
+          entitlements: result.entitlements,
+        });
+        return;
+      }
+
+      const [downloadsCount, entitlements] = await Promise.all([
+        recordUserDownloadCount(userId, { increment: false, minCount }),
+        getUserEntitlements(userId),
+      ]);
+      res.json({ ok: true, downloadsCount, entitlements });
     } catch (err) {
       console.error('[user/downloads-record POST]', err);
       res.status(500).json({ error: 'Could not sync download count.' });
     }
   });
+
+  // -------------------------------------------------------------------------
+  // OpenPages Pro Subscription & Chapa Billing Endpoints
+  // -------------------------------------------------------------------------
+
+  app.get('/api/user/entitlements', requireAuth, async (req: AuthenticatedRequest, res) => {
+    try {
+      res.setHeader('Cache-Control', 'no-store');
+      const entitlements = await getUserEntitlements(req.authUser!.sub);
+      const chapa = getChapaConfigStatus();
+      res.json({
+        entitlements,
+        chapa: {
+          configured: chapa.configured,
+          mode: chapa.mode,
+        },
+        pricing: {
+          usd: PRO_PLAN_PRICE_USD,
+          etb: PRO_PLAN_PRICE_ETB,
+          durationDays: PRO_PLAN_DURATION_DAYS,
+        },
+      });
+    } catch (err) {
+      console.error('[user/entitlements GET]', err);
+      res.status(500).json({ error: 'Could not load subscription status.' });
+    }
+  });
+
+  app.post(
+    '/api/billing/chapa/initialize',
+    requireAuth,
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        res.setHeader('Cache-Control', 'no-store');
+        const authUser = req.authUser!;
+        const body = (req.body || {}) as Record<string, unknown>;
+        const rawCurrency =
+          typeof body.currency === 'string' ? body.currency.trim().toUpperCase() : 'ETB';
+        const currency: SupportedChapaCurrency = rawCurrency === 'USD' ? 'USD' : 'ETB';
+
+        const origin = resolveRequestOrigin(req);
+        const init = await initializeChapaCheckout({
+          email: authUser.email,
+          fullName: authUser.name,
+          origin,
+          currency,
+        });
+
+        await createPendingChapaTransaction({
+          merchantReference: init.merchantReference,
+          chapaReference: init.chapaReference,
+          userId: authUser.sub,
+          amount: init.amount,
+          currency: init.currency,
+          checkoutUrl: init.checkoutUrl,
+        });
+
+        res.json({
+          ok: true,
+          merchantReference: init.merchantReference,
+          checkoutUrl: init.checkoutUrl,
+          amount: init.amount,
+          currency: init.currency,
+          mode: init.mode,
+        });
+      } catch (err) {
+        console.error('[billing/chapa/initialize POST]', err);
+        const message =
+          err instanceof Error && err.message
+            ? err.message
+            : 'Could not initialize Chapa checkout right now.';
+        res.status(502).json({ error: message });
+      }
+    }
+  );
+
+  app.get(
+    '/api/billing/chapa/verify/:ref',
+    requireAuth,
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        res.setHeader('Cache-Control', 'no-store');
+        const authUser = req.authUser!;
+        const rawRef = String(req.params.ref || '').trim();
+        if (!/^[A-Za-z0-9._-]{4,64}$/.test(rawRef)) {
+          res.status(400).json({ error: 'Invalid payment reference.' });
+          return;
+        }
+
+        const tx = await findChapaTransaction(rawRef);
+        if (!tx || tx.userId !== authUser.sub) {
+          res.status(404).json({ error: 'Payment transaction not found for this account.' });
+          return;
+        }
+
+        // Idempotent shortcut if already verified & activated
+        if (tx.status === 'success') {
+          const entitlements = await getUserEntitlements(authUser.sub);
+          res.json({
+            ok: true,
+            verified: true,
+            status: 'success',
+            message: 'OpenPages Pro is active on your account.',
+            entitlements,
+          });
+          return;
+        }
+
+        const verifyRef = tx.chapaReference || tx.merchantReference;
+        const verified = await verifyChapaTransaction(verifyRef);
+
+        if (!verified.verified) {
+          if (verified.status === 'failed') {
+            await markChapaTransactionStatus({
+              merchantReference: tx.merchantReference,
+              status: 'failed',
+            });
+          }
+          const entitlements = await getUserEntitlements(authUser.sub);
+          res.json({
+            ok: false,
+            verified: false,
+            status: verified.status,
+            message: verified.message || 'Payment has not completed yet.',
+            entitlements,
+          });
+          return;
+        }
+
+        // Server-side integrity check: amount & currency must match our stored checkout record
+        if (
+          verified.amount !== undefined &&
+          Math.abs(verified.amount - tx.amount) > 0.05
+        ) {
+          res.status(409).json({
+            ok: false,
+            verified: false,
+            error: 'Verified payment amount does not match the OpenPages Pro plan.',
+          });
+          return;
+        }
+        if (verified.currency && verified.currency !== tx.currency) {
+          res.status(409).json({
+            ok: false,
+            verified: false,
+            error: 'Verified payment currency does not match the checkout session.',
+          });
+          return;
+        }
+
+        await markChapaTransactionStatus({
+          merchantReference: tx.merchantReference,
+          status: 'success',
+          chapaReference: verified.chapaReference || tx.chapaReference,
+        });
+
+        const entitlements = await activateUserProSubscription({
+          userId: tx.userId,
+          merchantReference: tx.merchantReference,
+          chapaReference: verified.chapaReference || tx.chapaReference,
+          amountPaid: tx.amount,
+          currency: tx.currency,
+          durationDays: PRO_PLAN_DURATION_DAYS,
+        });
+
+        res.json({
+          ok: true,
+          verified: true,
+          status: 'success',
+          message: 'Payment verified. Welcome to OpenPages Pro.',
+          entitlements,
+        });
+      } catch (err) {
+        console.error('[billing/chapa/verify GET]', err);
+        res.status(500).json({ error: 'Could not verify Chapa payment right now.' });
+      }
+    }
+  );
+
+  const handleChapaCallback = async (req: Request, res: Response) => {
+    try {
+      const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<
+        string,
+        unknown
+      >;
+      const sigHeader =
+        (typeof req.headers['x-chapa-signature'] === 'string' &&
+          req.headers['x-chapa-signature']) ||
+        (typeof req.headers['chapa-signature'] === 'string' &&
+          req.headers['chapa-signature']) ||
+        undefined;
+
+      if (sigHeader && req.method === 'POST') {
+        const rawBody = JSON.stringify(body);
+        if (!verifyChapaWebhookSignature(rawBody, sigHeader)) {
+          res.status(401).json({ ok: false, error: 'Invalid webhook signature.' });
+          return;
+        }
+      }
+
+      const rawRef =
+        (typeof body.merchant_reference === 'string' && body.merchant_reference) ||
+        (typeof body.tx_ref === 'string' && body.tx_ref) ||
+        (typeof body.trx_ref === 'string' && body.trx_ref) ||
+        (typeof body.chapa_reference === 'string' && body.chapa_reference) ||
+        (typeof req.query.trx_ref === 'string' && req.query.trx_ref) ||
+        (typeof req.query.tx_ref === 'string' && req.query.tx_ref) ||
+        (typeof req.query.merchant_reference === 'string' && req.query.merchant_reference) ||
+        '';
+
+      const cleanRef = rawRef.trim();
+      if (!/^[A-Za-z0-9._-]{4,64}$/.test(cleanRef)) {
+        res.status(200).json({ ok: true, ignored: true });
+        return;
+      }
+
+      const tx = await findChapaTransaction(cleanRef);
+      if (!tx) {
+        res.status(200).json({ ok: true, ignored: true });
+        return;
+      }
+
+      if (tx.status === 'success') {
+        res.status(200).json({ ok: true, alreadyProcessed: true });
+        return;
+      }
+
+      // Always re-verify directly against Chapa API before granting Pro
+      const verified = await verifyChapaTransaction(tx.chapaReference || tx.merchantReference);
+      if (
+        verified.verified &&
+        (verified.amount === undefined || Math.abs(verified.amount - tx.amount) <= 0.05) &&
+        (!verified.currency || verified.currency === tx.currency)
+      ) {
+        await markChapaTransactionStatus({
+          merchantReference: tx.merchantReference,
+          status: 'success',
+          chapaReference: verified.chapaReference || tx.chapaReference,
+        });
+        await activateUserProSubscription({
+          userId: tx.userId,
+          merchantReference: tx.merchantReference,
+          chapaReference: verified.chapaReference || tx.chapaReference,
+          amountPaid: tx.amount,
+          currency: tx.currency,
+          durationDays: PRO_PLAN_DURATION_DAYS,
+        });
+      }
+
+      res.status(200).json({ ok: true });
+    } catch (err) {
+      console.error('[billing/chapa/callback]', err);
+      res.status(200).json({ ok: false });
+    }
+  };
+
+  app.post('/api/billing/chapa/callback', handleChapaCallback);
+  app.get('/api/billing/chapa/callback', handleChapaCallback);
 
   app.get('/api/global/readers', requireAuth, async (req: AuthenticatedRequest, res) => {
     try {

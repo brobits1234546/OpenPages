@@ -7,9 +7,13 @@ const MARQUEE_ITEMS = Array.from({ length: 12 }, (_, index) => index);
 
 interface TrendingSectionProps {
   onStartFree?: () => void;
+  onUpgradePro?: () => void;
 }
 
-export function TrendingSection({ onStartFree }: TrendingSectionProps) {
+export function TrendingSection({
+  onStartFree,
+  onUpgradePro,
+}: TrendingSectionProps) {
   const [bellNotified, setBellNotified] = useState(false);
   const [bellRingCount, setBellRingCount] = useState(0);
 
@@ -69,8 +73,11 @@ export function TrendingSection({ onStartFree }: TrendingSectionProps) {
         </div>
       </motion.div>
 
-      {/* Free, Monthly (Blurred), and Yearly (Blurred) Plans Directly Under the Marquee */}
-      <LandingPlansSection onStartFree={onStartFree ?? (() => {})} />
+      {/* Free Plan & OpenPages Pro Plan Directly Under the Marquee */}
+      <LandingPlansSection
+        onStartFree={onStartFree ?? (() => {})}
+        onUpgradePro={onUpgradePro ?? onStartFree ?? (() => {})}
+      />
 
       {/* Editorial Statement & Dual-Square Action Cluster */}
       <div className="pt-8 sm:pt-10 lg:pt-12 flex flex-col sm:flex-row sm:items-center justify-between gap-7 sm:gap-10">

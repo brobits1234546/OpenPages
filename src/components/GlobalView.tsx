@@ -35,10 +35,12 @@ function ReaderAvatar({
   name,
   avatarUrl,
   size = 'md',
+  isPro = false,
 }: {
   name: string;
   avatarUrl: string;
   size?: 'xs' | 'sm' | 'md' | 'lg';
+  isPro?: boolean;
 }) {
   const dims =
     size === 'xs'
@@ -49,9 +51,13 @@ function ReaderAvatar({
       ? 'w-12 h-12 text-[15px]'
       : 'w-11 h-11 text-[14px]';
 
-  return (
+  const avatar = (
     <div
-      className={`${dims} rounded-full overflow-hidden shrink-0 ring-1 ring-[#141414]/12 dark:ring-white/15 bg-[#141414] dark:bg-[#F2EFE9] flex items-center justify-center`}
+      className={`${dims} rounded-full overflow-hidden shrink-0 ${
+        isPro
+          ? 'ring-2 ring-white dark:ring-[#161513]'
+          : 'ring-1 ring-[#141414]/12 dark:ring-white/15'
+      } bg-[#141414] dark:bg-[#F2EFE9] flex items-center justify-center`}
     >
       {avatarUrl ? (
         <img
@@ -64,6 +70,13 @@ function ReaderAvatar({
           {getInitials(name)}
         </span>
       )}
+    </div>
+  );
+
+  if (!isPro) return avatar;
+  return (
+    <div className="p-[2px] rounded-full bg-gradient-to-tr from-[#00A9B5] via-[#38BDF8] to-[#F59E0B] shrink-0">
+      {avatar}
     </div>
   );
 }
@@ -367,8 +380,18 @@ export function GlobalView({
             return (
               <article
                 key={reader.userId}
-                className="group rounded-xl border border-[#E2DDD6] dark:border-[#282521] bg-white dark:bg-[#161513] hover:border-[#141414]/45 dark:hover:border-white/25 transition-colors flex flex-col justify-between p-5"
+                className={`group relative overflow-hidden rounded-xl border transition-colors flex flex-col justify-between p-5 ${
+                  reader.isPro
+                    ? 'border-[#00A9B5]/35 dark:border-[#38BDF8]/30 bg-gradient-to-br from-white via-[#F3FAFB] to-[#FEF8EE] dark:from-[#161513] dark:via-[#121A1E] dark:to-[#1D1811] hover:border-[#00A9B5]/70'
+                    : 'border-[#E2DDD6] dark:border-[#282521] bg-white dark:bg-[#161513] hover:border-[#141414]/45 dark:hover:border-white/25'
+                }`}
               >
+                {reader.isPro && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute inset-x-0 top-0 h-[2.5px] bg-gradient-to-r from-[#00A9B5] via-[#38BDF8] to-[#F59E0B]"
+                  />
+                )}
                 {/* Clickable Profile Region */}
                 <button
                   type="button"
@@ -381,12 +404,18 @@ export function GlobalView({
                         name={reader.name}
                         avatarUrl={reader.avatarUrl}
                         size="lg"
+                        isPro={Boolean(reader.isPro)}
                       />
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5">
                           <h2 className="font-display text-[16px] font-bold text-[#141414] dark:text-[#F5F3EE] truncate group-hover:underline underline-offset-3">
                             {reader.name}
                           </h2>
+                          {reader.isPro && (
+                            <span className="text-[10.5px] font-extrabold uppercase tracking-[0.1em] bg-gradient-to-r from-[#008C96] via-[#0284C7] to-[#D97706] dark:from-[#29C8D3] dark:via-[#38BDF8] dark:to-[#FBBF24] bg-clip-text text-transparent shrink-0">
+                              PRO
+                            </span>
+                          )}
                           {isMe && (
                             <span className="text-[11px] font-semibold text-[#008C96] dark:text-[#29C8D3] shrink-0">
                               (You)

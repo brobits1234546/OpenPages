@@ -20,12 +20,35 @@ export interface SearchHistoryEntryPayload {
   lastSearchedAt: number;
 }
 
+export interface UserEntitlements {
+  planTier: 'free' | 'pro';
+  isPro: boolean;
+  proExpiresAt: number | null;
+  weeklyDownloadsUsed: number;
+  weeklyDownloadLimit: number | null;
+  weeklyDownloadsRemaining: number | null;
+  canUseAudiobooks: boolean;
+  canUseMultiLanguage: boolean;
+}
+
+export const DEFAULT_FREE_ENTITLEMENTS: UserEntitlements = {
+  planTier: 'free',
+  isPro: false,
+  proExpiresAt: null,
+  weeklyDownloadsUsed: 0,
+  weeklyDownloadLimit: 4,
+  weeklyDownloadsRemaining: 4,
+  canUseAudiobooks: false,
+  canUseMultiLanguage: false,
+};
+
 export interface UserDataBundle {
   savedBookIds: string[];
   savedBooks: CatalogBook[];
   readingProgress: Record<string, SavedReadingState>;
   preferences: UserPreferencesPayload;
   searchHistory?: SearchHistoryEntryPayload[];
+  entitlements?: UserEntitlements;
 }
 
 export interface HealthStatus {
@@ -33,6 +56,8 @@ export interface HealthStatus {
   dbMode: 'turso' | 'local';
   emailConfigured: boolean;
   workosConfigured?: boolean;
+  chapaConfigured?: boolean;
+  chapaMode?: 'test' | 'live' | 'unconfigured';
   supportEmail: string;
 }
 
@@ -89,12 +114,14 @@ export async function getServerHealth(): Promise<HealthStatus> {
 export async function restoreAuthSession(): Promise<{
   user: SignedInUser;
   token: string;
+  entitlements?: UserEntitlements | null;
 } | null> {
   try {
-    const res = await apiFetch<{ user: SignedInUser; token: string }>(
-      '/api/auth/me',
-      { method: 'GET', cache: 'no-store' }
-    );
+    const res = await apiFetch<{
+      user: SignedInUser;
+      token: string;
+      entitlements?: UserEntitlements | null;
+    }>('/api/auth/me', { method: 'GET', cache: 'no-store' });
     if (res?.token && res?.user) {
       setMemoryAuthToken(res.token);
       return res;
@@ -388,6 +415,7 @@ export interface ReaderProfileView {
   bio: string;
   avatarUrl: string;
   isPublic: boolean;
+  isPro?: boolean;
   joinedAt: number;
   isOwnProfile?: boolean;
   likedByMe: boolean;
@@ -403,6 +431,7 @@ export interface GlobalReaderRow {
   username: string;
   bio: string;
   avatarUrl: string;
+  isPro?: boolean;
   joinedAt: number;
   finishedBooks: number;
   inProgressBooks: number;
@@ -441,16 +470,79 @@ export async function updateMyProfile(payload: {
 export async function syncDownloadCountToDb(payload: {
   increment?: boolean;
   minCount?: number;
-}): Promise<number> {
-  if (!memoryAuthToken) return 0;
-  const res = await apiFetch<{ ok: boolean; downloadsCount: number }>(
-    '/api/user/downloads-record',
+  bookId?: string;
+}): Promise<{ downloadsCount: number; entitlements?: UserEntitlements }> {
+  if (!memoryAuthToken) return { downloadsCount: 0 };
+  const res = await apiFetch<{
+    ok: boolean;
+    downloadsCount: number;
+    entitlements?: UserEntitlements;
+  }>('/api/user/downloads-record', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+  return {
+    downloadsCount: res.downloadsCount,
+    entitlements: res.entitlements,
+  };
+}
+
+export interface EntitlementsResponse {
+  entitlements: UserEntitlements;
+  chapa: {
+    configured: boolean;
+    mode: 'test' | 'live' | 'unconfigured';
+  };
+  pricing: {
+    usd: number;
+    etb: number;
+    durationDays: number;
+  };
+}
+
+export async function fetchUserEntitlements(): Promise<EntitlementsResponse> {
+  return apiFetch<EntitlementsResponse>('/api/user/entitlements', {
+    method: 'GET',
+    cache: 'no-store',
+  });
+}
+
+export interface ChapaInitResponse {
+  ok: boolean;
+  merchantReference: string;
+  checkoutUrl: string;
+  amount: number;
+  currency: 'ETB' | 'USD';
+  mode: 'test' | 'live';
+}
+
+export async function initializeChapaProCheckout(
+  currency: 'ETB' | 'USD' = 'ETB'
+): Promise<ChapaInitResponse> {
+  return apiFetch<ChapaInitResponse>('/api/billing/chapa/initialize', {
+    method: 'POST',
+    body: JSON.stringify({ currency }),
+  });
+}
+
+export interface ChapaVerifyResponse {
+  ok: boolean;
+  verified: boolean;
+  status: 'success' | 'pending' | 'failed';
+  message?: string;
+  entitlements?: UserEntitlements;
+}
+
+export async function verifyChapaProPayment(
+  reference: string
+): Promise<ChapaVerifyResponse> {
+  return apiFetch<ChapaVerifyResponse>(
+    `/api/billing/chapa/verify/${encodeURIComponent(reference.trim())}`,
     {
-      method: 'POST',
-      body: JSON.stringify(payload),
+      method: 'GET',
+      cache: 'no-store',
     }
   );
-  return res.downloadsCount;
 }
 
 export async function searchGlobalReaders(query: string): Promise<GlobalReaderRow[]> {

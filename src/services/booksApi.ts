@@ -20,6 +20,53 @@ const ACCENT_PALETTE = [
   '#181A1F',
 ];
 
+export type BookLanguageCode =
+  | 'eng'
+  | 'spa'
+  | 'fre'
+  | 'ger'
+  | 'amh'
+  | 'ara'
+  | 'por'
+  | 'ita'
+  | 'jpn'
+  | 'rus'
+  | 'chi'
+  | 'all';
+
+export interface BookLanguageOption {
+  code: BookLanguageCode;
+  label: string;
+  nativeLabel: string;
+  proOnly: boolean;
+}
+
+export const BOOK_LANGUAGES: readonly BookLanguageOption[] = [
+  { code: 'eng', label: 'English', nativeLabel: 'English', proOnly: false },
+  { code: 'spa', label: 'Spanish', nativeLabel: 'Español', proOnly: true },
+  { code: 'fre', label: 'French', nativeLabel: 'Français', proOnly: true },
+  { code: 'ger', label: 'German', nativeLabel: 'Deutsch', proOnly: true },
+  { code: 'amh', label: 'Amharic', nativeLabel: 'አማርኛ', proOnly: true },
+  { code: 'ara', label: 'Arabic', nativeLabel: 'العربية', proOnly: true },
+  { code: 'por', label: 'Portuguese', nativeLabel: 'Português', proOnly: true },
+  { code: 'ita', label: 'Italian', nativeLabel: 'Italiano', proOnly: true },
+  { code: 'jpn', label: 'Japanese', nativeLabel: '日本語', proOnly: true },
+  { code: 'rus', label: 'Russian', nativeLabel: 'Русский', proOnly: true },
+  { code: 'chi', label: 'Chinese', nativeLabel: '中文', proOnly: true },
+  { code: 'all', label: 'All Languages', nativeLabel: 'Global', proOnly: true },
+];
+
+export function applyLanguageToQuery(
+  rawQuery: string,
+  language: BookLanguageCode = 'eng'
+): string {
+  const withoutLang = rawQuery.replace(/\blanguage:[a-z]{2,3}\b/gi, '').replace(/\s+/g, ' ').trim();
+  if (language === 'all') {
+    return withoutLang || 'subject:(literature OR history OR psychology)';
+  }
+  return withoutLang ? `${withoutLang} language:${language}` : `language:${language}`;
+}
+
 const CATEGORY_SUBJECT_MAP: Record<'All' | BookCategory, string> = {
   All: 'subject:(leadership OR psychology OR productivity OR economics) language:eng',
   Business: 'subject:business leadership strategy language:eng',
@@ -279,13 +326,14 @@ export async function fetchRecommendedBooks(
 export async function fetchDashboardShelfBooks(
   tab: 'Popular' | 'Top Read' | 'New',
   limit = 12,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  language: BookLanguageCode = 'eng'
 ): Promise<CatalogBook[]> {
   try {
     const sort = tab === 'New' ? 'new' : 'rating';
     const books = await queryOpenLibrary(
       {
-        q: DASHBOARD_TAB_QUERY[tab],
+        q: applyLanguageToQuery(DASHBOARD_TAB_QUERY[tab], language),
         sort,
         limit: String(limit + 8),
       },
@@ -356,14 +404,15 @@ export async function searchBooksApi(
   query: string,
   limit = 10,
   signal?: AbortSignal,
-  sort?: 'relevance' | 'rating' | 'new' | 'editions'
+  sort?: 'relevance' | 'rating' | 'new' | 'editions',
+  language?: BookLanguageCode
 ): Promise<CatalogBook[]> {
   const cleanQuery = query.trim();
   if (!cleanQuery) return [];
 
   try {
     const queryParams: Record<string, string> = {
-      q: cleanQuery,
+      q: language ? applyLanguageToQuery(cleanQuery, language) : cleanQuery,
       limit: String(limit + 8),
     };
     if (sort === 'rating' || sort === 'new' || sort === 'editions') {
@@ -436,6 +485,7 @@ export interface RecommendedFeedOptions {
   category?: 'All' | BookCategory;
   profile?: SearchPersonalizationProfile;
   excludeIds?: string[];
+  language?: BookLanguageCode;
 }
 
 function buildCategoryClause(category: 'All' | BookCategory): string {
@@ -600,6 +650,7 @@ export async function fetchRecommendedFeedPage(
 ): Promise<CatalogBook[]> {
   const safePage = Math.max(1, page);
   const category = options.category ?? 'All';
+  const language: BookLanguageCode = options.language ?? 'eng';
   const fallbackCategory: BookCategory =
     category === 'All' ? 'Business' : category;
   const excludeSet = options.excludeIds ? new Set(options.excludeIds) : undefined;
@@ -725,7 +776,7 @@ export async function fetchRecommendedFeedPage(
       const sortMode = safePage % 3 === 0 ? 'editions' : 'rating';
       const books = await queryOpenLibrary(
         {
-          q: CATEGORY_SUBJECT_MAP[category],
+          q: applyLanguageToQuery(CATEGORY_SUBJECT_MAP[category], language),
           sort: sortMode,
           page: String(safePage),
           limit: String(limit + 8),
@@ -749,7 +800,7 @@ export async function fetchRecommendedFeedPage(
   try {
     const books = await queryOpenLibrary(
       {
-        q: topic.query,
+        q: applyLanguageToQuery(topic.query, language),
         sort: topicCyclePage % 2 === 1 ? 'rating' : 'editions',
         page: String(topicCyclePage),
         limit: String(limit + 6),
@@ -792,6 +843,7 @@ export async function searchBooksPaginated(
     sort?: 'relevance' | 'rating' | 'new';
     category?: 'All' | BookCategory;
     letter?: string;
+    language?: BookLanguageCode;
   } = {},
   signal?: AbortSignal
 ): Promise<PaginatedSearchResult> {
@@ -801,6 +853,7 @@ export async function searchBooksPaginated(
   const sort = options.sort ?? 'relevance';
   const category = options.category ?? 'All';
   const letter = options.letter?.trim().toUpperCase();
+  const language: BookLanguageCode = options.language ?? 'eng';
 
   const categoryClause =
     category === 'All'
@@ -817,11 +870,12 @@ export async function searchBooksPaginated(
   const letterKeywords =
     hasStrictLetter && letter ? LETTER_TITLE_KEYWORDS[letter] ?? letter : '';
 
-  const fullQuery = hasStrictLetter
-    ? `title:(${letterKeywords}) language:eng${categoryClause}`
+  const baseQuery = hasStrictLetter
+    ? `title:(${letterKeywords})${categoryClause}`
     : cleanQuery
       ? `${cleanQuery}${categoryClause}`
       : CATEGORY_SUBJECT_MAP[category];
+  const fullQuery = applyLanguageToQuery(baseQuery, language);
 
   const params: Record<string, string> = {
     fields:
@@ -889,13 +943,16 @@ export async function searchBooksPaginated(
 
       // Secondary exact-letter title lookup if first pass returned few items on page 1
       if (page === 1 && collected.length < Math.min(8, limit)) {
-        const fallbackQs = new URLSearchParams({
+        const fallbackParams: Record<string, string> = {
           fields:
             'key,title,author_name,first_publish_year,cover_i,number_of_pages_median,subject,ratings_average,first_sentence,edition_count,ia',
           title: letter,
-          language: 'eng',
           limit: '80',
-        });
+        };
+        if (language !== 'all') {
+          fallbackParams.language = language;
+        }
+        const fallbackQs = new URLSearchParams(fallbackParams);
         try {
           const fallbackRes = await fetch(
             `${OPEN_LIBRARY_BASE}/search.json?${fallbackQs.toString()}`,

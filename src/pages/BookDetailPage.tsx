@@ -10,6 +10,7 @@ import {
   Headphones,
   ListPlus,
   Loader2,
+  Lock,
   Star,
   User,
   Volume2,
@@ -31,11 +32,16 @@ import {
 import { BookCoverArt } from '../components/BookCoverArt';
 import { TiltBookCard } from '../components/TiltBookCard';
 import { SelectEditionDownloadModal } from '../components/SelectEditionDownloadModal';
+import type { UserEntitlements } from '../services/userApi';
+import type { ProUpgradeReason } from '../components/ProUpgradeModal';
 
 interface BookDetailPageProps {
   book: CatalogBook;
   isSaved: boolean;
   isAuthenticated?: boolean;
+  entitlements?: UserEntitlements;
+  onEntitlementsChange?: (next: UserEntitlements) => void;
+  onRequireProUpgrade?: (reason: ProUpgradeReason) => void;
   isListeningBook?: boolean;
   isAudioLoading?: boolean;
   audioUnavailableMessage?: string | null;
@@ -57,6 +63,9 @@ export function BookDetailPage({
   book,
   isSaved,
   isAuthenticated = true,
+  entitlements,
+  onEntitlementsChange,
+  onRequireProUpgrade,
   isListeningBook = false,
   isAudioLoading = false,
   audioUnavailableMessage = null,
@@ -70,6 +79,13 @@ export function BookDetailPage({
   onRegisterBooks,
   onOpenDownloads,
 }: BookDetailPageProps) {
+  const canUseAudiobooks = Boolean(entitlements?.canUseAudiobooks);
+  const isAtFreeDownloadLimit = Boolean(
+    isAuthenticated &&
+      entitlements &&
+      !entitlements.isPro &&
+      (entitlements.weeklyDownloadsRemaining ?? 0) <= 0
+  );
   const [details, setDetails] = useState<FullBookDetails>(() => ({
     book,
     workKey: book.workKey,
@@ -409,10 +425,18 @@ export function BookDetailPage({
                 <motion.button
                   type="button"
                   whileTap={{ scale: 0.97 }}
-                  onClick={() => onListenNow(book.id)}
+                  onClick={() => {
+                    if (isAuthenticated && !canUseAudiobooks) {
+                      onRequireProUpgrade?.('audiobook');
+                      return;
+                    }
+                    onListenNow(book.id);
+                  }}
                   className={`flex-1 sm:flex-initial justify-center h-11 sm:h-12 px-4 sm:px-6 rounded-xl border text-[14px] sm:text-[14.5px] font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer transform-gpu whitespace-nowrap ${
                     isListeningBook
                       ? 'border-[#00A9B5] bg-[#00A9B5] text-white'
+                      : isAuthenticated && !canUseAudiobooks
+                      ? 'border-[#00A9B5]/35 bg-gradient-to-r from-[#00A9B5]/10 via-[#38BDF8]/10 to-[#F59E0B]/10 text-[#141414] dark:text-[#F3F4F6] hover:border-[#00A9B5]'
                       : 'border-[#141414]/25 dark:border-white/20 bg-white/85 dark:bg-[#1A1D25] text-[#141414] dark:text-[#F3F4F6] hover:border-[#00A9B5] dark:hover:border-[#00A9B5]'
                   }`}
                 >
@@ -420,12 +444,16 @@ export function BookDetailPage({
                     <Loader2 className="w-4 h-4 animate-spin shrink-0" />
                   ) : isListeningBook ? (
                     <Volume2 className="w-4 h-4 shrink-0" />
+                  ) : isAuthenticated && !canUseAudiobooks ? (
+                    <Lock className="w-3.5 h-3.5 text-[#008C96] dark:text-[#29C8D3] shrink-0" />
                   ) : (
                     <Headphones className="w-4 h-4 shrink-0" />
                   )}
                   <span>
                     {!isAuthenticated
                       ? 'Sign In to Listen'
+                      : !canUseAudiobooks
+                      ? 'Listen · Pro'
                       : isAudioLoading
                       ? 'Loading Audio...'
                       : isListeningBook
@@ -438,12 +466,26 @@ export function BookDetailPage({
               {isAuthenticated && onAddToQueue && (
                 <button
                   type="button"
-                  onClick={() => onAddToQueue(details.book)}
-                  title="Add audiobook to sidebar queue"
+                  onClick={() => {
+                    if (!canUseAudiobooks) {
+                      onRequireProUpgrade?.('audiobook');
+                      return;
+                    }
+                    onAddToQueue(details.book);
+                  }}
+                  title={
+                    canUseAudiobooks
+                      ? 'Add audiobook to sidebar queue'
+                      : 'Audiobooks require OpenPages Pro'
+                  }
                   className="flex-1 sm:flex-initial justify-center h-11 sm:h-12 px-4 rounded-xl border border-[#141414]/20 dark:border-white/15 bg-white/75 dark:bg-white/5 text-[#141414] dark:text-[#F3F4F6] hover:border-[#141414] dark:hover:border-white/40 text-[13.5px] font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer whitespace-nowrap"
                 >
-                  <ListPlus className="w-4 h-4 shrink-0" />
-                  <span>Add to Queue</span>
+                  {canUseAudiobooks ? (
+                    <ListPlus className="w-4 h-4 shrink-0" />
+                  ) : (
+                    <Lock className="w-3.5 h-3.5 shrink-0 opacity-75" />
+                  )}
+                  <span>{canUseAudiobooks ? 'Add to Queue' : 'Queue · Pro'}</span>
                 </button>
               )}
 
@@ -471,20 +513,34 @@ export function BookDetailPage({
                     }
                     return;
                   }
+                  if (isAtFreeDownloadLimit) {
+                    onRequireProUpgrade?.('downloads');
+                    return;
+                  }
                   setDownloadModalOpen(true);
                 }}
                 className={`w-full sm:w-auto justify-center h-11 sm:h-12 px-5 rounded-xl border text-[14px] font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer whitespace-nowrap ${
                   isAuthenticated && isDownloaded
                     ? 'border-[#00A9B5]/60 bg-[#00A9B5]/12 text-[#008C96] dark:text-[#00A9B5] hover:border-[#00A9B5]'
+                    : isAtFreeDownloadLimit
+                    ? 'border-[#D97706]/45 bg-[#FEF3C7]/60 dark:bg-[#2A2012] text-[#92400E] dark:text-[#FCD34D] hover:border-[#D97706]'
                     : 'border-[#141414]/20 dark:border-white/15 bg-white/75 dark:bg-white/5 text-[#141414] dark:text-[#F3F4F6] hover:border-[#00A9B5] dark:hover:border-[#00A9B5]'
                 }`}
               >
                 {isAuthenticated && isDownloaded ? (
                   <CheckCircle2 className="w-4 h-4 shrink-0" />
+                ) : isAtFreeDownloadLimit ? (
+                  <Lock className="w-4 h-4 shrink-0" />
                 ) : (
                   <Download className="w-4 h-4 shrink-0" />
                 )}
-                <span>{!isAuthenticated ? 'Sign In to Download' : 'Download Book'}</span>
+                <span>
+                  {!isAuthenticated
+                    ? 'Sign In to Download'
+                    : isAtFreeDownloadLimit
+                    ? 'Download Limit Reached · Pro'
+                    : 'Download Book'}
+                </span>
               </button>
             </div>
 
@@ -920,6 +976,9 @@ export function BookDetailPage({
         <SelectEditionDownloadModal
           open={downloadModalOpen}
           details={details}
+          entitlements={entitlements}
+          onEntitlementsChange={onEntitlementsChange}
+          onRequireProUpgrade={() => onRequireProUpgrade?.('downloads')}
           onClose={() => setDownloadModalOpen(false)}
           onOpenDownloads={onOpenDownloads}
         />

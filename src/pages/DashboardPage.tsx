@@ -21,10 +21,12 @@ import {
   Home,
   LayoutGrid,
   List,
+  Lock,
   LogOut,
   Moon,
   Search,
   Settings,
+  Sparkles,
   Star,
   Sun,
   Trash2,
@@ -38,12 +40,14 @@ import {
   type CatalogBook,
 } from '../data/books';
 import {
+  BOOK_LANGUAGES,
   fetchDashboardShelfBooks,
   fetchFeaturedSliderBooks,
   fetchRecommendedFeedPage,
   searchBooksApi,
   searchBooksPaginated,
   titleStartsWithLetter,
+  type BookLanguageCode,
 } from '../services/booksApi';
 import {
   buildSearchFeedProfile,
@@ -68,6 +72,7 @@ import {
   syncDownloadCountToDb,
   syncUserPreferencesToDb,
   type ReaderProfileView,
+  type UserEntitlements,
   type UserPreferencesPayload,
 } from '../services/userApi';
 import {
@@ -92,6 +97,7 @@ import { DownloadsView } from '../components/DownloadsView';
 import { ProfileView } from '../components/ProfileView';
 import { GlobalView } from '../components/GlobalView';
 import { SettingsView } from '../components/SettingsView';
+import type { ProUpgradeReason } from '../components/ProUpgradeModal';
 import type { AudiobookPlayerController } from '../hooks/useAudiobookPlayer';
 import { BookDetailPage } from './BookDetailPage';
 
@@ -128,6 +134,9 @@ interface ReadingHistoryEntry {
 
 interface DashboardPageProps {
   user: SignedInUser;
+  entitlements: UserEntitlements;
+  onEntitlementsChange: (next: UserEntitlements) => void;
+  onOpenProUpgrade: (reason?: ProUpgradeReason) => void;
   savedIds: BookCoverId[];
   bookMap: Record<string, CatalogBook>;
   selectedBookId: BookCoverId | null;
@@ -400,6 +409,9 @@ function loadPrefs(): {
 
 export function DashboardPage({
   user,
+  entitlements,
+  onEntitlementsChange,
+  onOpenProUpgrade,
   savedIds,
   bookMap,
   selectedBookId,
@@ -423,6 +435,24 @@ export function DashboardPage({
   );
   const [activeSection, setActiveSection] = useState<SidebarSection>(
     () => initialSection ?? 'home'
+  );
+  const [selectedLanguage, setSelectedLanguage] = useState<BookLanguageCode>('eng');
+
+  useEffect(() => {
+    if (!entitlements.canUseMultiLanguage && selectedLanguage !== 'eng') {
+      setSelectedLanguage('eng');
+    }
+  }, [entitlements.canUseMultiLanguage, selectedLanguage]);
+
+  const handleSelectLanguage = useCallback(
+    (code: BookLanguageCode) => {
+      if (code !== 'eng' && !entitlements.canUseMultiLanguage) {
+        onOpenProUpgrade('languages');
+        return;
+      }
+      setSelectedLanguage(code);
+    },
+    [entitlements.canUseMultiLanguage, onOpenProUpgrade]
   );
 
   // Profile & Global Reader Inspection state
@@ -456,7 +486,7 @@ export function DashboardPage({
 
   useEffect(() => {
     void loadMyProfile(true);
-  }, [loadMyProfile]);
+  }, [loadMyProfile, entitlements.isPro]);
 
   useEffect(() => {
     if (activeSection === 'profile' && !viewedReaderUsername) {
@@ -976,7 +1006,13 @@ export function DashboardPage({
 
     searchBooksPaginated(
       debouncedDiscoverQuery,
-      { category: 'All', sort: 'relevance', page: 1, limit: 16 },
+      {
+        category: 'All',
+        sort: 'relevance',
+        page: 1,
+        limit: 16,
+        language: selectedLanguage,
+      },
       controller.signal
     ).then((res) => {
       if (controller.signal.aborted) return;
@@ -992,7 +1028,13 @@ export function DashboardPage({
     });
 
     return () => controller.abort();
-  }, [activeSection, debouncedDiscoverQuery, onRegisterBooks, user.email.toLowerCase()]);
+  }, [
+    activeSection,
+    debouncedDiscoverQuery,
+    selectedLanguage,
+    onRegisterBooks,
+    user.email.toLowerCase(),
+  ]);
 
   const loadMoreDiscoverResults = async () => {
     if (discoverLoading || !discoverHasMore) return;
@@ -1003,6 +1045,7 @@ export function DashboardPage({
       sort: 'relevance',
       page: nextPage,
       limit: 16,
+      language: selectedLanguage,
     });
     if (res.books.length > 0) {
       onRegisterBooks(res.books);
@@ -1032,16 +1075,19 @@ export function DashboardPage({
         letter: allBooksLetter === 'All' ? undefined : allBooksLetter,
         page: 1,
         limit: 24,
+        language: selectedLanguage,
       },
       controller.signal
     ).then((res) => {
       if (controller.signal.aborted) return;
       const fallback =
-        allBooksLetter === 'All'
-          ? CATALOG_BOOKS
-          : CATALOG_BOOKS.filter((b) =>
-              titleStartsWithLetter(b.title, allBooksLetter)
-            );
+        selectedLanguage === 'eng'
+          ? allBooksLetter === 'All'
+            ? CATALOG_BOOKS
+            : CATALOG_BOOKS.filter((b) =>
+                titleStartsWithLetter(b.title, allBooksLetter)
+              )
+          : [];
       setAllBooksList(res.books.length > 0 ? res.books : fallback);
       setAllBooksHasMore(res.hasMore);
       setAllBooksLoading(false);
@@ -1049,7 +1095,7 @@ export function DashboardPage({
     });
 
     return () => controller.abort();
-  }, [activeSection, allBooksLetter, onRegisterBooks]);
+  }, [activeSection, allBooksLetter, selectedLanguage, onRegisterBooks]);
 
   const sortedAllBooks = useMemo(() => {
     const base =
@@ -1076,6 +1122,7 @@ export function DashboardPage({
       letter: allBooksLetter === 'All' ? undefined : allBooksLetter,
       page: nextPage,
       limit: 24,
+      language: selectedLanguage,
     });
     if (res.books.length > 0) {
       onRegisterBooks(res.books);
@@ -2003,23 +2050,38 @@ export function DashboardPage({
                       : 'text-[#141414] dark:text-[#F3F4F6] hover:bg-[#141414]/6 dark:hover:bg-white/6'
                   }`}
                 >
-                  <div className="w-9 h-9 rounded-full overflow-hidden shrink-0 border border-[#141414]/15 dark:border-white/15 bg-[#141414] dark:bg-[#F2EFE9] flex items-center justify-center">
-                    {myProfile?.avatarUrl ? (
-                      <img
-                        src={myProfile.avatarUrl}
-                        alt={myProfile.name}
-                        className="w-full h-full object-cover"
-                      />
-                    ) : (
-                      <span className="font-display text-[12px] font-black text-white dark:text-[#141414]">
-                        {(myProfile?.name || user.name).trim().slice(0, 2).toUpperCase()}
-                      </span>
-                    )}
+                  <div
+                    className={`w-9 h-9 rounded-full shrink-0 ${
+                      entitlements.isPro
+                        ? 'p-[2px] bg-gradient-to-tr from-[#00A9B5] via-[#38BDF8] to-[#F59E0B]'
+                        : 'border border-[#141414]/15 dark:border-white/15'
+                    }`}
+                  >
+                    <div className="w-full h-full rounded-full overflow-hidden bg-[#141414] dark:bg-[#F2EFE9] flex items-center justify-center">
+                      {myProfile?.avatarUrl ? (
+                        <img
+                          src={myProfile.avatarUrl}
+                          alt={myProfile.name}
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        <span className="font-display text-[12px] font-black text-white dark:text-[#141414]">
+                          {(myProfile?.name || user.name).trim().slice(0, 2).toUpperCase()}
+                        </span>
+                      )}
+                    </div>
                   </div>
                   <div className="min-w-0 flex-1">
-                    <p className="text-[13px] font-bold truncate leading-tight">
-                      {myProfile?.name || user.name}
-                    </p>
+                    <div className="flex items-center gap-1.5">
+                      <p className="text-[13px] font-bold truncate leading-tight">
+                        {myProfile?.name || user.name}
+                      </p>
+                      {entitlements.isPro && (
+                        <span className="text-[10px] font-black uppercase tracking-[0.08em] bg-gradient-to-r from-[#00A9B5] via-[#38BDF8] to-[#F59E0B] bg-clip-text text-transparent shrink-0">
+                          PRO
+                        </span>
+                      )}
+                    </div>
                     <p
                       className={`text-[11.5px] font-mono truncate leading-tight mt-0.5 ${
                         activeSection === 'profile' && !viewedReaderUsername
@@ -2031,6 +2093,17 @@ export function DashboardPage({
                     </p>
                   </div>
                 </button>
+
+                {!entitlements.isPro && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenProUpgrade('general')}
+                    className="w-full h-9 px-3 rounded-xl flex items-center gap-2.5 text-[12.5px] font-semibold text-[#141414] dark:text-[#F3F4F6] bg-gradient-to-r from-[#00A9B5]/14 via-[#38BDF8]/12 to-[#F59E0B]/14 hover:from-[#00A9B5]/22 hover:to-[#F59E0B]/22 border border-[#00A9B5]/25 transition-colors cursor-pointer"
+                  >
+                    <Sparkles className="w-3.5 h-3.5 text-[#00A9B5] shrink-0" strokeWidth={2.2} />
+                    <span className="truncate">Upgrade to Pro</span>
+                  </button>
+                )}
 
                 <button
                   type="button"
@@ -2062,6 +2135,9 @@ export function DashboardPage({
                       book={selectedBook}
                       isSaved={savedIds.includes(selectedBook.id)}
                       isAuthenticated={true}
+                      entitlements={entitlements}
+                      onEntitlementsChange={onEntitlementsChange}
+                      onRequireProUpgrade={onOpenProUpgrade}
                       isListeningBook={
                         audioPlayer.currentTrack?.bookId === selectedBook.id &&
                         audioPlayer.isPlaying
@@ -2626,6 +2702,48 @@ export function DashboardPage({
                         )}
                       </form>
 
+                      {/* Book Language Filter (English free; multi-language unlocked on OpenPages Pro) */}
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between gap-3">
+                          <span className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold uppercase tracking-[0.08em] text-[#5A5651] dark:text-[#9CA3AF]">
+                            <Globe className="w-3.5 h-3.5 text-[#00A9B5]" />
+                            Book Language
+                          </span>
+                          {!entitlements.canUseMultiLanguage && (
+                            <button
+                              type="button"
+                              onClick={() => onOpenProUpgrade('languages')}
+                              className="text-[11.5px] font-semibold text-[#007B84] dark:text-[#2DD4DF] hover:underline cursor-pointer"
+                            >
+                              Unlock 11+ languages with Pro
+                            </button>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar -mx-4 px-4 sm:mx-0 sm:px-0 pb-0.5 sm:flex-wrap">
+                          {BOOK_LANGUAGES.map((lang) => {
+                            const active = selectedLanguage === lang.code;
+                            const locked = lang.proOnly && !entitlements.canUseMultiLanguage;
+                            return (
+                              <button
+                                key={`discover-lang-${lang.code}`}
+                                type="button"
+                                onClick={() => handleSelectLanguage(lang.code)}
+                                className={`h-8 px-2.5 shrink-0 rounded-lg text-[12px] font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                                  active
+                                    ? 'bg-[#141414] text-[#F5F2EE] dark:bg-[#00A9B5] dark:text-white'
+                                    : locked
+                                    ? 'bg-[#ECE7E2]/55 dark:bg-[#15171D]/70 text-[#7A746D] dark:text-[#6B7280] border border-[#141414]/10 dark:border-white/8 hover:border-[#00A9B5]/45 hover:text-[#141414] dark:hover:text-[#F3F4F6]'
+                                    : 'bg-[#ECE7E2]/80 dark:bg-[#15171D] text-[#3F3B37] dark:text-[#D1D5DB] border border-[#141414]/12 dark:border-white/10 hover:text-[#141414] dark:hover:text-white'
+                                }`}
+                              >
+                                <span>{lang.label}</span>
+                                {locked && <Lock className="w-3 h-3 opacity-75" strokeWidth={2.2} />}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
                       {/* Recent Searches (Directly powers Home Slider & Recommended Feed) */}
                       {searchHistory.length > 0 && (
                         <div className="space-y-2">
@@ -2826,6 +2944,35 @@ export function DashboardPage({
                               }`}
                             >
                               {letter}
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      {/* Language Filter Bar */}
+                      <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar -mx-4 px-4 sm:mx-0 sm:px-0 pb-0.5 sm:flex-wrap">
+                        <span className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold uppercase tracking-[0.07em] text-[#5A5651] dark:text-[#9CA3AF] mr-1 shrink-0">
+                          <Globe className="w-3.5 h-3.5 text-[#00A9B5]" />
+                          Language
+                        </span>
+                        {BOOK_LANGUAGES.map((lang) => {
+                          const active = selectedLanguage === lang.code;
+                          const locked = lang.proOnly && !entitlements.canUseMultiLanguage;
+                          return (
+                            <button
+                              key={`allbooks-lang-${lang.code}`}
+                              type="button"
+                              onClick={() => handleSelectLanguage(lang.code)}
+                              className={`h-7 px-2.5 shrink-0 rounded-lg text-[11.5px] font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer ${
+                                active
+                                  ? 'bg-[#141414] text-[#F5F2EE] dark:bg-[#00A9B5] dark:text-white'
+                                  : locked
+                                  ? 'bg-[#ECE7E2]/55 dark:bg-[#15171D]/70 text-[#7A746D] dark:text-[#6B7280] border border-[#141414]/10 dark:border-white/8 hover:border-[#00A9B5]/45 hover:text-[#141414] dark:hover:text-[#F3F4F6]'
+                                  : 'bg-[#ECE7E2]/75 dark:bg-[#15171D] text-[#4E4A45] dark:text-[#D1D5DB] border border-[#141414]/10 dark:border-white/8 hover:text-[#141414] dark:hover:text-white'
+                              }`}
+                            >
+                              <span>{lang.label}</span>
+                              {locked && <Lock className="w-2.5 h-2.5 opacity-75" strokeWidth={2.2} />}
                             </button>
                           );
                         })}
@@ -4211,6 +4358,8 @@ export function DashboardPage({
                     className="transform-gpu"
                   >
                     <DownloadsView
+                      entitlements={entitlements}
+                      onUpgradePro={() => onOpenProUpgrade('downloads')}
                       onOpenBook={handleOpenBookDetail}
                       onReadBook={(bookId) => onReadBook(bookId, 'epub')}
                       onBrowseBooks={() => selectSection('all-books')}
@@ -4257,6 +4406,9 @@ export function DashboardPage({
                       }
                       error={viewedReaderUsername ? viewedReaderError : myProfileError}
                       isOwnProfile={!viewedReaderUsername}
+                      onUpgradePro={
+                        !viewedReaderUsername ? () => onOpenProUpgrade('general') : undefined
+                      }
                       onBackToGlobal={
                         viewedReaderUsername ? () => selectSection('global') : undefined
                       }
@@ -4298,6 +4450,8 @@ export function DashboardPage({
                     <SettingsView
                       user={user}
                       myProfile={myProfile}
+                      entitlements={entitlements}
+                      onUpgradePro={() => onOpenProUpgrade('general')}
                       onProfileUpdated={(updated) => {
                         setMyProfile(updated);
                         if (updated.name && updated.name !== user.name) {

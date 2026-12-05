@@ -6,6 +6,7 @@ import {
   Heart,
   Lock,
   Settings,
+  Sparkles,
 } from 'lucide-react';
 import { BookCoverArt } from './BookCoverArt';
 import type { BookCategory, CatalogBook } from '../data/books';
@@ -23,6 +24,7 @@ interface ProfileViewProps {
   isOwnProfile: boolean;
   onBackToGlobal?: () => void;
   onOpenSettings?: () => void;
+  onUpgradePro?: () => void;
   onSelectBook: (book: CatalogBook) => void;
   onLikeUpdated?: (liked: boolean, likesCount: number) => void;
   onRetry?: () => void;
@@ -114,6 +116,7 @@ export function ProfileView({
   isOwnProfile,
   onBackToGlobal,
   onOpenSettings,
+  onUpgradePro,
   onSelectBook,
   onLikeUpdated,
   onRetry,
@@ -249,28 +252,68 @@ export function ProfileView({
         </div>
       )}
 
-      {/* Editorial Masthead — Open Canvas, Hairline Architecture */}
-      <header className="pb-8 border-b border-[#141414]/12 dark:border-white/10">
+      {/* Editorial Masthead — Pro accounts receive the signature luminous gradient surface */}
+      <header
+        className={
+          profile.isPro
+            ? 'relative overflow-hidden rounded-2xl border border-[#00A9B5]/35 dark:border-[#38BDF8]/30 bg-gradient-to-br from-[#00A9B5]/[0.14] via-[#38BDF8]/[0.09] to-[#F59E0B]/[0.14] dark:from-[#00A9B5]/[0.20] dark:via-[#38BDF8]/[0.12] dark:to-[#F59E0B]/[0.16] p-6 sm:p-8'
+            : 'pb-8 border-b border-[#141414]/12 dark:border-white/10'
+        }
+      >
+        {profile.isPro && (
+          <span
+            aria-hidden="true"
+            className="absolute inset-x-0 top-0 h-[3.5px] bg-gradient-to-r from-[#00A9B5] via-[#38BDF8] to-[#F59E0B]"
+          />
+        )}
+
         <div className="flex flex-col md:flex-row md:items-start justify-between gap-6">
           <div className="flex flex-col sm:flex-row sm:items-center gap-5 sm:gap-7 min-w-0">
-            {/* Circular Portrait */}
-            <div className="w-24 h-24 sm:w-[104px] sm:h-[104px] rounded-full overflow-hidden shrink-0 ring-1 ring-[#141414]/15 dark:ring-white/15 bg-[#141414] dark:bg-[#F2EFE9] flex items-center justify-center">
-              {profile.avatarUrl ? (
-                <img
-                  src={profile.avatarUrl}
-                  alt={`${profile.name} profile portrait`}
-                  className="w-full h-full object-cover"
-                />
-              ) : (
-                <span className="font-display text-[32px] font-black tracking-[-0.04em] text-[#F5F2EE] dark:text-[#141414]">
-                  {getInitials(profile.name)}
-                </span>
-              )}
+            {/* Circular Portrait (Luminous gradient ring for Pro accounts) */}
+            <div
+              className={
+                profile.isPro
+                  ? 'p-[3px] rounded-full bg-gradient-to-tr from-[#00A9B5] via-[#38BDF8] to-[#F59E0B] shadow-[0_8px_24px_-6px_rgba(0,169,181,0.38)] shrink-0 self-start sm:self-auto'
+                  : 'shrink-0 self-start sm:self-auto'
+              }
+            >
+              <div
+                className={`w-24 h-24 sm:w-[104px] sm:h-[104px] rounded-full overflow-hidden bg-[#141414] dark:bg-[#F2EFE9] flex items-center justify-center ${
+                  profile.isPro
+                    ? 'ring-2 ring-[#FAF8F5] dark:ring-[#121110]'
+                    : 'ring-1 ring-[#141414]/15 dark:ring-white/15'
+                }`}
+              >
+                {profile.avatarUrl ? (
+                  <img
+                    src={profile.avatarUrl}
+                    alt={`${profile.name} profile portrait`}
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  <span className="font-display text-[32px] font-black tracking-[-0.04em] text-[#F5F2EE] dark:text-[#141414]">
+                    {getInitials(profile.name)}
+                  </span>
+                )}
+              </div>
             </div>
 
             {/* Identity Typography */}
             <div className="min-w-0">
-              <h1 className="font-display text-[30px] sm:text-[38px] font-black tracking-[-0.035em] text-[#141414] dark:text-[#F5F3EE] leading-[1.08] text-balance">
+              {profile.isPro && (
+                <div className="mb-1.5 inline-flex items-center gap-1.5 text-[11.5px] font-extrabold uppercase tracking-[0.14em] bg-gradient-to-r from-[#008C96] via-[#0284C7] to-[#D97706] dark:from-[#29C8D3] dark:via-[#38BDF8] dark:to-[#FBBF24] bg-clip-text text-transparent">
+                  <Sparkles className="w-3.5 h-3.5 text-[#00A9B5] shrink-0" />
+                  <span>OpenPages Pro</span>
+                </div>
+              )}
+
+              <h1
+                className={`font-display text-[30px] sm:text-[38px] font-black tracking-[-0.035em] leading-[1.08] text-balance ${
+                  profile.isPro
+                    ? 'bg-gradient-to-r from-[#0F172A] via-[#0E7490] to-[#B45309] dark:from-[#F5F3EE] dark:via-[#67E8F9] dark:to-[#FCD34D] bg-clip-text text-transparent'
+                    : 'text-[#141414] dark:text-[#F5F3EE]'
+                }`}
+              >
                 {profile.name}
               </h1>
 
@@ -316,16 +359,26 @@ export function ProfileView({
           </div>
 
           {/* Right-Aligned Single-Line Primary Action */}
-          <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
             {isOwnProfile ? (
               <>
-                <div className="h-10 px-3.5 rounded-lg border border-[#141414]/12 dark:border-white/12 inline-flex items-center gap-2 text-[13px] font-semibold text-[#141414] dark:text-[#F2EFE9] tabular-nums">
+                <div className="h-10 px-3.5 rounded-lg border border-[#141414]/12 dark:border-white/12 bg-white/50 dark:bg-black/20 inline-flex items-center gap-2 text-[13px] font-semibold text-[#141414] dark:text-[#F2EFE9] tabular-nums">
                   <Heart className="w-4 h-4 text-[#D93B48] fill-[#D93B48]" />
                   <span>{likesCount}</span>
                   <span className="text-[#756F67] dark:text-[#969086] font-normal">
                     {likesCount === 1 ? 'Like' : 'Likes'}
                   </span>
                 </div>
+                {!profile.isPro && onUpgradePro && (
+                  <button
+                    type="button"
+                    onClick={onUpgradePro}
+                    className="h-10 px-4 rounded-lg bg-gradient-to-r from-[#008C96] via-[#0284C7] to-[#D97706] text-white text-[13px] font-semibold inline-flex items-center gap-1.5 hover:brightness-105 transition-all whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    <span>Upgrade Pro</span>
+                  </button>
+                )}
                 {onOpenSettings && (
                   <button
                     type="button"
@@ -346,7 +399,7 @@ export function ProfileView({
                 className={`h-10 px-4 rounded-lg border text-[13px] font-semibold inline-flex items-center gap-2 transition-all whitespace-nowrap shrink-0 cursor-pointer active:scale-[0.98] disabled:opacity-70 ${
                   liked
                     ? 'border-[#D93B48]/40 bg-[#D93B48] text-white hover:bg-[#C22F3C]'
-                    : 'border-[#141414]/20 dark:border-white/18 bg-transparent text-[#141414] dark:text-[#F2EFE9] hover:border-[#D93B48] hover:text-[#D93B48] dark:hover:border-[#F06470] dark:hover:text-[#F06470]'
+                    : 'border-[#141414]/20 dark:border-white/18 bg-white/50 dark:bg-black/20 text-[#141414] dark:text-[#F2EFE9] hover:border-[#D93B48] hover:text-[#D93B48] dark:hover:border-[#F06470] dark:hover:text-[#F06470]'
                 }`}
               >
                 <Heart
@@ -370,7 +423,7 @@ export function ProfileView({
         </div>
 
         {/* Unboxed Architectural Metric Ledger */}
-        <dl className="mt-8 pt-6 border-t border-[#141414]/10 dark:border-white/8 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-y-5 sm:gap-y-0 sm:divide-x divide-[#141414]/10 dark:divide-white/8">
+        <dl className="mt-8 pt-6 border-t border-[#141414]/10 dark:border-white/10 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-y-5 sm:gap-y-0 sm:divide-x divide-[#141414]/10 dark:divide-white/10">
           <div className="sm:pr-5">
             <dt className="text-[12px] text-[#756F67] dark:text-[#969086]">
               Total Books

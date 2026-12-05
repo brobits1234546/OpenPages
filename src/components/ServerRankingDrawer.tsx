@@ -374,6 +374,11 @@ export function ServerRankingDrawer({
                             <div className="min-w-0 sm:w-full">
                               <p className="font-display text-[13.5px] font-extrabold text-[#141414] dark:text-[#F5F3EE] truncate group-hover:underline underline-offset-2">
                                 {entry.name}
+                                {entry.isPro && (
+                                  <span className="ml-1 text-[10px] font-extrabold uppercase tracking-[0.08em] bg-gradient-to-r from-[#008C96] via-[#0284C7] to-[#D97706] dark:from-[#29C8D3] dark:via-[#38BDF8] dark:to-[#FBBF24] bg-clip-text text-transparent">
+                                    PRO
+                                  </span>
+                                )}
                                 {isMe && (
                                   <span className="ml-1 text-[11px] font-semibold text-[#008C96] dark:text-[#29C8D3]">
                                     (You)
@@ -601,6 +606,11 @@ export function ServerRankingDrawer({
                                     <span className="text-[13.5px] font-bold text-[#141414] dark:text-[#F5F3EE] truncate group-hover:underline underline-offset-2">
                                       {row.name}
                                     </span>
+                                    {row.isPro && (
+                                      <span className="text-[10px] font-extrabold uppercase tracking-[0.08em] bg-gradient-to-r from-[#008C96] via-[#0284C7] to-[#D97706] dark:from-[#29C8D3] dark:via-[#38BDF8] dark:to-[#FBBF24] bg-clip-text text-transparent shrink-0">
+                                        PRO
+                                      </span>
+                                    )}
                                     {isMe && (
                                       <span className="text-[11px] font-semibold text-[#008C96] dark:text-[#29C8D3] shrink-0">
                                         You
