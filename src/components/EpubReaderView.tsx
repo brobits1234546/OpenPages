@@ -1007,7 +1007,7 @@ export function EpubReaderView({
       {/* Main EPUB Stage with Left/Right Hover Page-Turn Arrows */}
       <div
         className={`group/epub relative flex-1 min-h-0 flex items-center justify-center overflow-hidden ${
-          focusMode ? 'p-1.5 sm:p-6 pb-14 sm:pb-16' : 'p-1.5 sm:p-5 lg:px-7 lg:py-4'
+          focusMode ? 'p-1.5 sm:p-5 pb-14 sm:pb-16' : 'p-1.5 sm:p-4 lg:px-4 lg:py-3.5'
         }`}
       >
         {/* Left Hover Page-Turn Arrow */}
@@ -1024,7 +1024,7 @@ export function EpubReaderView({
         )}
 
         <div
-          className={`relative w-full h-full max-w-[840px] max-h-[820px] p-1 sm:p-2 border rounded-[8px] sm:rounded-[10px] transition-colors ${
+          className={`relative w-full h-full p-1 sm:p-2 border rounded-[8px] sm:rounded-[10px] transition-colors ${
             styles.bookOuter || styles.panel
           }`}
         >

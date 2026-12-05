@@ -2781,7 +2781,7 @@ export function BookReaderPage({
                   onTouchStart={handleBookTouchStart}
                   onTouchEnd={handleBookTouchEnd}
                   className={`flex-1 min-h-0 flex items-center justify-center ${
-                    focusMode ? 'p-1.5 sm:p-6 pb-14 sm:pb-16' : 'p-1.5 sm:p-5 lg:px-7 lg:py-4'
+                    focusMode ? 'p-1.5 sm:p-5 pb-14 sm:pb-16' : 'p-1.5 sm:p-4 lg:px-4 lg:py-3.5'
                   }`}
                 >
                   {(() => {
@@ -3133,9 +3133,7 @@ export function BookReaderPage({
 
                           <article
                             lang={readerLang === 'eng' ? 'en' : readerLang}
-                            className={`relative z-10 flex-1 flex flex-col w-full ${
-                              side === 'single' ? 'max-w-[65ch] mx-auto' : ''
-                            } ${bodyFontClass} ${
+                            className={`relative z-10 flex-1 flex flex-col w-full ${bodyFontClass} ${
                               FONT_SIZE_BASE[fontSize]
                             } ${LINE_HEIGHT_CLASS[lineHeight]} ${styles.text}`}
                           >
@@ -3143,9 +3141,7 @@ export function BookReaderPage({
                           </article>
 
                           <div
-                            className={`relative z-10 w-full ${
-                              side === 'single' ? 'max-w-[65ch] mx-auto' : ''
-                            } pt-4 mt-4 border-t border-current/10 flex items-center justify-between text-[11px] font-medium tabular-nums ${styles.muted}`}
+                            className={`relative z-10 w-full pt-4 mt-4 border-t border-current/10 flex items-center justify-between text-[11px] font-medium tabular-nums ${styles.muted}`}
                           >
                             <span className="truncate max-w-[70%]">
                               {side === 'left'
@@ -3172,11 +3168,7 @@ export function BookReaderPage({
                           x: 0,
                         }}
                         transition={{ duration: 0.22, ease: GPU_EASE }}
-                        className={`relative w-full h-full ${
-                          isShowingTwoPageSpread
-                            ? 'max-w-[1080px] max-h-[790px]'
-                            : 'max-w-[840px] max-h-[820px]'
-                        } p-1 sm:p-2 border rounded-[8px] sm:rounded-[10px] transition-colors ${styles.bookOuter}`}
+                        className={`relative w-full h-full p-1 sm:p-2 border rounded-[8px] sm:rounded-[10px] transition-colors ${styles.bookOuter}`}
                       >
                         <div
                           className={`relative w-full h-full border rounded-[6px] overflow-hidden flex ${styles.sheet}`}
