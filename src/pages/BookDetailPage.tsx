@@ -38,6 +38,7 @@ interface BookDetailPageProps {
   isAuthenticated?: boolean;
   isListeningBook?: boolean;
   isAudioLoading?: boolean;
+  audioUnavailableMessage?: string | null;
   onBack: () => void;
   onReadNow: (id: BookCoverId) => void;
   onListenNow?: (id: BookCoverId) => void;
@@ -58,6 +59,7 @@ export function BookDetailPage({
   isAuthenticated = true,
   isListeningBook = false,
   isAudioLoading = false,
+  audioUnavailableMessage = null,
   onBack,
   onReadNow,
   onListenNow,
@@ -485,6 +487,16 @@ export function BookDetailPage({
                 <span>{!isAuthenticated ? 'Sign In to Download' : 'Download Book'}</span>
               </button>
             </div>
+
+            {audioUnavailableMessage && (
+              <div
+                role="status"
+                className="inline-flex items-center gap-2 text-[13.5px] font-medium text-[#5A5651] dark:text-[#D1D5DB] border border-[#141414]/15 dark:border-white/12 bg-white/70 dark:bg-white/[0.04] rounded-xl px-3.5 py-2"
+              >
+                <Headphones className="w-4 h-4 shrink-0 text-[#6A655F] dark:text-[#9CA3AF]" />
+                <span>{audioUnavailableMessage}</span>
+              </div>
+            )}
 
             {/* Full Work Description */}
             <div className="space-y-2.5 pt-2">

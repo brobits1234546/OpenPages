@@ -6,6 +6,7 @@ import {
 } from '../services/audiobookService';
 
 const PREFS_STORAGE_KEY = 'openpages_reader_prefs_v1';
+const AUDIO_UNAVAILABLE_TEXT = 'Audiobook is not available at this time.';
 
 function loadDefaultPlaybackRate(): number {
   try {
@@ -22,35 +23,14 @@ function loadDefaultPlaybackRate(): number {
   return 1;
 }
 
-function splitSpeechChunks(text: string): string[] {
-  const cleaned = text.replace(/\s+/g, ' ').trim();
-  if (!cleaned) return [];
-  const sentences = cleaned.match(/[^.!?]+[.!?]*\s*/g) ?? [cleaned];
-  const chunks: string[] = [];
-  let current = '';
-
-  for (const sentence of sentences) {
-    const s = sentence.trim();
-    if (!s) continue;
-    if ((current + ' ' + s).trim().length > 220 && current.length > 0) {
-      chunks.push(current.trim());
-      current = s;
-    } else {
-      current = (current + ' ' + s).trim();
-    }
-  }
-  if (current.trim()) {
-    chunks.push(current.trim());
-  }
-  return chunks;
-}
-
 export interface AudiobookPlayerController {
   queue: AudiobookTrack[];
   currentIndex: number;
   currentTrack: AudiobookTrack | null;
   isPlaying: boolean;
   isLoading: boolean;
+  loadingBookId: string | null;
+  unavailableBookId: string | null;
   sourceLabel: string | null;
   currentTime: number;
   duration: number;
@@ -75,6 +55,8 @@ export function useAudiobookPlayer(): AudiobookPlayerController {
   const [currentIndex, setCurrentIndex] = useState<number>(-1);
   const [isPlaying, setIsPlaying] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
+  const [loadingBookId, setLoadingBookId] = useState<string | null>(null);
+  const [unavailableBookId, setUnavailableBookId] = useState<string | null>(null);
   const [sourceLabel, setSourceLabel] = useState<string | null>(null);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
@@ -90,12 +72,6 @@ export function useAudiobookPlayer(): AudiobookPlayerController {
   const playbackRateRef = useRef<number>(playbackRate);
   const isPlayingRef = useRef<boolean>(false);
 
-  // SpeechSynthesis chunk tracking
-  const ttsChunksRef = useRef<string[]>([]);
-  const ttsChunkIdxRef = useRef<number>(0);
-  const ttsSessionIdRef = useRef<number>(0);
-  const ttsTimerRef = useRef<number | null>(null);
-
   queueRef.current = queue;
   currentIndexRef.current = currentIndex;
   playbackRateRef.current = playbackRate;
@@ -104,155 +80,88 @@ export function useAudiobookPlayer(): AudiobookPlayerController {
   const currentTrack =
     currentIndex >= 0 && currentIndex < queue.length ? queue[currentIndex] : null;
 
-  const stopTts = useCallback(() => {
-    ttsSessionIdRef.current += 1;
-    if (ttsTimerRef.current !== null) {
-      window.clearInterval(ttsTimerRef.current);
-      ttsTimerRef.current = null;
-    }
-    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      try {
-        window.speechSynthesis.cancel();
-      } catch {
-        // Ignore browser speech cancel error
-      }
-    }
-  }, []);
-
   const stopAudioElement = useCallback(() => {
     const audio = audioRef.current;
     if (!audio) return;
+    audio.onended = null;
+    audio.ontimeupdate = null;
+    audio.onloadedmetadata = null;
+    audio.onerror = null;
     audio.pause();
     audio.removeAttribute('src');
     audio.load();
   }, []);
 
   const startTrackPlayback = useCallback(
-    (track: AudiobookTrack, startChunkRatio = 0) => {
-      stopTts();
+    (track: AudiobookTrack) => {
       stopAudioElement();
       setErrorMessage(null);
+      setUnavailableBookId(null);
 
-      if (track.sourceType === 'mp3' && track.streamUrl) {
-        let audio = audioRef.current;
-        if (!audio) {
-          audio = new Audio();
-          audio.preload = 'metadata';
-          audioRef.current = audio;
-        }
-
-        const handleTimeUpdate = () => {
-          setCurrentTime(audio?.currentTime || 0);
-          if (audio && Number.isFinite(audio.duration) && audio.duration > 0) {
-            setDuration(audio.duration);
-          }
-        };
-        const handleMeta = () => {
-          if (audio && Number.isFinite(audio.duration) && audio.duration > 0) {
-            setDuration(audio.duration);
-          }
-        };
-        const handleEnded = () => {
-          const idx = currentIndexRef.current;
-          const q = queueRef.current;
-          if (idx + 1 < q.length) {
-            const nextIdx = idx + 1;
-            setCurrentIndex(nextIdx);
-            setCurrentTime(0);
-            setDuration(q[nextIdx].durationSeconds);
-            startTrackPlayback(q[nextIdx]);
-          } else {
-            setIsPlaying(false);
-            setCurrentTime(0);
-          }
-        };
-        const handleError = () => {
-          setIsPlaying(false);
-          setErrorMessage('Audio track unavailable. Try another track in the queue.');
-        };
-
-        audio.onended = handleEnded;
-        audio.ontimeupdate = handleTimeUpdate;
-        audio.onloadedmetadata = handleMeta;
-        audio.onerror = handleError;
-        audio.src = track.streamUrl;
-        audio.playbackRate = playbackRateRef.current;
-        setCurrentTime(0);
-        setDuration(track.durationSeconds || 0);
-        setIsPlaying(true);
-
-        void audio.play().catch(() => {
-          setIsPlaying(false);
-        });
-        return;
-      }
-
-      // TTS Read-Aloud mode
-      if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+      if (!track.streamUrl) {
         setIsPlaying(false);
-        setErrorMessage('Audio playback is not supported in this browser.');
+        setUnavailableBookId(track.bookId);
+        setErrorMessage(AUDIO_UNAVAILABLE_TEXT);
         return;
       }
 
-      const chunks = splitSpeechChunks(track.ttsText || `${track.title}.`);
-      ttsChunksRef.current = chunks;
-      const startIdx = Math.min(
-        Math.max(0, Math.floor(startChunkRatio * chunks.length)),
-        Math.max(0, chunks.length - 1)
-      );
-      ttsChunkIdxRef.current = startIdx;
+      let audio = audioRef.current;
+      if (!audio) {
+        audio = new Audio();
+        audio.preload = 'metadata';
+        audioRef.current = audio;
+      }
 
-      const totalDur = track.durationSeconds || Math.max(20, chunks.length * 10);
-      setDuration(totalDur);
-      setCurrentTime(Math.round((startIdx / Math.max(1, chunks.length)) * totalDur));
-      setIsPlaying(true);
-
-      const sessionId = ++ttsSessionIdRef.current;
-
-      ttsTimerRef.current = window.setInterval(() => {
-        if (ttsSessionIdRef.current !== sessionId) return;
-        setCurrentTime((prev) => {
-          const next = prev + 0.5 * playbackRateRef.current;
-          return next >= totalDur ? totalDur : next;
-        });
-      }, 500);
-
-      const speakChunk = (chunkIdx: number) => {
-        if (ttsSessionIdRef.current !== sessionId) return;
-        if (chunkIdx >= chunks.length) {
-          stopTts();
-          const idx = currentIndexRef.current;
-          const q = queueRef.current;
-          if (idx + 1 < q.length) {
-            const nextIdx = idx + 1;
-            setCurrentIndex(nextIdx);
-            setCurrentTime(0);
-            setDuration(q[nextIdx].durationSeconds);
-            startTrackPlayback(q[nextIdx]);
-          } else {
-            setIsPlaying(false);
-            setCurrentTime(0);
-          }
-          return;
+      const handleTimeUpdate = () => {
+        setCurrentTime(audio?.currentTime || 0);
+        if (audio && Number.isFinite(audio.duration) && audio.duration > 0) {
+          setDuration(audio.duration);
         }
-
-        ttsChunkIdxRef.current = chunkIdx;
-        const utter = new SpeechSynthesisUtterance(chunks[chunkIdx]);
-        utter.rate = playbackRateRef.current;
-        utter.onend = () => {
-          if (ttsSessionIdRef.current !== sessionId) return;
-          speakChunk(chunkIdx + 1);
-        };
-        utter.onerror = () => {
-          if (ttsSessionIdRef.current !== sessionId) return;
-          speakChunk(chunkIdx + 1);
-        };
-        window.speechSynthesis.speak(utter);
       };
 
-      speakChunk(startIdx);
+      const handleMeta = () => {
+        if (audio && Number.isFinite(audio.duration) && audio.duration > 0) {
+          setDuration(audio.duration);
+        }
+      };
+
+      const handleEnded = () => {
+        const idx = currentIndexRef.current;
+        const q = queueRef.current;
+        if (idx + 1 < q.length) {
+          const nextIdx = idx + 1;
+          setCurrentIndex(nextIdx);
+          currentIndexRef.current = nextIdx;
+          setCurrentTime(0);
+          setDuration(q[nextIdx].durationSeconds);
+          startTrackPlayback(q[nextIdx]);
+        } else {
+          setIsPlaying(false);
+          setCurrentTime(0);
+        }
+      };
+
+      const handleError = () => {
+        setIsPlaying(false);
+        setUnavailableBookId(track.bookId);
+        setErrorMessage(AUDIO_UNAVAILABLE_TEXT);
+      };
+
+      audio.onended = handleEnded;
+      audio.ontimeupdate = handleTimeUpdate;
+      audio.onloadedmetadata = handleMeta;
+      audio.onerror = handleError;
+      audio.src = track.streamUrl;
+      audio.playbackRate = playbackRateRef.current;
+      setCurrentTime(0);
+      setDuration(track.durationSeconds || 0);
+      setIsPlaying(true);
+
+      void audio.play().catch(() => {
+        setIsPlaying(false);
+      });
     },
-    [stopAudioElement, stopTts]
+    [stopAudioElement]
   );
 
   const playBook = useCallback(
@@ -262,7 +171,9 @@ export function useAudiobookPlayer(): AudiobookPlayerController {
       fetchAbortRef.current = controller;
 
       setIsLoading(true);
+      setLoadingBookId(book.id);
       setErrorMessage(null);
+      setUnavailableBookId(null);
 
       try {
         const res = await fetchAudiobookForBook(book, controller.signal);
@@ -270,7 +181,9 @@ export function useAudiobookPlayer(): AudiobookPlayerController {
 
         if (res.tracks.length === 0) {
           setIsLoading(false);
-          setErrorMessage('No audio tracks could be loaded for this title.');
+          setLoadingBookId(null);
+          setUnavailableBookId(book.id);
+          setErrorMessage(res.unavailableMessage || AUDIO_UNAVAILABLE_TEXT);
           return;
         }
 
@@ -280,11 +193,15 @@ export function useAudiobookPlayer(): AudiobookPlayerController {
         currentIndexRef.current = 0;
         setSourceLabel(res.sourceLabel);
         setIsLoading(false);
+        setLoadingBookId(null);
+        setUnavailableBookId(null);
         startTrackPlayback(res.tracks[0]);
       } catch {
         if (!controller.signal.aborted) {
           setIsLoading(false);
-          setErrorMessage('Unable to fetch audiobook right now.');
+          setLoadingBookId(null);
+          setUnavailableBookId(book.id);
+          setErrorMessage(AUDIO_UNAVAILABLE_TEXT);
         }
       }
     },
@@ -293,15 +210,25 @@ export function useAudiobookPlayer(): AudiobookPlayerController {
 
   const enqueueBook = useCallback(
     async (book: CatalogBook) => {
-      // If nothing is currently playing/loaded, just play immediately
       if (queueRef.current.length === 0) {
         await playBook(book);
         return;
       }
 
+      setIsLoading(true);
+      setLoadingBookId(book.id);
+      setErrorMessage(null);
+      setUnavailableBookId(null);
+
       try {
         const res = await fetchAudiobookForBook(book);
-        if (res.tracks.length === 0) return;
+        setIsLoading(false);
+        setLoadingBookId(null);
+        if (res.tracks.length === 0) {
+          setUnavailableBookId(book.id);
+          setErrorMessage(res.unavailableMessage || AUDIO_UNAVAILABLE_TEXT);
+          return;
+        }
 
         setQueue((prev) => {
           const existingIds = new Set(prev.map((t) => t.id));
@@ -309,7 +236,10 @@ export function useAudiobookPlayer(): AudiobookPlayerController {
           return uniqueNew.length > 0 ? [...prev, ...uniqueNew] : prev;
         });
       } catch {
-        // Ignore enqueue failure silently
+        setIsLoading(false);
+        setLoadingBookId(null);
+        setUnavailableBookId(book.id);
+        setErrorMessage(AUDIO_UNAVAILABLE_TEXT);
       }
     },
     [playBook]
@@ -331,33 +261,21 @@ export function useAudiobookPlayer(): AudiobookPlayerController {
       currentIndexRef.current >= 0 ? queueRef.current[currentIndexRef.current] : null;
     if (!track) return;
 
-    if (track.sourceType === 'mp3') {
-      const audio = audioRef.current;
-      if (!audio) {
-        startTrackPlayback(track);
-        return;
-      }
-      if (isPlayingRef.current) {
-        audio.pause();
-        setIsPlaying(false);
-      } else {
-        void audio.play().then(() => setIsPlaying(true)).catch(() => setIsPlaying(false));
-      }
+    const audio = audioRef.current;
+    if (!audio || !audio.src) {
+      startTrackPlayback(track);
       return;
     }
-
-    // TTS toggle
     if (isPlayingRef.current) {
-      stopTts();
+      audio.pause();
       setIsPlaying(false);
     } else {
-      const ratio =
-        ttsChunksRef.current.length > 0
-          ? ttsChunkIdxRef.current / ttsChunksRef.current.length
-          : 0;
-      startTrackPlayback(track, ratio);
+      void audio
+        .play()
+        .then(() => setIsPlaying(true))
+        .catch(() => setIsPlaying(false));
     }
-  }, [startTrackPlayback, stopTts]);
+  }, [startTrackPlayback]);
 
   const nextTrack = useCallback(() => {
     const nextIdx = currentIndexRef.current + 1;
@@ -368,7 +286,7 @@ export function useAudiobookPlayer(): AudiobookPlayerController {
 
   const prevTrack = useCallback(() => {
     const audio = audioRef.current;
-    if (currentTime > 4 && audio && currentTrack?.sourceType === 'mp3') {
+    if (currentTime > 4 && audio) {
       audio.currentTime = 0;
       setCurrentTime(0);
       return;
@@ -377,64 +295,36 @@ export function useAudiobookPlayer(): AudiobookPlayerController {
     if (prevIdx >= 0) {
       playTrackAt(prevIdx);
     }
-  }, [currentTime, currentTrack?.sourceType, playTrackAt]);
+  }, [currentTime, playTrackAt]);
 
   const seekTo = useCallback(
     (seconds: number) => {
       const track =
         currentIndexRef.current >= 0 ? queueRef.current[currentIndexRef.current] : null;
-      if (!track) return;
-      const clamped = Math.max(0, Math.min(seconds, duration || track.durationSeconds || 0));
-
-      if (track.sourceType === 'mp3' && audioRef.current) {
-        audioRef.current.currentTime = clamped;
-        setCurrentTime(clamped);
-        return;
-      }
-
-      if (track.sourceType === 'tts') {
-        const totalDur = duration || track.durationSeconds || 1;
-        const ratio = clamped / totalDur;
-        if (isPlayingRef.current) {
-          startTrackPlayback(track, ratio);
-        } else {
-          const chunks = splitSpeechChunks(track.ttsText || '');
-          ttsChunksRef.current = chunks;
-          ttsChunkIdxRef.current = Math.min(
-            Math.max(0, Math.floor(ratio * chunks.length)),
-            Math.max(0, chunks.length - 1)
-          );
-          setCurrentTime(clamped);
-        }
-      }
+      if (!track || !audioRef.current) return;
+      const clamped = Math.max(
+        0,
+        Math.min(seconds, duration || track.durationSeconds || 0)
+      );
+      audioRef.current.currentTime = clamped;
+      setCurrentTime(clamped);
     },
-    [duration, startTrackPlayback]
+    [duration]
   );
 
-  const setPlaybackRateValue = useCallback(
-    (rate: number) => {
-      const normalized = rate === 1.25 || rate === 1.5 ? rate : 1;
-      setPlaybackRate(normalized);
-      playbackRateRef.current = normalized;
-      if (audioRef.current) {
-        audioRef.current.playbackRate = normalized;
-      }
-      const track =
-        currentIndexRef.current >= 0 ? queueRef.current[currentIndexRef.current] : null;
-      if (track?.sourceType === 'tts' && isPlayingRef.current) {
-        const ratio =
-          ttsChunksRef.current.length > 0
-            ? ttsChunkIdxRef.current / ttsChunksRef.current.length
-            : 0;
-        startTrackPlayback(track, ratio);
-      }
-    },
-    [startTrackPlayback]
-  );
+  const setPlaybackRateValue = useCallback((rate: number) => {
+    const normalized = rate === 1.25 || rate === 1.5 ? rate : 1;
+    setPlaybackRate(normalized);
+    playbackRateRef.current = normalized;
+    if (audioRef.current) {
+      audioRef.current.playbackRate = normalized;
+    }
+  }, []);
 
   const cyclePlaybackRate = useCallback(() => {
     const speeds = [1, 1.25, 1.5];
-    const next = speeds[(speeds.indexOf(playbackRateRef.current) + 1) % speeds.length];
+    const next =
+      speeds[(speeds.indexOf(playbackRateRef.current) + 1) % speeds.length];
     setPlaybackRateValue(next);
   }, [setPlaybackRateValue]);
 
@@ -444,7 +334,6 @@ export function useAudiobookPlayer(): AudiobookPlayerController {
         if (index < 0 || index >= prev.length) return prev;
         const updated = prev.filter((_, i) => i !== index);
         if (updated.length === 0) {
-          stopTts();
           stopAudioElement();
           setCurrentIndex(-1);
           setIsPlaying(false);
@@ -465,7 +354,7 @@ export function useAudiobookPlayer(): AudiobookPlayerController {
         return updated;
       });
     },
-    [startTrackPlayback, stopAudioElement, stopTts]
+    [startTrackPlayback, stopAudioElement]
   );
 
   const clearUpcomingQueue = useCallback(() => {
@@ -477,25 +366,25 @@ export function useAudiobookPlayer(): AudiobookPlayerController {
 
   const stopPlayer = useCallback(() => {
     fetchAbortRef.current?.abort();
-    stopTts();
     stopAudioElement();
     setQueue([]);
     setCurrentIndex(-1);
     setIsPlaying(false);
     setIsLoading(false);
+    setLoadingBookId(null);
+    setUnavailableBookId(null);
     setSourceLabel(null);
     setCurrentTime(0);
     setDuration(0);
     setErrorMessage(null);
-  }, [stopAudioElement, stopTts]);
+  }, [stopAudioElement]);
 
   useEffect(() => {
     return () => {
       fetchAbortRef.current?.abort();
-      stopTts();
       stopAudioElement();
     };
-  }, [stopAudioElement, stopTts]);
+  }, [stopAudioElement]);
 
   return {
     queue,
@@ -503,6 +392,8 @@ export function useAudiobookPlayer(): AudiobookPlayerController {
     currentTrack,
     isPlaying,
     isLoading,
+    loadingBookId,
+    unavailableBookId,
     sourceLabel,
     currentTime,
     duration,

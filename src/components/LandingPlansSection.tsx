@@ -5,12 +5,7 @@ interface LandingPlansSectionProps {
   onStartFree: () => void;
 }
 
-const MONTHLY_PRICE = 3.9;
-const YEARLY_REGULAR = MONTHLY_PRICE * 12; // 46.80
-const YEARLY_DISCOUNT_RATE = 0.3;
-const YEARLY_DISCOUNTED = YEARLY_REGULAR * (1 - YEARLY_DISCOUNT_RATE); // 32.76
-const YEARLY_SAVINGS = YEARLY_REGULAR - YEARLY_DISCOUNTED; // 14.04
-const YEARLY_EFFECTIVE_MONTHLY = YEARLY_DISCOUNTED / 12; // 2.73
+const PRO_MONTHLY_PRICE = 3.9;
 
 export function LandingPlansSection({ onStartFree }: LandingPlansSectionProps) {
   return (
@@ -34,8 +29,8 @@ export function LandingPlansSection({ onStartFree }: LandingPlansSectionProps) {
         </span>
       </motion.div>
 
-      {/* Three Plan Boxes: Free (Active), Monthly (Blurred), Yearly (Blurred) */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 sm:gap-6 items-stretch">
+      {/* Two Plan Boxes: Free Plan (Active) & OpenPages Pro (Blurred) */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-5 sm:gap-6 items-stretch">
         {/* 01 · FREE PLAN (Active & Unblurred) */}
         <motion.article
           initial={{ opacity: 0, y: 16 }}
@@ -83,6 +78,13 @@ export function LandingPlansSection({ onStartFree }: LandingPlansSectionProps) {
                   on Free Plan
                 </span>
               </li>
+              <li className="flex items-start gap-2.5 text-[#66615B]">
+                <Minus className="w-4 h-4 text-[#8C857D] shrink-0 mt-0.5" strokeWidth={2.2} />
+                <span>
+                  <strong className="font-semibold text-[#4B4742]">Books in different languages</strong>{' '}
+                  not included
+                </span>
+              </li>
               <li className="flex items-start gap-2.5">
                 <Check className="w-4 h-4 text-[#008C96] shrink-0 mt-0.5" strokeWidth={2.4} />
                 <span>Unlimited online eBook reading in browser</span>
@@ -110,7 +112,7 @@ export function LandingPlansSection({ onStartFree }: LandingPlansSectionProps) {
           </div>
         </motion.article>
 
-        {/* 02 · MONTHLY PLAN (Blurred · Future Subscription) */}
+        {/* 02 · OPENPAGES PRO PLAN (Blurred · Future Subscription) */}
         <motion.article
           initial={{ opacity: 0, y: 16 }}
           whileInView={{ opacity: 1, y: 0 }}
@@ -121,21 +123,21 @@ export function LandingPlansSection({ onStartFree }: LandingPlansSectionProps) {
           {/* Blurred Plan Content */}
           <div
             aria-hidden="true"
-            className="flex flex-col justify-between h-full blur-[5px] select-none pointer-events-none opacity-80"
+            className="flex flex-col justify-between h-full blur-[4.5px] select-none pointer-events-none opacity-80"
           >
             <div className="space-y-5">
               <div className="flex items-baseline justify-between gap-3 pb-4 border-b border-[#141414]/15">
                 <div>
-                  <div className="text-[11.5px] font-semibold uppercase tracking-[0.12em] text-[#55514C]">
-                    Monthly
+                  <div className="text-[11.5px] font-semibold uppercase tracking-[0.12em] text-[#008C96]">
+                    Pro Plan
                   </div>
                   <h3 className="mt-1 font-display font-black text-[24px] tracking-[-0.025em] text-[#141414]">
-                    Monthly Plan
+                    OpenPages Pro
                   </h3>
                 </div>
                 <div className="text-right tabular-nums">
                   <span className="font-display font-black text-[34px] leading-none tracking-[-0.03em] text-[#141414]">
-                    ${MONTHLY_PRICE.toFixed(2)}
+                    ${PRO_MONTHLY_PRICE.toFixed(2)}
                   </span>
                   <span className="block text-[12px] font-medium text-[#5A5651] mt-0.5">
                     per month
@@ -144,142 +146,66 @@ export function LandingPlansSection({ onStartFree }: LandingPlansSectionProps) {
               </div>
 
               <p className="text-[14px] leading-[1.6] text-[#3F3C38]">
-                Full access to every OpenPages feature, unlimited downloads, and audiobooks.
+                Everything in Free Plan plus audiobooks, unlimited downloads, and global editions.
               </p>
 
               <ul className="space-y-3 text-[13.5px] text-[#1D1C1A] pt-1">
                 <li className="flex items-start gap-2.5">
                   <Check className="w-4 h-4 text-[#141414] shrink-0 mt-0.5" strokeWidth={2.4} />
-                  <span>Access to all OpenPages features</span>
+                  <span>
+                    <strong className="font-semibold text-[#141414]">Audiobook</strong>
+                  </span>
                 </li>
                 <li className="flex items-start gap-2.5">
                   <Check className="w-4 h-4 text-[#141414] shrink-0 mt-0.5" strokeWidth={2.4} />
-                  <span>Unlimited weekly book downloads</span>
+                  <span>
+                    <strong className="font-semibold text-[#141414]">Unlimited Download</strong>
+                  </span>
                 </li>
                 <li className="flex items-start gap-2.5">
                   <Check className="w-4 h-4 text-[#141414] shrink-0 mt-0.5" strokeWidth={2.4} />
-                  <span>Full audiobook library &amp; player queue</span>
+                  <span>
+                    <strong className="font-semibold text-[#141414]">Books in different languages</strong>
+                  </span>
                 </li>
                 <li className="flex items-start gap-2.5">
                   <Check className="w-4 h-4 text-[#141414] shrink-0 mt-0.5" strokeWidth={2.4} />
-                  <span>Cloud reading sync &amp; 2-day reminders</span>
-                </li>
-                <li className="flex items-start gap-2.5">
-                  <Check className="w-4 h-4 text-[#141414] shrink-0 mt-0.5" strokeWidth={2.4} />
-                  <span>Flexible monthly billing, cancel anytime</span>
+                  <span>All Free Plan features included</span>
                 </li>
               </ul>
             </div>
 
             <div className="pt-7 mt-6 border-t border-[#141414]/12">
               <div className="w-full h-11 px-5 bg-[#141414] text-[#F5F2EE] text-[14px] font-semibold inline-flex items-center justify-center">
-                Subscribe · ${MONTHLY_PRICE.toFixed(2)}/mo
+                Subscribe · ${PRO_MONTHLY_PRICE.toFixed(2)}/mo
               </div>
             </div>
           </div>
 
           {/* Crisp Unblurred Future-Plan Overlay */}
           <div className="absolute inset-0 flex items-center justify-center p-5 bg-[#DFD9D3]/35">
-            <div className="border border-[#141414]/30 bg-[#F5F2EE]/95 px-4 py-3 text-center shadow-sm max-w-[240px]">
+            <div className="border border-[#141414]/30 bg-[#F5F2EE]/95 px-5 py-4 text-center shadow-sm max-w-[290px] w-full">
               <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-[#55514C]">
                 <Lock className="w-3.5 h-3.5" />
                 <span>Coming in the Future</span>
               </div>
-              <div className="mt-1 font-display font-bold text-[15px] text-[#141414] tabular-nums">
-                Monthly · ${MONTHLY_PRICE.toFixed(2)}/mo
+              <div className="mt-1.5 font-display font-bold text-[16px] text-[#141414] tabular-nums">
+                OpenPages Pro · ${PRO_MONTHLY_PRICE.toFixed(2)}/mo
               </div>
-              <div className="mt-0.5 text-[12px] text-[#5A5651]">
-                All features unlocked
-              </div>
-            </div>
-          </div>
-        </motion.article>
-
-        {/* 03 · YEARLY PLAN (Blurred · Future Subscription · 30% Off) */}
-        <motion.article
-          initial={{ opacity: 0, y: 16 }}
-          whileInView={{ opacity: 1, y: 0 }}
-          viewport={{ once: true, amount: 0.2 }}
-          transition={{ duration: 0.5, delay: 0.12, ease: [0.16, 1, 0.3, 1] }}
-          className="relative overflow-hidden border border-[#141414]/25 bg-[#ECE7E2]/90 p-6 sm:p-7 flex flex-col justify-between"
-        >
-          {/* Blurred Plan Content */}
-          <div
-            aria-hidden="true"
-            className="flex flex-col justify-between h-full blur-[5px] select-none pointer-events-none opacity-80"
-          >
-            <div className="space-y-5">
-              <div className="flex items-baseline justify-between gap-3 pb-4 border-b border-[#141414]/15">
-                <div>
-                  <div className="text-[11.5px] font-semibold uppercase tracking-[0.12em] text-[#008C96]">
-                    Yearly · 30% Off
-                  </div>
-                  <h3 className="mt-1 font-display font-black text-[24px] tracking-[-0.025em] text-[#141414]">
-                    Yearly Plan
-                  </h3>
-                </div>
-                <div className="text-right tabular-nums">
-                  <div className="text-[12px] text-[#6A655F] line-through">
-                    ${YEARLY_REGULAR.toFixed(2)}/yr
-                  </div>
-                  <span className="font-display font-black text-[34px] leading-none tracking-[-0.03em] text-[#141414]">
-                    ${YEARLY_DISCOUNTED.toFixed(2)}
-                  </span>
-                  <span className="block text-[12px] font-medium text-[#5A5651] mt-0.5">
-                    per year (${YEARLY_EFFECTIVE_MONTHLY.toFixed(2)}/mo)
-                  </span>
-                </div>
-              </div>
-
-              <p className="text-[14px] leading-[1.6] text-[#3F3C38] tabular-nums">
-                Full access to all features. Save ${YEARLY_SAVINGS.toFixed(2)} per year with 30%
-                annual savings vs. ${MONTHLY_PRICE.toFixed(2)} × 12 (${YEARLY_REGULAR.toFixed(2)}).
-              </p>
-
-              <ul className="space-y-3 text-[13.5px] text-[#1D1C1A] pt-1">
-                <li className="flex items-start gap-2.5">
-                  <Check className="w-4 h-4 text-[#141414] shrink-0 mt-0.5" strokeWidth={2.4} />
-                  <span>Access to all OpenPages features</span>
+              <ul className="mt-2.5 pt-2.5 border-t border-[#141414]/12 space-y-1 text-[12.5px] font-medium text-[#3F3C38] text-left">
+                <li className="flex items-center gap-2">
+                  <Check className="w-3.5 h-3.5 text-[#008C96] shrink-0" strokeWidth={2.4} />
+                  <span>Audiobook</span>
                 </li>
-                <li className="flex items-start gap-2.5">
-                  <Check className="w-4 h-4 text-[#141414] shrink-0 mt-0.5" strokeWidth={2.4} />
-                  <span>Unlimited weekly book downloads</span>
+                <li className="flex items-center gap-2">
+                  <Check className="w-3.5 h-3.5 text-[#008C96] shrink-0" strokeWidth={2.4} />
+                  <span>Unlimited Download</span>
                 </li>
-                <li className="flex items-start gap-2.5">
-                  <Check className="w-4 h-4 text-[#141414] shrink-0 mt-0.5" strokeWidth={2.4} />
-                  <span>Full audiobook library &amp; player queue</span>
-                </li>
-                <li className="flex items-start gap-2.5">
-                  <Check className="w-4 h-4 text-[#141414] shrink-0 mt-0.5" strokeWidth={2.4} />
-                  <span>30% off annual rate (save ${YEARLY_SAVINGS.toFixed(2)}/yr)</span>
-                </li>
-                <li className="flex items-start gap-2.5">
-                  <Check className="w-4 h-4 text-[#141414] shrink-0 mt-0.5" strokeWidth={2.4} />
-                  <span>Cloud library sync &amp; reading reminders</span>
+                <li className="flex items-center gap-2">
+                  <Check className="w-3.5 h-3.5 text-[#008C96] shrink-0" strokeWidth={2.4} />
+                  <span>Books in different languages</span>
                 </li>
               </ul>
-            </div>
-
-            <div className="pt-7 mt-6 border-t border-[#141414]/12">
-              <div className="w-full h-11 px-5 bg-[#141414] text-[#F5F2EE] text-[14px] font-semibold inline-flex items-center justify-center">
-                Subscribe · ${YEARLY_DISCOUNTED.toFixed(2)}/yr
-              </div>
-            </div>
-          </div>
-
-          {/* Crisp Unblurred Future-Plan Overlay */}
-          <div className="absolute inset-0 flex items-center justify-center p-5 bg-[#DFD9D3]/35">
-            <div className="border border-[#141414]/30 bg-[#F5F2EE]/95 px-4 py-3 text-center shadow-sm max-w-[250px]">
-              <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-[#55514C]">
-                <Lock className="w-3.5 h-3.5" />
-                <span>Coming in the Future</span>
-              </div>
-              <div className="mt-1 font-display font-bold text-[15px] text-[#141414] tabular-nums">
-                Yearly · ${YEARLY_DISCOUNTED.toFixed(2)}/yr
-              </div>
-              <div className="mt-0.5 text-[12px] text-[#5A5651] tabular-nums">
-                30% off ${YEARLY_REGULAR.toFixed(2)}/yr · All features
-              </div>
             </div>
           </div>
         </motion.article>

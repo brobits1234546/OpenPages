@@ -563,13 +563,6 @@ export function LoginPage({
             </AnimatePresence>
           </div>
 
-          <p className="text-[15.5px] sm:text-[16.5px] leading-[1.6] text-[#282624] max-w-[440px]">
-            <span className="font-semibold text-[#141414] underline decoration-[1.5px] underline-offset-[4px]">
-              Synced across every device.
-            </span>{' '}
-            Your library, reading progress, and audiobook queue are saved directly to your account—with Google or Microsoft sign-in and instant login alert emails.
-          </p>
-
           {/* Signature Diagonal 14/20 Motif + Staggered Mini Book Duo */}
           <div className="pt-2 flex flex-wrap items-end gap-8">
             <div className="flex items-center gap-4">
@@ -605,15 +598,8 @@ export function LoginPage({
                 </span>
               </div>
 
-              <div>
-                <div className="font-display font-bold text-[17px] text-[#141414]">
-                  20k+ Books
-                </div>
-                <p className="mt-1 text-[13.5px] leading-[1.45] text-[#45423E]">
-                  Instant open access to eBooks
-                  <br />
-                  and narrated audiobooks
-                </p>
+              <div className="font-display font-bold text-[17px] text-[#141414]">
+                20k+ Books
               </div>
             </div>
 

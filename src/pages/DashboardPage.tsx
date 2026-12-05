@@ -2068,7 +2068,12 @@ export function DashboardPage({
                       }
                       isAudioLoading={
                         audioPlayer.isLoading &&
-                        audioPlayer.currentTrack?.bookId !== selectedBook.id
+                        audioPlayer.loadingBookId === selectedBook.id
+                      }
+                      audioUnavailableMessage={
+                        audioPlayer.unavailableBookId === selectedBook.id
+                          ? audioPlayer.errorMessage
+                          : null
                       }
                       onBack={onCloseBook}
                       onReadNow={onReadBook}

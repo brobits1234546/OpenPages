@@ -173,8 +173,13 @@ export function SidebarAudioPlayer({
         <div className="px-3.5 h-[54px] flex items-center justify-between gap-2.5">
           {isLoading ? (
             <div className="flex items-center gap-2 text-[12.5px] font-medium text-[#141414] dark:text-[#F3F4F6]">
-              <Loader2 className="w-4 h-4 animate-spin text-[#00A9B5]" />
-              <span>Fetching audiobook...</span>
+              <Loader2 className="w-4 h-4 animate-spin text-[#00A9B5] shrink-0" />
+              <span className="truncate">Searching Archive.org audiobooks...</span>
+            </div>
+          ) : errorMessage && !currentTrack ? (
+            <div className="flex items-center gap-2 text-[12px] font-medium text-[#5A5651] dark:text-[#D1D5DB] truncate flex-1">
+              <Headphones className="w-3.5 h-3.5 shrink-0 opacity-70" />
+              <span className="truncate">{errorMessage}</span>
             </div>
           ) : currentTrack ? (
             <div className="flex items-center gap-2.5 min-w-0 flex-1">
@@ -197,15 +202,11 @@ export function SidebarAudioPlayer({
                   {currentTrack.title}
                 </div>
                 <div className="text-[11px] text-[#5A5651] dark:text-[#9CA3AF] truncate">
-                  {currentTrack.bookTitle}
+                  {errorMessage || currentTrack.bookTitle}
                 </div>
               </div>
             </div>
-          ) : (
-            <div className="text-[12px] text-[#B91C1C] dark:text-[#FCA5A5] truncate flex-1">
-              {errorMessage}
-            </div>
-          )}
+          ) : null}
 
           <div className="flex items-center gap-1 shrink-0">
             {currentTrack && (
@@ -285,12 +286,12 @@ export function SidebarAudioPlayer({
       {isLoading && (
         <div className="py-2 flex items-center gap-2 text-[12px] font-medium text-[#3D3A36] dark:text-[#D1D5DB]">
           <Loader2 className="w-3.5 h-3.5 animate-spin text-[#00A9B5] shrink-0" />
-          <span>Fetching audiobook...</span>
+          <span>Searching Archive.org audiobooks...</span>
         </div>
       )}
 
       {errorMessage && (
-        <p className="text-[11.5px] leading-snug text-[#B91C1C] dark:text-[#FCA5A5]">
+        <p className="text-[12px] leading-snug text-[#5A5651] dark:text-[#D1D5DB] bg-[#141414]/[0.04] dark:bg-white/[0.05] border border-[#141414]/10 dark:border-white/10 rounded-lg px-2.5 py-2">
           {errorMessage}
         </p>
       )}
@@ -335,7 +336,7 @@ export function SidebarAudioPlayer({
                 {currentTrack.title}
               </div>
               <div className="text-[10.5px] text-[#6A655F] dark:text-[#9CA3AF] truncate tabular-nums">
-                {sourceLabel || (currentTrack.sourceType === 'mp3' ? 'Audiobook' : 'Read-Aloud Narration')}
+                {sourceLabel || 'Archive.org Audiobook'}
                 {' · '}
                 {currentIndex + 1}/{queue.length}
               </div>

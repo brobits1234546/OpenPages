@@ -1,8 +1,6 @@
 import type { CatalogBook } from '../data/books';
 import {
   fetchArchiveItemFiles,
-  loadArchiveEditionContent,
-  searchArchiveEditions,
   type ArchiveMetadataFile,
 } from './archiveReaderApi';
 import { getCachedMeta, setCachedMeta } from './readerCache';
@@ -17,15 +15,17 @@ export interface AudiobookTrack {
   trackNumber: number;
   title: string;
   durationSeconds: number;
-  streamUrl?: string;
-  ttsText?: string;
-  sourceType: 'mp3' | 'tts';
+  streamUrl: string;
+  sourceType: 'mp3';
+  archiveIdentifier?: string;
 }
 
 export interface AudiobookFetchResult {
   tracks: AudiobookTrack[];
-  sourceType: 'mp3' | 'tts';
+  sourceType: 'mp3';
   sourceLabel: string;
+  archiveIdentifier?: string;
+  unavailableMessage?: string;
 }
 
 interface ArchiveAudioDoc {
@@ -35,6 +35,7 @@ interface ArchiveAudioDoc {
   downloads?: number;
   collection?: string | string[];
   language?: string | string[];
+  subject?: string | string[];
 }
 
 interface ArchiveAudioSearchResponse {
@@ -45,9 +46,31 @@ interface ArchiveAudioSearchResponse {
 
 const ARCHIVE_SEARCH_URL = 'https://archive.org/advancedsearch.php';
 const ARCHIVE_DOWNLOAD_BASE = 'https://archive.org/download';
+const UNAVAILABLE_MESSAGE = 'Audiobook is not available at this time.';
 
 const audioLookupCache = new Map<string, AudiobookFetchResult>();
 const inFlightAudioLookup = new Map<string, Promise<AudiobookFetchResult>>();
+
+const STOP_WORDS = new Set([
+  'the',
+  'and',
+  'for',
+  'with',
+  'from',
+  'that',
+  'this',
+  'into',
+  'your',
+  'how',
+  'why',
+  'are',
+  'you',
+  'our',
+  'about',
+  'book',
+  'novel',
+  'edition',
+]);
 
 function sanitizeIdentifier(id: string): string {
   return id.replace(/[^a-zA-Z0-9._-]/g, '');
@@ -55,7 +78,7 @@ function sanitizeIdentifier(id: string): string {
 
 function normalizeQueryText(raw: string): string {
   return raw
-    .replace(/[:;!?()[\]"'*]/g, ' ')
+    .replace(/[:;!?()[\]"'*,]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -63,18 +86,31 @@ function normalizeQueryText(raw: string): string {
 function stripSubtitle(title: string): string {
   const beforeColon = title.split(':')[0] ?? title;
   const beforeDash = beforeColon.split(' - ')[0] ?? beforeColon;
-  return normalizeQueryText(beforeDash);
+  const beforeParen = beforeDash.split('(')[0] ?? beforeDash;
+  return normalizeQueryText(beforeParen);
+}
+
+function stripLeadingArticle(title: string): string {
+  return title.replace(/^(the|a|an)\s+/i, '').trim();
+}
+
+function extractSignificantWords(raw: string): string[] {
+  return normalizeQueryText(raw)
+    .toLowerCase()
+    .split(' ')
+    .filter((w) => w.length > 2 && !STOP_WORDS.has(w));
 }
 
 function extractAuthorSurname(author: string): string {
-  const clean = normalizeQueryText(author);
+  const firstAuthor = author.split(/[,&;/]/)[0] ?? author;
+  const clean = normalizeQueryText(firstAuthor);
   const parts = clean.split(' ').filter(Boolean);
   return parts[parts.length - 1] ?? clean;
 }
 
 function normalizeDocString(val?: string | string[]): string {
   if (!val) return '';
-  return Array.isArray(val) ? val[0] ?? '' : val;
+  return Array.isArray(val) ? val.join(' ') : val;
 }
 
 function normalizeCollectionList(val?: string | string[]): string[] {
@@ -112,12 +148,22 @@ function cleanTrackTitle(file: ArchiveMetadataFile, index: number): string {
   const baseName = (file.name ?? '')
     .split('/')
     .pop()
-    ?.replace(/(_64kb|_128kb|_vbr)?\.mp3$/i, '')
+    ?.replace(/(_64kb|_128kb|_vbr)?\.(mp3|m4b|m4a|ogg)$/i, '')
     .replace(/[_]+/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
-  if (!baseName) return `Track ${index + 1}`;
+  if (!baseName) return `Chapter ${index + 1}`;
   return baseName;
+}
+
+function isAudiobookCollection(cols: string[]): boolean {
+  return cols.some(
+    (c) =>
+      c.includes('librivox') ||
+      c === 'audio_bookspoetry' ||
+      c.includes('audiobook') ||
+      c.includes('audio_literature')
+  );
 }
 
 function scoreAudioCandidate(
@@ -125,40 +171,108 @@ function scoreAudioCandidate(
   targetTitle: string,
   targetAuthor: string
 ): number {
-  const rawTitle = normalizeDocString(doc.title).toLowerCase();
-  const rawCreator = normalizeDocString(doc.creator).toLowerCase();
+  const rawTitle = normalizeQueryText(normalizeDocString(doc.title)).toLowerCase();
+  const rawCreator = normalizeQueryText(normalizeDocString(doc.creator)).toLowerCase();
+  const rawSubject = normalizeQueryText(normalizeDocString(doc.subject)).toLowerCase();
   const cleanTarget = stripSubtitle(targetTitle).toLowerCase();
+  const shortTarget = stripLeadingArticle(cleanTarget);
   const surname = extractAuthorSurname(targetAuthor).toLowerCase();
+  const cols = normalizeCollectionList(doc.collection);
+
+  if (!rawTitle) return -100;
 
   let score = 0;
 
-  if (rawTitle === cleanTarget) score += 92;
-  else if (cleanTarget && rawTitle.includes(cleanTarget)) score += 68;
-  else {
-    const words = cleanTarget.split(' ').filter((w) => w.length > 2);
-    const matched = words.filter((w) => rawTitle.includes(w)).length;
-    score += words.length > 0 ? Math.round((matched / words.length) * 44) : 0;
+  // Title matching
+  const targetWords = extractSignificantWords(shortTarget || cleanTarget);
+  const matchedWords = targetWords.filter((w) => rawTitle.includes(w)).length;
+  const wordCoverage =
+    targetWords.length > 0 ? matchedWords / targetWords.length : 0;
+
+  if (
+    rawTitle === cleanTarget ||
+    rawTitle === shortTarget ||
+    rawTitle.startsWith(`${cleanTarget} `) ||
+    rawTitle.startsWith(`${shortTarget} `)
+  ) {
+    score += 95;
+  } else if (
+    (cleanTarget.length >= 4 && rawTitle.includes(cleanTarget)) ||
+    (shortTarget.length >= 4 && rawTitle.includes(shortTarget))
+  ) {
+    score += 76;
+  } else if (wordCoverage >= 0.75) {
+    score += Math.round(wordCoverage * 58);
+  } else if (wordCoverage >= 0.5) {
+    score += Math.round(wordCoverage * 34);
+  } else {
+    // Weak title overlap is likely an unrelated item
+    return -50;
   }
 
-  if (surname.length > 2 && (rawCreator.includes(surname) || rawTitle.includes(surname))) {
-    score += 36;
+  // Author verification
+  const hasRealAuthor =
+    surname.length > 2 &&
+    !['unknown', 'anonymous', 'various', 'author', 'editors'].includes(surname);
+  const authorMatched =
+    hasRealAuthor &&
+    (rawCreator.includes(surname) ||
+      rawTitle.includes(surname) ||
+      rawSubject.includes(surname));
+
+  if (authorMatched) {
+    score += 42;
+  } else if (
+    hasRealAuthor &&
+    rawCreator.length > 2 &&
+    !rawCreator.includes('librivox') &&
+    !rawCreator.includes('various') &&
+    !rawCreator.includes('internet archive')
+  ) {
+    // Creator is explicitly a different person
+    score -= 36;
   }
 
-  const cols = normalizeCollectionList(doc.collection);
+  // Audiobook collection & format signals
   if (cols.some((c) => c.includes('librivox'))) {
-    score += 32;
+    score += 40;
+  } else if (isAudiobookCollection(cols)) {
+    score += 28;
   }
 
-  const lang = normalizeDocString(doc.language).toLowerCase();
-  if (lang && (lang === 'eng' || lang === 'english')) {
-    score += 20;
-  } else if (lang && lang !== 'eng' && lang !== 'english') {
+  if (
+    rawTitle.includes('audiobook') ||
+    rawTitle.includes('audio book') ||
+    rawTitle.includes('unabridged') ||
+    rawSubject.includes('audiobook') ||
+    rawSubject.includes('librivox')
+  ) {
+    score += 18;
+  }
+
+  // Penalize non-audiobook chatter / summaries / music
+  if (
+    /\b(podcast|interview|trailer|review|commentary|summary|remix|soundtrack|ost|karaoke)\b/i.test(
+      rawTitle
+    )
+  ) {
+    score -= 55;
+  }
+  if (cols.some((c) => c.includes('etree') || c.includes('audio_music'))) {
     score -= 60;
+  }
+
+  // Prefer English audio when language metadata is present
+  const lang = normalizeDocString(doc.language).toLowerCase();
+  if (lang && (lang.includes('eng') || lang.includes('english'))) {
+    score += 16;
+  } else if (lang && !lang.includes('eng') && !lang.includes('english')) {
+    score -= 48;
   }
 
   const downloads = Number(doc.downloads ?? 0);
   if (downloads > 0) {
-    score += Math.min(30, Math.round(Math.log10(downloads + 1) * 6));
+    score += Math.min(26, Math.round(Math.log10(downloads + 1) * 5.5));
   }
 
   return score;
@@ -166,7 +280,7 @@ function scoreAudioCandidate(
 
 async function runArchiveAudioQuery(
   query: string,
-  rows = 8,
+  rows = 10,
   signal?: AbortSignal
 ): Promise<ArchiveAudioDoc[]> {
   const params = new URLSearchParams();
@@ -177,13 +291,14 @@ async function runArchiveAudioQuery(
   params.append('fl[]', 'downloads');
   params.append('fl[]', 'collection');
   params.append('fl[]', 'language');
+  params.append('fl[]', 'subject');
   params.append('sort[]', 'downloads desc');
   params.set('rows', String(rows));
   params.set('page', '1');
   params.set('output', 'json');
 
   const controller = new AbortController();
-  const timer = globalThis.setTimeout(() => controller.abort(), 3800);
+  const timer = globalThis.setTimeout(() => controller.abort(), 8500);
   const onExternalAbort = () => controller.abort();
   if (signal) {
     if (signal.aborted) {
@@ -208,34 +323,59 @@ async function runArchiveAudioQuery(
   }
 }
 
-function selectCleanMp3Files(files: ArchiveMetadataFile[]): ArchiveMetadataFile[] {
-  const mp3Files = files.filter((f) => {
+function selectCleanAudioFiles(files: ArchiveMetadataFile[]): ArchiveMetadataFile[] {
+  const publicAudioFiles = files.filter((f) => {
     if (!f.name || !isFilePublic(f)) return false;
     const lower = f.name.toLowerCase();
-    return lower.endsWith('.mp3') && !lower.includes('_sample');
+    if (lower.includes('_sample') || lower.includes('__macosx')) return false;
+    return (
+      lower.endsWith('.mp3') ||
+      lower.endsWith('.m4b') ||
+      lower.endsWith('.m4a') ||
+      lower.endsWith('.ogg')
+    );
   });
 
-  if (mp3Files.length === 0) return [];
+  if (publicAudioFiles.length === 0) return [];
 
-  const originalOrStandard = mp3Files.filter((f) => {
-    const lower = (f.name ?? '').toLowerCase();
-    return !lower.endsWith('_64kb.mp3') && !lower.endsWith('_128kb.mp3');
-  });
-  const mp3_128 = mp3Files.filter((f) =>
-    (f.name ?? '').toLowerCase().endsWith('_128kb.mp3')
-  );
-  const mp3_64 = mp3Files.filter((f) =>
-    (f.name ?? '').toLowerCase().endsWith('_64kb.mp3')
+  const mp3Files = publicAudioFiles.filter((f) =>
+    (f.name ?? '').toLowerCase().endsWith('.mp3')
   );
 
-  // Pick the most complete non-duplicated bitrate tier
-  let chosen = originalOrStandard;
-  if (mp3_128.length > chosen.length) {
+  let chosen: ArchiveMetadataFile[] = [];
+
+  if (mp3Files.length > 0) {
+    const originalOrVbr = mp3Files.filter((f) => {
+      const lower = (f.name ?? '').toLowerCase();
+      return !lower.endsWith('_64kb.mp3') && !lower.endsWith('_128kb.mp3');
+    });
+    const mp3_128 = mp3Files.filter((f) =>
+      (f.name ?? '').toLowerCase().endsWith('_128kb.mp3')
+    );
+    const mp3_64 = mp3Files.filter((f) =>
+      (f.name ?? '').toLowerCase().endsWith('_64kb.mp3')
+    );
+
+    // Pick the cleanest complete non-duplicated MP3 tier
     chosen = mp3_128;
-  } else if (chosen.length === 0 && mp3_64.length > 0) {
-    chosen = mp3_64;
-  } else if (mp3_64.length > chosen.length && chosen.length <= 1) {
-    chosen = mp3_64;
+    if (originalOrVbr.length > chosen.length) {
+      chosen = originalOrVbr;
+    }
+    if (chosen.length === 0 && mp3_64.length > 0) {
+      chosen = mp3_64;
+    } else if (mp3_64.length > chosen.length && chosen.length <= 1) {
+      chosen = mp3_64;
+    }
+  } else {
+    // Fallback to browser-playable m4a/m4b/ogg if no MP3 derivative exists
+    const m4Files = publicAudioFiles.filter((f) => {
+      const lower = (f.name ?? '').toLowerCase();
+      return lower.endsWith('.m4b') || lower.endsWith('.m4a');
+    });
+    const oggFiles = publicAudioFiles.filter((f) =>
+      (f.name ?? '').toLowerCase().endsWith('.ogg')
+    );
+    chosen = m4Files.length > 0 ? m4Files : oggFiles;
   }
 
   return chosen.sort((a, b) => {
@@ -251,7 +391,7 @@ function selectCleanMp3Files(files: ArchiveMetadataFile[]): ArchiveMetadataFile[
   });
 }
 
-async function inspectIdentifierForMp3Tracks(
+async function inspectIdentifierForAudioTracks(
   identifier: string,
   book: CatalogBook,
   signal?: AbortSignal
@@ -259,20 +399,20 @@ async function inspectIdentifierForMp3Tracks(
   const safeId = sanitizeIdentifier(identifier);
   if (!safeId) return [];
 
-  const files = await fetchArchiveItemFiles(safeId, signal, 3800);
+  const files = await fetchArchiveItemFiles(safeId, signal, 7500);
   if (!files || files.length === 0) return [];
 
-  const chosenMp3s = selectCleanMp3Files(files);
-  if (chosenMp3s.length === 0) return [];
+  const chosenFiles = selectCleanAudioFiles(files);
+  if (chosenFiles.length === 0) return [];
 
   const encodedId = encodeURIComponent(safeId);
-  return chosenMp3s.slice(0, 60).map((file, idx) => {
+  return chosenFiles.slice(0, 80).map((file, idx) => {
     const encodedName = (file.name ?? '')
       .split('/')
       .map((seg) => encodeURIComponent(seg))
       .join('/');
     return {
-      id: `${book.id}-mp3-${safeId}-${idx}`,
+      id: `${book.id}-ia-${safeId}-${idx}`,
       bookId: book.id,
       bookTitle: book.title,
       bookAuthor: book.author,
@@ -283,145 +423,20 @@ async function inspectIdentifierForMp3Tracks(
       durationSeconds: parseDurationToSeconds(file.length) || 600,
       streamUrl: `${ARCHIVE_DOWNLOAD_BASE}/${encodedId}/${encodedName}`,
       sourceType: 'mp3',
+      archiveIdentifier: safeId,
     };
   });
 }
 
-async function buildReadAloudFallbackTracks(
-  book: CatalogBook,
-  signal?: AbortSignal
-): Promise<AudiobookTrack[]> {
-  try {
-    const editions = await searchArchiveEditions(
-      book.title,
-      book.author,
-      signal,
-      book.iaIds
-    );
-    const preferred = editions.find((e) => e.hasTextFile) || editions[0];
-    if (preferred && !signal?.aborted) {
-      const loaded = await loadArchiveEditionContent(preferred, signal, {
-        title: book.title,
-        author: book.author,
-        coverUrl: book.coverUrl,
-      });
-
-      if (loaded.hasReadableText && loaded.pages.length > 0) {
-        const tracks: AudiobookTrack[] = [];
-        const bodyChapters = loaded.chapters.filter(
-          (ch) => ch.title !== 'Title Page' && ch.title !== 'Contents'
-        );
-
-        if (bodyChapters.length >= 2) {
-          for (let i = 0; i < Math.min(bodyChapters.length, 24); i++) {
-            const startPage = bodyChapters[i].pageIndex;
-            const endPage =
-              i + 1 < bodyChapters.length
-                ? bodyChapters[i + 1].pageIndex
-                : loaded.pages.length;
-            const textParts: string[] = [];
-            for (let p = startPage; p < Math.min(endPage, startPage + 6); p++) {
-              for (const block of loaded.pages[p] ?? []) {
-                if ('text' in block && block.text) {
-                  textParts.push(block.text);
-                }
-              }
-            }
-            const combined = textParts.join(' ').trim().slice(0, 6500);
-            if (combined.length < 40) continue;
-            const estSeconds = Math.max(
-              30,
-              Math.round((combined.split(/\s+/).length / 155) * 60)
-            );
-            tracks.push({
-              id: `${book.id}-tts-ch-${i}`,
-              bookId: book.id,
-              bookTitle: book.title,
-              bookAuthor: book.author,
-              bookCoverUrl: book.coverUrl,
-              bookAccentHex: book.accentHex,
-              trackNumber: tracks.length + 1,
-              title: bodyChapters[i].title,
-              durationSeconds: estSeconds,
-              ttsText: combined,
-              sourceType: 'tts',
-            });
-          }
-        } else {
-          // Group readable pages into narration segments
-          const bodyStart = Math.min(1, loaded.pages.length - 1);
-          for (
-            let p = bodyStart;
-            p < Math.min(loaded.pages.length, bodyStart + 12);
-            p++
-          ) {
-            const textParts = (loaded.pages[p] ?? [])
-              .map((b) => ('text' in b && b.text ? b.text : ''))
-              .filter(Boolean);
-            const combined = textParts.join(' ').trim().slice(0, 4500);
-            if (combined.length < 40) continue;
-            const estSeconds = Math.max(
-              25,
-              Math.round((combined.split(/\s+/).length / 155) * 60)
-            );
-            tracks.push({
-              id: `${book.id}-tts-p-${p}`,
-              bookId: book.id,
-              bookTitle: book.title,
-              bookAuthor: book.author,
-              bookCoverUrl: book.coverUrl,
-              bookAccentHex: book.accentHex,
-              trackNumber: tracks.length + 1,
-              title: `Section ${tracks.length + 1} · Page ${p + 1}`,
-              durationSeconds: estSeconds,
-              ttsText: combined,
-              sourceType: 'tts',
-            });
-          }
-        }
-
-        if (tracks.length > 0) {
-          return tracks;
-        }
-      }
-    }
-  } catch {
-    // Fall through to synopsis narration
-  }
-
-  const fallbackProse = [
-    `${book.title}, by ${book.author}.`,
-    book.synopsis,
-    book.excerpt,
-  ]
-    .filter(Boolean)
-    .join(' ')
-    .trim();
-
-  const words = fallbackProse.split(/\s+/).filter(Boolean).length;
-  return [
-    {
-      id: `${book.id}-tts-overview`,
-      bookId: book.id,
-      bookTitle: book.title,
-      bookAuthor: book.author,
-      bookCoverUrl: book.coverUrl,
-      bookAccentHex: book.accentHex,
-      trackNumber: 1,
-      title: 'Overview & Opening Passage',
-      durationSeconds: Math.max(20, Math.round((words / 155) * 60)),
-      ttsText: fallbackProse,
-      sourceType: 'tts',
-    },
-  ];
-}
-
-/** Fetch genuine public audiobook MP3 tracks first, falling back smoothly to chapter read-aloud narration */
+/**
+ * Search Archive.org's real audiobook catalog (LibriVox, Audio Books & Poetry, and public audio recordings).
+ * Never falls back to synthetic browser TTS — returns empty tracks with an unavailable notice if not found.
+ */
 export async function fetchAudiobookForBook(
   book: CatalogBook,
   signal?: AbortSignal
 ): Promise<AudiobookFetchResult> {
-  const cacheKey = `audio::v1::${book.id}::${book.title.toLowerCase()}`;
+  const cacheKey = `audio::archive-v2::${book.id}::${book.title.toLowerCase()}`;
   const cached = audioLookupCache.get(cacheKey);
   if (cached) return cached;
 
@@ -430,28 +445,56 @@ export async function fetchAudiobookForBook(
 
   const task = (async (): Promise<AudiobookFetchResult> => {
     const idbCached = await getCachedMeta<AudiobookFetchResult>(cacheKey);
-    if (idbCached && idbCached.tracks.length > 0) {
+    if (
+      idbCached &&
+      idbCached.tracks.length > 0 &&
+      idbCached.tracks.every((t) => t.sourceType === 'mp3' && Boolean(t.streamUrl))
+    ) {
       audioLookupCache.set(cacheKey, idbCached);
       return idbCached;
     }
 
     const baseTitle = stripSubtitle(book.title);
+    const shortTitle = stripLeadingArticle(baseTitle);
     const surname = extractAuthorSurname(book.author);
-    const audioFilter =
+    const hasAuthor =
+      surname.length > 2 &&
+      !['unknown', 'anonymous', 'various', 'author', 'editors'].includes(
+        surname.toLowerCase()
+      );
+
+    const publicAudioBase =
       'mediatype:(audio) AND NOT collection:(inlibrary) AND NOT collection:(printdisabled)';
+    const audiobookCols =
+      '(collection:(librivoxaudio) OR collection:(audio_bookspoetry))';
 
     const queries: string[] = [];
-    if (baseTitle && surname.length > 2) {
-      queries.push(`title:("${baseTitle}") AND creator:(${surname}) AND ${audioFilter}`);
+    if (baseTitle && hasAuthor) {
+      queries.push(
+        `title:("${baseTitle}") AND creator:(${surname}) AND ${publicAudioBase} AND ${audiobookCols}`
+      );
+      queries.push(
+        `title:("${baseTitle}") AND creator:(${surname}) AND ${publicAudioBase}`
+      );
     }
     if (baseTitle) {
-      queries.push(`title:("${baseTitle}") AND ${audioFilter}`);
+      queries.push(
+        `title:("${baseTitle}") AND ${publicAudioBase} AND ${audiobookCols}`
+      );
+      queries.push(
+        `title:("${baseTitle}") AND (audiobook OR librivox OR unabridged OR "audio book") AND ${publicAudioBase}`
+      );
+    }
+    if (shortTitle && shortTitle !== baseTitle && shortTitle.length >= 4) {
+      queries.push(
+        `title:("${shortTitle}") AND ${publicAudioBase} AND ${audiobookCols}`
+      );
     }
 
     const docsMap = new Map<string, ArchiveAudioDoc>();
     if (queries.length > 0) {
       const results = await Promise.allSettled(
-        queries.map((q) => runArchiveAudioQuery(q, 8, signal))
+        queries.map((q) => runArchiveAudioQuery(q, 10, signal))
       );
       for (const r of results) {
         if (r.status !== 'fulfilled') continue;
@@ -463,30 +506,35 @@ export async function fetchAudiobookForBook(
       }
     }
 
-    const rankedIds = Array.from(docsMap.values())
+    const rankedCandidates = Array.from(docsMap.values())
       .map((doc) => ({
         doc,
         score: scoreAudioCandidate(doc, book.title, book.author),
       }))
-      .filter(({ score }) => score >= 52)
+      .filter(({ score }) => score >= 62)
       .sort((a, b) => b.score - a.score)
-      .slice(0, 3)
-      .map(({ doc }) => sanitizeIdentifier(doc.identifier ?? ''))
-      .filter(Boolean);
+      .slice(0, 5);
 
-    // Also include any known IA identifiers that might host audio
-    const idsToCheck = Array.from(
-      new Set([...rankedIds, ...(book.iaIds ?? []).slice(0, 2)])
-    ).slice(0, 4);
-
-    for (const id of idsToCheck) {
+    for (const { doc } of rankedCandidates) {
       if (signal?.aborted) break;
-      const mp3Tracks = await inspectIdentifierForMp3Tracks(id, book, signal);
-      if (mp3Tracks.length > 0) {
+      const safeId = sanitizeIdentifier(doc.identifier ?? '');
+      if (!safeId) continue;
+
+      const audioTracks = await inspectIdentifierForAudioTracks(
+        safeId,
+        book,
+        signal
+      );
+      if (audioTracks.length > 0) {
+        const cols = normalizeCollectionList(doc.collection);
+        const sourceLabel = cols.some((c) => c.includes('librivox'))
+          ? 'Archive.org · LibriVox'
+          : 'Archive.org Audiobook';
         const res: AudiobookFetchResult = {
-          tracks: mp3Tracks,
+          tracks: audioTracks,
           sourceType: 'mp3',
-          sourceLabel: 'Audiobook',
+          sourceLabel,
+          archiveIdentifier: safeId,
         };
         audioLookupCache.set(cacheKey, res);
         void setCachedMeta(cacheKey, res);
@@ -494,14 +542,12 @@ export async function fetchAudiobookForBook(
       }
     }
 
-    const ttsTracks = await buildReadAloudFallbackTracks(book, signal);
-    const fallbackRes: AudiobookFetchResult = {
-      tracks: ttsTracks,
-      sourceType: 'tts',
-      sourceLabel: 'Read-Aloud Narration',
+    return {
+      tracks: [],
+      sourceType: 'mp3',
+      sourceLabel: 'Archive.org Audiobook',
+      unavailableMessage: UNAVAILABLE_MESSAGE,
     };
-    audioLookupCache.set(cacheKey, fallbackRes);
-    return fallbackRes;
   })();
 
   inFlightAudioLookup.set(cacheKey, task);

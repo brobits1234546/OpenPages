@@ -10,6 +10,7 @@ import { BookCoverArt } from './BookCoverArt';
 import { TiltBookCard } from './TiltBookCard';
 
 const HEADLINE_LINES = ['TO SUCCEED', 'YOU MUST', 'READ'];
+const AUTO_SLIDE_INTERVAL_MS = 4800;
 
 interface HeroSectionProps {
   spreads?: EditorialSpread[];
@@ -25,10 +26,14 @@ export function HeroSection({
   const [spreadIndex, setSpreadIndex] = useState(0);
   const [direction, setDirection] = useState(1);
   const [bookCount, setBookCount] = useState(0);
+  const [isPaused, setIsPaused] = useState(false);
+  const [isPageVisible, setIsPageVisible] = useState(true);
+  const [prefersReducedMotion, setPrefersReducedMotion] = useState(false);
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
 
   const activeSpreads = spreads.length > 0 ? spreads : EDITORIAL_SPREADS;
-  const currentSpread = activeSpreads[spreadIndex % activeSpreads.length];
+  const activeIndex = spreadIndex % activeSpreads.length;
+  const currentSpread = activeSpreads[activeIndex];
 
   // Crisp smooth numeric roll-up for "20k+" on initial load
   useEffect(() => {
@@ -49,6 +54,44 @@ export function HeroSection({
     return () => cancelAnimationFrame(frameId);
   }, []);
 
+  // Respect prefers-reduced-motion and pause when browser tab is hidden
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const mediaQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const syncMotion = () => setPrefersReducedMotion(mediaQuery.matches);
+    syncMotion();
+    mediaQuery.addEventListener?.('change', syncMotion);
+
+    const handleVisibility = () => {
+      setIsPageVisible(document.visibilityState === 'visible');
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+
+    return () => {
+      mediaQuery.removeEventListener?.('change', syncMotion);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, []);
+
+  // Auto-advance featured book spreads; resets cleanly after manual navigation
+  useEffect(() => {
+    if (
+      activeSpreads.length <= 1 ||
+      isPaused ||
+      !isPageVisible ||
+      prefersReducedMotion
+    ) {
+      return;
+    }
+
+    const timer = window.setTimeout(() => {
+      setDirection(1);
+      setSpreadIndex((prev) => (prev + 1) % activeSpreads.length);
+    }, AUTO_SLIDE_INTERVAL_MS);
+
+    return () => window.clearTimeout(timer);
+  }, [activeSpreads.length, isPaused, isPageVisible, prefersReducedMotion, spreadIndex]);
+
   const handleStep = (delta: number) => {
     setDirection(delta);
     setSpreadIndex(
@@ -56,14 +99,22 @@ export function HeroSection({
     );
   };
 
+  const handleJumpToSpread = (targetIdx: number) => {
+    if (targetIdx === activeIndex) return;
+    setDirection(targetIdx > activeIndex ? 1 : -1);
+    setSpreadIndex(targetIdx);
+  };
+
   const handleHeroTouchStart = (e: TouchEvent<HTMLDivElement>) => {
     if (e.touches.length !== 1) return;
+    setIsPaused(true);
     touchStartRef.current = { x: e.touches[0].clientX, y: e.touches[0].clientY };
   };
 
   const handleHeroTouchEnd = (e: TouchEvent<HTMLDivElement>) => {
     const start = touchStartRef.current;
     touchStartRef.current = null;
+    setIsPaused(false);
     if (!start || e.changedTouches.length !== 1) return;
     const dx = e.changedTouches[0].clientX - start.x;
     const dy = e.changedTouches[0].clientY - start.y;
@@ -163,8 +214,18 @@ export function HeroSection({
         </div>
 
         {/* Right Staggered Book Showcase Column */}
-        <div className="lg:col-span-7 relative">
-          {/* Upper-Right "20k+ Free Books" Metric Callout */}
+        <div
+          className="lg:col-span-7 relative"
+          onMouseEnter={() => setIsPaused(true)}
+          onMouseLeave={() => setIsPaused(false)}
+          onFocusCapture={() => setIsPaused(true)}
+          onBlurCapture={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+              setIsPaused(false);
+            }
+          }}
+        >
+          {/* Upper-Right "20k+ Books" Metric Callout */}
           <motion.div
             initial={{ opacity: 0, y: 14 }}
             animate={{ opacity: 1, y: 0 }}
@@ -185,88 +246,92 @@ export function HeroSection({
           <div
             onTouchStart={handleHeroTouchStart}
             onTouchEnd={handleHeroTouchEnd}
-            className="relative min-h-[250px] sm:min-h-[470px] lg:min-h-[505px] lg:pl-6"
+            className="relative lg:pl-6"
           >
-            <AnimatePresence mode="wait" custom={direction}>
-              <motion.div
-                key={currentSpread.id}
-                custom={direction}
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                transition={{ duration: 0.24 }}
-                className="grid grid-cols-3 gap-2.5 sm:gap-5 lg:gap-6 items-start"
-              >
-                {currentSpread.books.map((book, idx) => {
-                  // Exact cascading diagonal staircase offsets matching the reference image
-                  const verticalOffsetClass =
-                    idx === 0
-                      ? 'mt-0'
-                      : idx === 1
-                        ? 'mt-7 sm:mt-20 lg:mt-[96px]'
-                        : 'mt-14 sm:mt-40 lg:mt-[205px]';
+            {/* Stable-height slide stage so auto-sliding never shifts the controls below */}
+            <div className="grid overflow-visible">
+              <AnimatePresence initial={false} custom={direction}>
+                <motion.div
+                  key={currentSpread.id}
+                  custom={direction}
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0, pointerEvents: 'none' }}
+                  transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
+                  className="col-start-1 row-start-1 grid grid-cols-3 gap-2.5 sm:gap-5 lg:gap-6 items-start"
+                >
+                  {currentSpread.books.map((book, idx) => {
+                    // Cascading diagonal staircase offsets with clean clearance below 20k+ callout
+                    const verticalOffsetClass =
+                      idx === 0
+                        ? 'mt-0'
+                        : idx === 1
+                          ? 'mt-6 sm:mt-14 lg:mt-[68px]'
+                          : 'mt-12 sm:mt-28 lg:mt-[138px]';
 
-                  return (
-                    <motion.div
-                      key={book.id}
-                      initial={{
-                        opacity: 0,
-                        y: 34,
-                        x: direction * 24,
-                        scale: 0.94,
-                      }}
-                      animate={{
-                        opacity: 1,
-                        y: 0,
-                        x: 0,
-                        scale: 1,
-                      }}
-                      exit={{
-                        opacity: 0,
-                        y: -18,
-                        x: direction * -24,
-                        scale: 0.95,
-                      }}
-                      transition={{
-                        type: 'spring',
-                        stiffness: 290,
-                        damping: 26,
-                        delay: idx * 0.08,
-                      }}
-                      className={`${verticalOffsetClass} flex justify-center`}
-                    >
-                      <TiltBookCard
-                        ariaLabel={`${book.title} by ${book.author}`}
-                        onClick={onSelectBook ? () => onSelectBook(book.id) : undefined}
-                        className="w-full max-w-[196px] aspect-[0.67]"
+                    return (
+                      <motion.div
+                        key={book.id}
+                        initial={{
+                          opacity: 0,
+                          y: 26,
+                          x: direction * 22,
+                          scale: 0.95,
+                        }}
+                        animate={{
+                          opacity: 1,
+                          y: 0,
+                          x: 0,
+                          scale: 1,
+                        }}
+                        exit={{
+                          opacity: 0,
+                          y: -14,
+                          x: direction * -22,
+                          scale: 0.96,
+                          transition: { duration: 0.2, ease: [0.4, 0, 1, 1] },
+                        }}
+                        transition={{
+                          type: 'spring',
+                          stiffness: 290,
+                          damping: 27,
+                          delay: 0.05 + idx * 0.065,
+                        }}
+                        className={`${verticalOffsetClass} flex justify-center`}
                       >
-                        <BookCoverArt
-                          id={book.id}
-                          coverUrl={book.coverUrl}
-                          title={book.title}
-                          author={book.author}
-                          accentHex={book.accentHex}
-                        />
-                      </TiltBookCard>
-                    </motion.div>
-                  );
-                })}
-              </motion.div>
-            </AnimatePresence>
+                        <TiltBookCard
+                          ariaLabel={`${book.title} by ${book.author}`}
+                          onClick={onSelectBook ? () => onSelectBook(book.id) : undefined}
+                          className="w-full max-w-[196px] aspect-[0.67]"
+                        >
+                          <BookCoverArt
+                            id={book.id}
+                            coverUrl={book.coverUrl}
+                            title={book.title}
+                            author={book.author}
+                            accentHex={book.accentHex}
+                          />
+                        </TiltBookCard>
+                      </motion.div>
+                    );
+                  })}
+                </motion.div>
+              </AnimatePresence>
+            </div>
 
-            {/* Bottom Row of Hero Showcase: Diagonal 14/20 Badge + Writer Caption (left) & Circular Controls (right) */}
-            <div className="mt-6 sm:mt-12 lg:mt-0 lg:absolute lg:left-0 lg:right-0 lg:bottom-0 flex flex-row flex-wrap sm:flex-nowrap items-center sm:items-end justify-between gap-4 sm:gap-6">
-              {/* Diagonal Split 14 / 20 Graphic Badge + Writer Copy */}
+            {/* Dedicated Showcase Controls Strip cleanly BELOW the book covers (zero overlap) */}
+            <div className="mt-7 sm:mt-10 lg:mt-9 pt-5 border-t border-[#141414]/12 flex flex-row flex-wrap sm:flex-nowrap items-center justify-between gap-4 sm:gap-6">
+              {/* Diagonal Split 14 / 20 Graphic Badge + Editorial Caption */}
               <motion.div
                 initial={{ opacity: 0, y: 18 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.62, delay: 0.56, ease: [0.16, 1, 0.3, 1] }}
-                className="flex items-center gap-3.5 sm:gap-5 lg:-translate-x-10 lg:-translate-y-12"
+                className="flex items-center gap-3.5 sm:gap-5 min-w-0"
               >
                 {/* Split Teal / Ink Square */}
                 <div
                   aria-label={`Collection ${currentSpread.currentNumber} of ${currentSpread.totalNumber}`}
-                  className="relative w-[68px] h-[68px] sm:w-[84px] sm:h-[84px] shrink-0 overflow-hidden shadow-[0_10px_22px_-8px_rgba(20,18,16,0.28)] select-none"
+                  className="relative w-[68px] h-[68px] sm:w-[80px] sm:h-[80px] shrink-0 overflow-hidden shadow-[0_10px_22px_-8px_rgba(20,18,16,0.28)] select-none"
                 >
                   {/* Top-left teal triangle */}
                   <div
@@ -304,7 +369,7 @@ export function HeroSection({
                         animate={{ y: 0, opacity: 1 }}
                         exit={{ y: direction > 0 ? -22 : 22, opacity: 0 }}
                         transition={{ duration: 0.32, ease: [0.16, 1, 0.3, 1] }}
-                        className="block font-display font-extrabold text-[20px] leading-none text-white tabular-nums"
+                        className="block font-display font-extrabold text-[19px] sm:text-[20px] leading-none text-white tabular-nums"
                       >
                         {currentSpread.currentNumber}
                       </motion.span>
@@ -312,7 +377,7 @@ export function HeroSection({
                   </div>
 
                   {/* Bottom-right total number */}
-                  <span className="absolute bottom-2 right-2.5 font-display font-extrabold text-[20px] leading-none text-white tabular-nums">
+                  <span className="absolute bottom-2 right-2.5 font-display font-extrabold text-[19px] sm:text-[20px] leading-none text-white tabular-nums">
                     {currentSpread.totalNumber}
                   </span>
                 </div>
@@ -340,41 +405,90 @@ export function HeroSection({
                 </div>
               </motion.div>
 
-              {/* Circular Carousel Navigation Buttons (< >) */}
+              {/* Spread Progress Indicators & Circular Carousel Navigation Buttons (< >) */}
               <motion.div
                 initial={{ opacity: 0, y: 14 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.58, delay: 0.64, ease: [0.16, 1, 0.3, 1] }}
-                className="flex items-center gap-2.5 sm:gap-3 ml-auto sm:ml-0 self-end lg:translate-y-4"
+                className="flex items-center gap-4 ml-auto sm:ml-0 shrink-0"
               >
-                <motion.button
-                  type="button"
-                  onClick={() => handleStep(-1)}
-                  whileHover={{ scale: 1.07 }}
-                  whileTap={{ scale: 0.92 }}
-                  transition={{ type: 'spring', stiffness: 420, damping: 24 }}
-                  aria-label="Previous featured book set"
-                  className="group w-11 h-11 rounded-full border-[1.5px] border-[#141414] inline-flex items-center justify-center text-[#141414] hover:bg-[#141414] hover:text-[#DFD9D3] transition-colors duration-200 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#141414]"
-                >
-                  <ChevronLeft
-                    className="w-4 h-4 transition-transform duration-200 group-hover:-translate-x-0.5"
-                    strokeWidth={2.2}
-                  />
-                </motion.button>
-                <motion.button
-                  type="button"
-                  onClick={() => handleStep(1)}
-                  whileHover={{ scale: 1.07 }}
-                  whileTap={{ scale: 0.92 }}
-                  transition={{ type: 'spring', stiffness: 420, damping: 24 }}
-                  aria-label="Next featured book set"
-                  className="group w-11 h-11 rounded-full border-[1.5px] border-[#141414] inline-flex items-center justify-center text-[#141414] hover:bg-[#141414] hover:text-[#DFD9D3] transition-colors duration-200 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#141414]"
-                >
-                  <ChevronRight
-                    className="w-4 h-4 transition-transform duration-200 group-hover:translate-x-0.5"
-                    strokeWidth={2.2}
-                  />
-                </motion.button>
+                {activeSpreads.length > 1 && (
+                  <div
+                    role="tablist"
+                    aria-label="Featured book collections"
+                    className="hidden sm:flex items-center gap-1.5"
+                  >
+                    {activeSpreads.map((spread, idx) => {
+                      const isCurrent = idx === activeIndex;
+                      return (
+                        <button
+                          key={spread.id}
+                          type="button"
+                          role="tab"
+                          aria-selected={isCurrent}
+                          aria-label={`View ${spread.label} collection`}
+                          onClick={() => handleJumpToSpread(idx)}
+                          className="py-3 px-0.5 cursor-pointer group focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#141414]"
+                        >
+                          <span
+                            className={`block h-[2.5px] overflow-hidden transition-all duration-300 ${
+                              isCurrent
+                                ? 'w-8 bg-[#141414]/20'
+                                : 'w-3.5 bg-[#141414]/22 group-hover:bg-[#141414]/50'
+                            }`}
+                          >
+                            {isCurrent && (
+                              <motion.span
+                                key={`${spread.id}-${isPaused ? 'paused' : 'playing'}`}
+                                initial={{ scaleX: isPaused || prefersReducedMotion ? 1 : 0 }}
+                                animate={{ scaleX: 1 }}
+                                transition={{
+                                  duration:
+                                    isPaused || prefersReducedMotion
+                                      ? 0
+                                      : AUTO_SLIDE_INTERVAL_MS / 1000,
+                                  ease: 'linear',
+                                }}
+                                className="block h-full w-full origin-left bg-[#141414]"
+                              />
+                            )}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                <div className="flex items-center gap-2.5 sm:gap-3">
+                  <motion.button
+                    type="button"
+                    onClick={() => handleStep(-1)}
+                    whileHover={{ scale: 1.07 }}
+                    whileTap={{ scale: 0.92 }}
+                    transition={{ type: 'spring', stiffness: 420, damping: 24 }}
+                    aria-label="Previous featured book set"
+                    className="group w-11 h-11 rounded-full border-[1.5px] border-[#141414] inline-flex items-center justify-center text-[#141414] hover:bg-[#141414] hover:text-[#DFD9D3] transition-colors duration-200 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#141414]"
+                  >
+                    <ChevronLeft
+                      className="w-4 h-4 transition-transform duration-200 group-hover:-translate-x-0.5"
+                      strokeWidth={2.2}
+                    />
+                  </motion.button>
+                  <motion.button
+                    type="button"
+                    onClick={() => handleStep(1)}
+                    whileHover={{ scale: 1.07 }}
+                    whileTap={{ scale: 0.92 }}
+                    transition={{ type: 'spring', stiffness: 420, damping: 24 }}
+                    aria-label="Next featured book set"
+                    className="group w-11 h-11 rounded-full border-[1.5px] border-[#141414] inline-flex items-center justify-center text-[#141414] hover:bg-[#141414] hover:text-[#DFD9D3] transition-colors duration-200 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#141414]"
+                  >
+                    <ChevronRight
+                      className="w-4 h-4 transition-transform duration-200 group-hover:translate-x-0.5"
+                      strokeWidth={2.2}
+                    />
+                  </motion.button>
+                </div>
               </motion.div>
             </div>
           </div>
