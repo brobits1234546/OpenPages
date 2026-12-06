@@ -5,12 +5,7 @@ import {
   ArrowUpRight,
   Check,
   CheckCircle2,
-  Clock,
-  Download,
-  Globe,
-  Headphones,
   RefreshCw,
-  ShieldCheck,
   X,
 } from 'lucide-react';
 import {
@@ -26,6 +21,7 @@ import {
   type DashboardTheme,
 } from '../constants/themes';
 import { SearchingDots } from './SearchingDots';
+import { DownloadLimitLiftNotice } from './DownloadLimitLiftNotice';
 import { useDownloadLimitLift } from '../hooks/useDownloadLimitLift';
 
 export type ProUpgradeReason = 'audiobook' | 'languages' | 'downloads' | 'general';
@@ -43,76 +39,31 @@ interface ProUpgradeModalProps {
 const PLAN_PRICING = {
   monthly: {
     label: 'Monthly',
-    cadence: 'Billed monthly · 30 days',
-    etb: 130,
-    usd: 1,
     etbDisplay: '130 ETB',
     usdDisplay: '$1',
-    regularEtbDisplay: null as string | null,
-    regularUsdDisplay: null as string | null,
     periodSuffix: '/mo',
-    savingsLabel: null as string | null,
+    sublabel: 'Billed monthly',
   },
   yearly: {
     label: 'Yearly',
-    cadence: '$0.80/mo · 365 days',
-    etb: 1248,
-    usd: 9.6,
     etbDisplay: '1,248 ETB',
     usdDisplay: '$9.60',
-    regularEtbDisplay: '1,560 ETB',
-    regularUsdDisplay: '$12',
     periodSuffix: '/yr',
-    savingsLabel: 'Save 20%',
+    sublabel: 'Save 20%',
   },
 } as const;
 
-const REASON_COPY: Record<
-  ProUpgradeReason,
-  { eyebrow: string; title: string; subtitle: string }
-> = {
-  audiobook: {
-    eyebrow: 'OpenPages Pro',
-    title: 'Listen to Full Audiobooks',
-    subtitle:
-      'Stream complete LibriVox and Internet Archive audiobook recordings right inside your library.',
-  },
-  languages: {
-    eyebrow: 'OpenPages Pro',
-    title: 'Read Books in Any Language',
-    subtitle:
-      'Translate book overviews, excerpts, and reader pages into Spanish, French, Amharic, Arabic, German, Japanese, and more.',
-  },
-  downloads: {
-    eyebrow: 'OpenPages Pro',
-    title: 'Unlock Unlimited Downloads',
-    subtitle:
-      'You have reached the 4 weekly downloads on the Free plan. Upgrade for unlimited offline EPUB downloads.',
-  },
-  general: {
-    eyebrow: 'OpenPages Pro',
-    title: 'Read, Listen, and Translate Without Limits',
-    subtitle:
-      'Unlock full audiobooks, unlimited offline EPUB downloads, and instant multi-language reading.',
-  },
+const REASON_SUBTITLE: Record<ProUpgradeReason, string> = {
+  audiobook: 'Listen to full audiobooks right inside your OpenPages library.',
+  languages: 'Translate books, excerpts, and reader pages into 11+ languages.',
+  downloads: 'Unlock unlimited offline EPUB downloads with no weekly limit.',
+  general: 'Full audiobooks, unlimited offline EPUBs, and multi-language reading.',
 };
 
-const PRO_BENEFITS = [
-  {
-    icon: Headphones,
-    title: 'Full Audiobooks',
-    detail: 'Stream LibriVox & Internet Archive recordings anywhere',
-  },
-  {
-    icon: Download,
-    title: 'Unlimited EPUB Downloads',
-    detail: 'Save offline editions to your library with no weekly cap',
-  },
-  {
-    icon: Globe,
-    title: '11+ Reading Languages',
-    detail: 'Translate overviews, excerpts, and full reader pages',
-  },
+const PRO_INCLUDES = [
+  'Full LibriVox & Archive audiobooks',
+  'Unlimited offline EPUB downloads',
+  'Translate books into 11+ languages',
 ] as const;
 
 function detectActiveDashboardTheme(): DashboardTheme {
@@ -154,7 +105,6 @@ export function ProUpgradeModal({
   const activePriceDisplay =
     currency === 'USD' ? activePlan.usdDisplay : activePlan.etbDisplay;
 
-  // Sync preferred billing cycle when modal opens
   useEffect(() => {
     if (!open) return;
     setBillingCycle(initialBillingCycle);
@@ -186,7 +136,7 @@ export function ProUpgradeModal({
           setStatusMsg(null);
           setErrorMsg(
             res.message ||
-              'Payment has not completed yet. Complete checkout on Chapa, then verify again.'
+              'Payment is still pending. Complete checkout on Chapa, then verify again.'
           );
         }
       } catch (err) {
@@ -205,13 +155,11 @@ export function ProUpgradeModal({
     [onUpgraded, verifying]
   );
 
-  // Auto-verify if redirected back from Chapa with ?chapa_ref=...
   useEffect(() => {
     if (!open || !initialVerifyRef || entitlements.isPro) return;
     void runVerification(initialVerifyRef, false);
   }, [open, initialVerifyRef, entitlements.isPro, runVerification]);
 
-  // Auto-verify silently when returning from Chapa checkout tab
   useEffect(() => {
     if (!open || !activeRef || upgradedNow || entitlements.isPro) return;
     const handleFocus = () => {
@@ -221,7 +169,6 @@ export function ProUpgradeModal({
     return () => window.removeEventListener('focus', handleFocus);
   }, [open, activeRef, upgradedNow, entitlements.isPro, runVerification]);
 
-  // Escape key & scroll lock
   useEffect(() => {
     if (!open) return;
     const prevOverflow = document.body.style.overflow;
@@ -273,7 +220,7 @@ export function ProUpgradeModal({
 
   const activeTheme = detectActiveDashboardTheme();
   const isDark = isDarkDashboardTheme(activeTheme);
-  const copy = REASON_COPY[reason] ?? REASON_COPY.general;
+  const subtitle = REASON_SUBTITLE[reason] ?? REASON_SUBTITLE.general;
   const isProActive = upgradedNow || entitlements.isPro;
   const { isAtFreeLimit, liftInfo } = useDownloadLimitLift(
     entitlements,
@@ -285,175 +232,158 @@ export function ProUpgradeModal({
       <AnimatePresence>
         {open && (
           <div className="fixed inset-0 z-[130] flex items-center justify-center p-4 sm:p-6">
-            {/* Backdrop */}
             <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               transition={{ duration: 0.16 }}
               onClick={onClose}
-              className="fixed inset-0 bg-[#141414]/60 backdrop-blur-[3px]"
+              className="fixed inset-0 bg-[#141414]/55 backdrop-blur-[3px]"
             />
 
-            {/* Editorial Sheet Dialog */}
             <motion.div
               role="dialog"
               aria-modal="true"
               aria-label="OpenPages Pro Subscription"
-              initial={{ opacity: 0, y: 14, scale: 0.985 }}
+              initial={{ opacity: 0, y: 12, scale: 0.985 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: 10, scale: 0.985 }}
-              transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-              className="relative z-10 w-full max-w-[540px] max-h-[92vh] overflow-y-auto rounded-2xl bg-[#F5F2EE] dark:bg-[#141312] text-[#141414] dark:text-[#F5F2EE] border border-[#141414]/15 dark:border-white/12 shadow-[0_28px_80px_-18px_rgba(0,0,0,0.34)]"
+              exit={{ opacity: 0, y: 8, scale: 0.985 }}
+              transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+              className="relative z-10 w-full max-w-[440px] max-h-[92vh] overflow-y-auto rounded-2xl bg-[#F5F2EE] dark:bg-[#141312] text-[#141414] dark:text-[#F5F2EE] border border-[#141414]/15 dark:border-white/12 shadow-[0_24px_64px_-16px_rgba(0,0,0,0.34)]"
             >
-              <div className="p-6 sm:p-8 space-y-6">
+              <div className="p-6 sm:p-7 space-y-5">
                 {/* Header */}
-                <div className="flex items-start justify-between gap-4 pb-5 border-b border-[#141414]/10 dark:border-white/10">
+                <div className="flex items-start justify-between gap-4">
                   <div className="min-w-0">
-                    <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-[#008C96] dark:text-[#29C8D3]">
-                      {copy.eyebrow}
-                    </p>
-                    <h2 className="mt-1.5 font-display text-[23px] sm:text-[26px] font-black tracking-[-0.03em] leading-[1.12] text-[#141414] dark:text-[#F5F2EE] text-balance">
-                      {isProActive ? 'OpenPages Pro Active' : copy.title}
+                    <h2 className="font-display text-[22px] font-black tracking-[-0.03em] leading-[1.15] text-[#141414] dark:text-[#F5F2EE]">
+                      {isProActive ? (
+                        'OpenPages Pro Active'
+                      ) : (
+                        <>
+                          OpenPages Pro<span className="text-[#00A9B5]">.</span>
+                        </>
+                      )}
                     </h2>
-                    <p className="mt-2 text-[13.5px] leading-[1.55] text-[#5C5750] dark:text-[#A19B91]">
+                    <p className="mt-1.5 text-[13.5px] leading-[1.5] text-[#5C5750] dark:text-[#A19B91]">
                       {isProActive
-                        ? 'Your OpenPages Pro membership is active across your entire library.'
-                        : copy.subtitle}
+                        ? 'All Pro features are unlocked across your library.'
+                        : subtitle}
                     </p>
-                    {!isProActive && (reason === 'downloads' || isAtFreeLimit) && isAtFreeLimit && liftInfo && (
-                      <p className="mt-2.5 inline-flex flex-wrap items-center gap-1.5 text-[12.5px] font-medium text-[#92400E] dark:text-[#FCD34D] tabular-nums">
-                        <Clock className="w-3.5 h-3.5 shrink-0" />
-                        <span>
-                          {liftInfo.isLifted ? (
-                            liftInfo.summaryText
-                          ) : (
-                            <>
-                              Your limit will be lifted off at{' '}
-                              <strong className="font-semibold text-[#141414] dark:text-[#F5F2EE]">
-                                {liftInfo.dateTimeLabel}
-                              </strong>{' '}
-                              ({liftInfo.countdownLabel}).
-                            </>
-                          )}
-                        </span>
-                      </p>
-                    )}
                   </div>
 
                   <button
                     type="button"
                     onClick={onClose}
                     aria-label="Close dialog"
-                    className="w-9 h-9 rounded-full border border-[#141414]/14 dark:border-white/12 bg-[#ECE7E2]/70 dark:bg-[#1D1B19] flex items-center justify-center text-[#5E5952] dark:text-[#A49E94] hover:text-[#141414] dark:hover:text-[#F5F2EE] hover:border-[#141414]/35 dark:hover:border-white/30 transition-colors cursor-pointer shrink-0"
+                    className="w-8 h-8 rounded-full border border-[#141414]/12 dark:border-white/12 flex items-center justify-center text-[#5E5952] dark:text-[#A49E94] hover:text-[#141414] dark:hover:text-[#F5F2EE] hover:border-[#141414]/35 dark:hover:border-white/30 transition-colors cursor-pointer shrink-0"
                   >
                     <X className="w-4 h-4" />
                   </button>
                 </div>
 
                 {isProActive ? (
-                  <div className="space-y-6">
-                    <div className="space-y-4">
-                      <div className="flex items-center justify-between gap-3">
-                        <div className="flex items-center gap-2 text-[#008C96] dark:text-[#29C8D3] font-display font-bold text-[15px]">
-                          <CheckCircle2 className="w-4.5 h-4.5 shrink-0" />
-                          <span>
-                            {entitlements.billingCycle === 'yearly' ? 'Yearly' : 'Monthly'} Pro
-                            Membership
-                          </span>
-                        </div>
-                        {entitlements.proExpiresAt && (
-                          <span className="text-[12px] font-medium text-[#6A645C] dark:text-[#989288] tabular-nums">
-                            Valid until{' '}
-                            {new Date(entitlements.proExpiresAt).toLocaleDateString(undefined, {
-                              month: 'short',
-                              day: 'numeric',
-                              year: 'numeric',
-                            })}
-                          </span>
-                        )}
-                      </div>
-
-                      <div className="divide-y divide-[#141414]/8 dark:divide-white/8 border-y border-[#141414]/10 dark:border-white/10">
-                        {PRO_BENEFITS.map((benefit) => {
-                          const Icon = benefit.icon;
-                          return (
-                            <div key={benefit.title} className="py-3 flex items-center gap-3">
-                              <span className="w-8 h-8 rounded-lg bg-[#00A9B5]/12 text-[#008C96] dark:text-[#29C8D3] inline-flex items-center justify-center shrink-0">
-                                <Icon className="w-4 h-4" />
-                              </span>
-                              <div className="min-w-0 flex-1">
-                                <p className="text-[13.5px] font-semibold text-[#141414] dark:text-[#F5F2EE]">
-                                  {benefit.title}
-                                </p>
-                                <p className="text-[12.5px] text-[#5E5952] dark:text-[#989288]">
-                                  {benefit.detail}
-                                </p>
-                              </div>
-                              <Check className="w-4 h-4 text-[#008C96] dark:text-[#29C8D3] shrink-0" />
-                            </div>
-                          );
-                        })}
-                      </div>
+                  <div className="space-y-5 pt-2 border-t border-[#141414]/10 dark:border-white/10">
+                    <div className="flex items-center justify-between gap-3 text-[13px]">
+                      <span className="inline-flex items-center gap-1.5 font-semibold text-[#008C96] dark:text-[#29C8D3]">
+                        <CheckCircle2 className="w-4 h-4 shrink-0" />
+                        <span>
+                          {entitlements.billingCycle === 'yearly' ? 'Yearly' : 'Monthly'} Plan
+                        </span>
+                      </span>
+                      {entitlements.proExpiresAt && (
+                        <span className="text-[#6A645C] dark:text-[#989288] tabular-nums">
+                          Renews{' '}
+                          {new Date(entitlements.proExpiresAt).toLocaleDateString(undefined, {
+                            month: 'short',
+                            day: 'numeric',
+                            year: 'numeric',
+                          })}
+                        </span>
+                      )}
                     </div>
+
+                    <ul className="space-y-2.5 text-[13.5px] text-[#2A2825] dark:text-[#E5E0D8]">
+                      {PRO_INCLUDES.map((item) => (
+                        <li key={item} className="flex items-center gap-2.5">
+                          <Check className="w-4 h-4 text-[#008C96] dark:text-[#29C8D3] shrink-0" />
+                          <span>{item}</span>
+                        </li>
+                      ))}
+                    </ul>
 
                     <button
                       type="button"
                       onClick={onClose}
-                      className="w-full h-11.5 rounded-xl bg-[#141414] dark:bg-[#F5F2EE] text-[#F5F2EE] dark:text-[#141414] font-semibold text-[14px] hover:bg-[#008C96] dark:hover:bg-[#00A9B5] dark:hover:text-white transition-colors cursor-pointer"
+                      className="w-full h-11 rounded-xl bg-[#141414] dark:bg-[#F5F2EE] text-[#F5F2EE] dark:text-[#141414] font-semibold text-[14px] hover:bg-[#008C96] dark:hover:bg-[#00A9B5] dark:hover:text-white transition-colors cursor-pointer"
                     >
                       Continue Reading
                     </button>
                   </div>
                 ) : (
                   <>
-                    {/* Plan Header Row + Compact Currency Toggle */}
-                    <div className="space-y-3">
-                      <div className="flex items-center justify-between gap-3">
-                        <span className="text-[12px] font-semibold uppercase tracking-[0.08em] text-[#5E5952] dark:text-[#A19B91]">
-                          Select Billing Cycle
+                    {isAtFreeLimit && liftInfo && (
+                      <DownloadLimitLiftNotice
+                        liftInfo={liftInfo}
+                        variant="compact"
+                        showEmailHint={true}
+                      />
+                    )}
+
+                    {/* Plan Selector */}
+                    <div className="space-y-2.5">
+                      <div className="flex items-center justify-between text-[12px]">
+                        <span className="font-semibold text-[#5E5952] dark:text-[#9CA3AF]">
+                          Choose plan
                         </span>
 
                         <div
                           role="radiogroup"
                           aria-label="Checkout currency"
-                          className="inline-flex items-center p-0.5 rounded-lg bg-[#E5DFD7] dark:bg-[#1E1C1A] border border-[#141414]/10 dark:border-white/10 shrink-0"
+                          className="inline-flex items-center gap-2 font-semibold tabular-nums"
                         >
-                          {(['ETB', 'USD'] as const).map((curr) => (
-                            <button
-                              key={curr}
-                              type="button"
-                              role="radio"
-                              aria-checked={currency === curr}
-                              disabled={initializing || Boolean(checkout)}
-                              onClick={() => {
-                                setCurrency(curr);
-                                setErrorMsg(null);
-                              }}
-                              className={`px-3 py-1 rounded-md text-[11.5px] font-bold tabular-nums transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap ${
-                                currency === curr
-                                  ? 'bg-[#141414] text-[#F5F2EE] dark:bg-[#F5F2EE] dark:text-[#141414] shadow-xs'
-                                  : 'text-[#5C5750] dark:text-[#989288] hover:text-[#141414] dark:hover:text-[#F5F2EE]'
-                              }`}
-                            >
-                              {curr}
-                            </button>
+                          {(['ETB', 'USD'] as const).map((curr, idx) => (
+                            <span key={curr} className="inline-flex items-center gap-2">
+                              {idx > 0 && (
+                                <span
+                                  aria-hidden="true"
+                                  className="text-[#141414]/25 dark:text-white/25"
+                                >
+                                  /
+                                </span>
+                              )}
+                              <button
+                                type="button"
+                                role="radio"
+                                aria-checked={currency === curr}
+                                disabled={initializing || Boolean(checkout)}
+                                onClick={() => {
+                                  setCurrency(curr);
+                                  setErrorMsg(null);
+                                }}
+                                className={`transition-colors cursor-pointer disabled:opacity-60 ${
+                                  currency === curr
+                                    ? 'text-[#141414] dark:text-[#F5F2EE] underline underline-offset-4 decoration-[#008C96]'
+                                    : 'text-[#7A746B] dark:text-[#8E887E] hover:text-[#141414] dark:hover:text-[#F5F2EE]'
+                                }`}
+                              >
+                                {curr}
+                              </button>
+                            </span>
                           ))}
                         </div>
                       </div>
 
-                      {/* Monthly vs Yearly Plan Cards */}
                       <div
                         role="radiogroup"
                         aria-label="Billing cycle"
-                        className="grid grid-cols-1 sm:grid-cols-2 gap-3"
+                        className="grid grid-cols-2 gap-2.5"
                       >
                         {(['monthly', 'yearly'] as const).map((cycle) => {
                           const selected = billingCycle === cycle;
                           const plan = PLAN_PRICING[cycle];
-                          const priceText = currency === 'USD' ? plan.usdDisplay : plan.etbDisplay;
-                          const regularText =
-                            currency === 'USD' ? plan.regularUsdDisplay : plan.regularEtbDisplay;
+                          const priceText =
+                            currency === 'USD' ? plan.usdDisplay : plan.etbDisplay;
+
                           return (
                             <button
                               key={cycle}
@@ -465,129 +395,71 @@ export function ProUpgradeModal({
                                 setBillingCycle(cycle);
                                 setErrorMsg(null);
                               }}
-                              className={`relative text-left p-4 rounded-xl border transition-all cursor-pointer disabled:opacity-60 ${
+                              className={`text-left px-3.5 py-3 rounded-xl border transition-colors cursor-pointer disabled:opacity-60 ${
                                 selected
-                                  ? 'bg-[#141414] text-[#F5F2EE] border-[#141414] dark:bg-[#F5F2EE] dark:text-[#141414] dark:border-[#F5F2EE] shadow-[0_12px_28px_-14px_rgba(0,0,0,0.45)]'
-                                  : 'bg-[#ECE7E2]/65 text-[#141414] border-[#141414]/12 hover:border-[#141414]/38 dark:bg-[#1B1A18] dark:text-[#F5F2EE] dark:border-white/10 dark:hover:border-white/28'
+                                  ? 'border-[#141414] dark:border-[#F5F2EE] bg-white/85 dark:bg-white/[0.08]'
+                                  : 'border-[#141414]/12 dark:border-white/10 bg-[#ECE7E2]/45 dark:bg-white/[0.02] hover:border-[#141414]/30 dark:hover:border-white/25'
                               }`}
                             >
-                              <div className="flex items-center justify-between gap-2">
-                                <span
-                                  className={`text-[12px] font-bold tracking-[0.02em] ${
-                                    selected
-                                      ? 'text-[#F5F2EE] dark:text-[#141414]'
-                                      : 'text-[#141414] dark:text-[#F5F2EE]'
-                                  }`}
-                                >
+                              <div className="flex items-center justify-between gap-2 text-[12.5px] font-semibold">
+                                <span className="text-[#141414] dark:text-[#F5F2EE]">
                                   {plan.label}
-                                  {plan.savingsLabel && (
-                                    <span
-                                      className={`ml-1.5 font-semibold ${
-                                        selected
-                                          ? 'text-[#29C8D3] dark:text-[#007D87]'
-                                          : 'text-[#008C96] dark:text-[#29C8D3]'
-                                      }`}
-                                    >
-                                      · {plan.savingsLabel}
-                                    </span>
-                                  )}
                                 </span>
-
                                 <span
-                                  aria-hidden="true"
-                                  className={`w-4.5 h-4.5 rounded-full border inline-flex items-center justify-center shrink-0 transition-colors ${
-                                    selected
-                                      ? 'bg-[#00A9B5] border-[#00A9B5] text-white'
-                                      : 'border-[#141414]/25 dark:border-white/25'
-                                  }`}
+                                  className={
+                                    cycle === 'yearly'
+                                      ? 'text-[#008C96] dark:text-[#29C8D3]'
+                                      : 'text-[#6E685F] dark:text-[#989288] font-normal'
+                                  }
                                 >
-                                  {selected && <Check className="w-2.5 h-2.5" strokeWidth={3} />}
+                                  {plan.sublabel}
                                 </span>
                               </div>
 
-                              <div className="mt-2.5 flex items-baseline gap-1.5 tabular-nums">
-                                <span className="font-display text-[25px] font-black tracking-[-0.03em] leading-none">
+                              <div className="mt-1.5 flex items-baseline gap-1 tabular-nums">
+                                <span className="font-display text-[21px] font-black tracking-[-0.03em] text-[#141414] dark:text-[#F5F2EE]">
                                   {priceText}
                                 </span>
-                                <span
-                                  className={`text-[12px] font-medium ${
-                                    selected
-                                      ? 'text-[#CFC8BF] dark:text-[#5A5651]'
-                                      : 'text-[#6A645C] dark:text-[#989288]'
-                                  }`}
-                                >
+                                <span className="text-[12px] text-[#6E685F] dark:text-[#989288]">
                                   {plan.periodSuffix}
                                 </span>
-                                {regularText && (
-                                  <span
-                                    className={`ml-1 text-[12px] line-through ${
-                                      selected
-                                        ? 'text-[#9A938A] dark:text-[#78726A]'
-                                        : 'text-[#8B857D]'
-                                    }`}
-                                  >
-                                    {regularText}
-                                  </span>
-                                )}
                               </div>
-
-                              <p
-                                className={`mt-1.5 text-[11.5px] tabular-nums ${
-                                  selected
-                                    ? 'text-[#B5AEA4] dark:text-[#5C5750]'
-                                    : 'text-[#6A645C] dark:text-[#989288]'
-                                }`}
-                              >
-                                {plan.cadence}
-                              </p>
                             </button>
                           );
                         })}
                       </div>
                     </div>
 
-                    {/* Pro Features List */}
-                    <div className="pt-4 border-t border-[#141414]/10 dark:border-white/10 space-y-3">
-                      {PRO_BENEFITS.map((benefit) => {
-                        const Icon = benefit.icon;
-                        return (
-                          <div key={benefit.title} className="flex items-start gap-3">
-                            <span className="w-8 h-8 rounded-lg bg-[#00A9B5]/12 text-[#008C96] dark:text-[#29C8D3] inline-flex items-center justify-center shrink-0 mt-0.5">
-                              <Icon className="w-4 h-4" />
-                            </span>
-                            <div className="min-w-0">
-                              <p className="text-[13.5px] font-semibold text-[#141414] dark:text-[#F5F2EE] leading-snug">
-                                {benefit.title}
-                              </p>
-                              <p className="text-[12.5px] text-[#5E5952] dark:text-[#989288] leading-snug mt-0.5">
-                                {benefit.detail}
-                              </p>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
+                    {/* Included Features */}
+                    <ul className="pt-3 border-t border-[#141414]/10 dark:border-white/10 space-y-2 text-[13px] text-[#3F3B36] dark:text-[#C5BFB5]">
+                      {PRO_INCLUDES.map((item) => (
+                        <li key={item} className="flex items-center gap-2.5">
+                          <Check className="w-3.5 h-3.5 text-[#008C96] dark:text-[#29C8D3] shrink-0" />
+                          <span>{item}</span>
+                        </li>
+                      ))}
+                    </ul>
 
-                    {/* Status / Error feedback */}
+                    {/* Feedback */}
                     {errorMsg && (
-                      <div className="rounded-xl border border-[#DC2626]/30 bg-[#FEF2F2] dark:bg-[#2B1616] px-4 py-3 text-[13px] text-[#991B1B] dark:text-[#FCA5A5]">
+                      <div className="rounded-xl border border-[#DC2626]/30 bg-[#FEF2F2] dark:bg-[#2B1616] px-3.5 py-2.5 text-[12.5px] text-[#991B1B] dark:text-[#FCA5A5]">
                         {errorMsg}
                       </div>
                     )}
                     {statusMsg && !errorMsg && (
-                      <div className="rounded-xl border border-[#008C96]/30 bg-[#00A9B5]/8 px-4 py-3 text-[13px] text-[#007780] dark:text-[#5EEAD4]">
+                      <div className="rounded-xl border border-[#008C96]/25 bg-[#00A9B5]/8 px-3.5 py-2.5 text-[12.5px] text-[#007780] dark:text-[#5EEAD4]">
                         {statusMsg}
                       </div>
                     )}
 
-                    {/* Chapa Checkout Actions */}
-                    <div className="space-y-3 pt-1">
+                    {/* Action */}
+                    <div className="space-y-2.5">
                       {!checkout ? (
                         <button
                           type="button"
                           disabled={initializing}
                           onClick={() => void handleStartChapaCheckout()}
-                          className="w-full h-12 px-5 rounded-xl bg-[#141414] dark:bg-[#F5F2EE] text-[#F5F2EE] dark:text-[#141414] hover:bg-[#008C96] dark:hover:bg-[#00A9B5] dark:hover:text-white font-semibold text-[14.5px] inline-flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-65 shadow-[0_10px_24px_-12px_rgba(0,0,0,0.35)]"
+                          className="w-full h-11.5 px-5 rounded-xl bg-[#141414] dark:bg-[#F5F2EE] text-[#F5F2EE] dark:text-[#141414] hover:bg-[#008C96] dark:hover:bg-[#00A9B5] dark:hover:text-white font-semibold text-[14px] inline-flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-65 tabular-nums"
                         >
                           {initializing ? (
                             <SearchingDots
@@ -603,23 +475,23 @@ export function ProUpgradeModal({
                           )}
                         </button>
                       ) : (
-                        <div className="space-y-2.5">
+                        <div className="space-y-2">
                           <a
                             href={checkout.checkoutUrl}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="w-full h-12 px-5 rounded-xl bg-[#008C96] hover:bg-[#00767F] text-white font-semibold text-[14.5px] inline-flex items-center justify-center gap-2 transition-colors"
+                            className="w-full h-11 px-5 rounded-xl bg-[#008C96] hover:bg-[#00767F] text-white font-semibold text-[14px] inline-flex items-center justify-center gap-2 transition-colors"
                           >
                             <span>Open Chapa Checkout</span>
                             <ArrowUpRight className="w-4 h-4" />
                           </a>
 
-                          <div className="flex flex-col sm:flex-row gap-2">
+                          <div className="grid grid-cols-2 gap-2">
                             <button
                               type="button"
                               disabled={verifying}
                               onClick={() => void runVerification(checkout.merchantReference, false)}
-                              className="flex-1 h-10 px-4 rounded-xl bg-[#141414] dark:bg-[#F5F2EE] text-[#F5F2EE] dark:text-[#141414] text-[13px] font-semibold inline-flex items-center justify-center gap-2 hover:opacity-90 transition-opacity cursor-pointer disabled:opacity-60"
+                              className="h-9.5 px-3 rounded-xl bg-[#141414] dark:bg-[#F5F2EE] text-[#F5F2EE] dark:text-[#141414] text-[12.5px] font-semibold inline-flex items-center justify-center gap-1.5 hover:opacity-90 transition-opacity cursor-pointer disabled:opacity-60"
                             >
                               {verifying ? (
                                 <SearchingDots
@@ -643,13 +515,13 @@ export function ProUpgradeModal({
                                 setErrorMsg(null);
                                 setStatusMsg(null);
                               }}
-                              className="h-10 px-4 rounded-xl border border-[#141414]/15 dark:border-white/15 text-[13px] font-semibold text-[#5E5952] dark:text-[#A49E94] hover:text-[#141414] dark:hover:text-[#F5F2EE] transition-colors cursor-pointer"
+                              className="h-9.5 px-3 rounded-xl border border-[#141414]/15 dark:border-white/15 text-[12.5px] font-semibold text-[#5E5952] dark:text-[#A49E94] hover:text-[#141414] dark:hover:text-[#F5F2EE] transition-colors cursor-pointer"
                             >
                               Change Plan
                             </button>
                           </div>
 
-                          <p className="text-[11.5px] font-mono text-[#7A746B] dark:text-[#928C82] text-center tabular-nums">
+                          <p className="text-[11px] font-mono text-[#7A746B] dark:text-[#928C82] text-center tabular-nums">
                             Ref {checkout.merchantReference}
                           </p>
                         </div>
@@ -660,7 +532,7 @@ export function ProUpgradeModal({
                           type="button"
                           disabled={verifying}
                           onClick={() => void runVerification(initialVerifyRef, false)}
-                          className="w-full h-10 px-4 rounded-xl border border-[#141414]/18 dark:border-white/18 text-[13px] font-semibold text-[#141414] dark:text-[#F5F2EE] inline-flex items-center justify-center gap-2 cursor-pointer"
+                          className="w-full h-9.5 px-4 rounded-xl border border-[#141414]/15 dark:border-white/15 text-[12.5px] font-semibold text-[#141414] dark:text-[#F5F2EE] inline-flex items-center justify-center gap-1.5 cursor-pointer"
                         >
                           {verifying ? (
                             <SearchingDots
@@ -677,10 +549,9 @@ export function ProUpgradeModal({
                         </button>
                       )}
 
-                      <div className="flex items-center justify-center gap-1.5 text-[11.5px] text-[#7A746B] dark:text-[#8E887E] pt-0.5">
-                        <ShieldCheck className="w-3.5 h-3.5 text-[#008C96] dark:text-[#29C8D3]" />
-                        <span>Secure checkout via Chapa · Instant activation</span>
-                      </div>
+                      <p className="text-center text-[11.5px] text-[#7A746B] dark:text-[#8E887E]">
+                        Secured by Chapa · Instant activation
+                      </p>
                     </div>
                   </>
                 )}

@@ -81,7 +81,7 @@ export function getDownloadLimitLiftInfo(
     minute: '2-digit',
   });
 
-  let countdownLabel = 'now';
+  let countdownLabel = 'Ready now';
   if (!isLifted) {
     const totalSeconds = Math.ceil(remainingMs / 1000);
     const days = Math.floor(totalSeconds / 86400);
@@ -90,19 +90,19 @@ export function getDownloadLimitLiftInfo(
     const seconds = totalSeconds % 60;
 
     if (days > 0) {
-      countdownLabel = `in ${days}d ${hours}h ${minutes}m`;
+      countdownLabel = `${days}d ${hours}h left`;
     } else if (hours > 0) {
-      countdownLabel = `in ${hours}h ${minutes}m`;
+      countdownLabel = `${hours}h ${minutes}m left`;
     } else if (minutes > 0) {
-      countdownLabel = `in ${minutes}m ${seconds}s`;
+      countdownLabel = `${minutes}m ${seconds}s left`;
     } else {
-      countdownLabel = `in ${seconds}s`;
+      countdownLabel = `${seconds}s left`;
     }
   }
 
   const summaryText = isLifted
-    ? 'Your download limit has lifted — refresh to continue.'
-    : `Limit will be lifted off at ${dateTimeLabel} (${countdownLabel})`;
+    ? 'Weekly downloads ready again — refresh to continue.'
+    : `Limit lifts ${dateTimeLabel} (${countdownLabel})`;
 
   return {
     resetAt,

@@ -258,6 +258,15 @@ export async function ensureDatabaseSchema(): Promise<void> {
           created_at INTEGER NOT NULL,
           PRIMARY KEY (book_id, target_lang, text_hash)
         )`,
+        `CREATE TABLE IF NOT EXISTS download_limit_notifications (
+          user_id TEXT PRIMARY KEY,
+          hit_at INTEGER NOT NULL DEFAULT 0,
+          lift_at INTEGER NOT NULL DEFAULT 0,
+          notified_at INTEGER NOT NULL DEFAULT 0,
+          updated_at INTEGER NOT NULL DEFAULT 0
+        )`,
+        `CREATE INDEX IF NOT EXISTS idx_download_limit_notifications_due
+          ON download_limit_notifications (notified_at, lift_at)`,
       ],
       'write'
     );
@@ -2281,6 +2290,32 @@ export async function getUserEntitlements(
     }
   }
 
+  if (
+    !isPro &&
+    weeklyDownloadsRemaining === 0 &&
+    weeklyDownloadResetAt &&
+    weeklyDownloadResetAt > now
+  ) {
+    await db.execute({
+      sql: `INSERT INTO download_limit_notifications (
+              user_id, hit_at, lift_at, notified_at, updated_at
+            )
+            VALUES (?, ?, ?, 0, ?)
+            ON CONFLICT(user_id) DO UPDATE SET
+              hit_at = CASE
+                WHEN download_limit_notifications.lift_at != excluded.lift_at THEN excluded.hit_at
+                ELSE download_limit_notifications.hit_at
+              END,
+              lift_at = excluded.lift_at,
+              notified_at = CASE
+                WHEN download_limit_notifications.lift_at != excluded.lift_at THEN 0
+                ELSE download_limit_notifications.notified_at
+              END,
+              updated_at = excluded.updated_at`,
+      args: [userId, now, weeklyDownloadResetAt, now],
+    });
+  }
+
   return {
     planTier: isPro ? 'pro' : 'free',
     isPro,
@@ -2293,6 +2328,90 @@ export async function getUserEntitlements(
     canUseAudiobooks: isPro,
     canUseMultiLanguage: isPro,
   };
+}
+
+export interface DbDownloadLimitLiftCandidate {
+  userId: string;
+  email: string;
+  name: string;
+  liftAt: number;
+}
+
+export async function upsertDownloadLimitNotification(
+  userId: string,
+  liftAt: number,
+  hitAt: number = Date.now()
+): Promise<void> {
+  if (!Number.isFinite(liftAt) || liftAt <= 0) return;
+  await ensureDatabaseSchema();
+  const db = getDbClient();
+  const now = Date.now();
+  await db.execute({
+    sql: `INSERT INTO download_limit_notifications (
+            user_id, hit_at, lift_at, notified_at, updated_at
+          )
+          VALUES (?, ?, ?, 0, ?)
+          ON CONFLICT(user_id) DO UPDATE SET
+            hit_at = CASE
+              WHEN download_limit_notifications.lift_at != excluded.lift_at THEN excluded.hit_at
+              ELSE download_limit_notifications.hit_at
+            END,
+            lift_at = excluded.lift_at,
+            notified_at = CASE
+              WHEN download_limit_notifications.lift_at != excluded.lift_at THEN 0
+              ELSE download_limit_notifications.notified_at
+            END,
+            updated_at = excluded.updated_at`,
+    args: [userId, hitAt, liftAt, now],
+  });
+}
+
+export async function findDueDownloadLimitLiftCandidates(
+  now: number = Date.now()
+): Promise<DbDownloadLimitLiftCandidate[]> {
+  await ensureDatabaseSchema();
+  const db = getDbClient();
+  const res = await db.execute({
+    sql: `SELECT n.user_id, u.email, u.name, n.lift_at
+          FROM download_limit_notifications n
+          INNER JOIN users u ON u.id = n.user_id
+          WHERE n.notified_at = 0
+            AND n.lift_at > 0
+            AND n.lift_at <= ?
+            AND LOWER(u.email) != ?
+            AND NOT EXISTS (
+              SELECT 1
+              FROM user_subscriptions s
+              WHERE s.user_id = n.user_id
+                AND s.plan_tier = 'pro'
+                AND s.status = 'active'
+                AND s.expires_at > ?
+            )
+          ORDER BY n.lift_at ASC
+          LIMIT 100`,
+    args: [now, BUILTIN_PRO_ACCOUNT_EMAIL, now],
+  });
+
+  return res.rows.map((row) => ({
+    userId: String(row.user_id),
+    email: String(row.email || '').trim().toLowerCase(),
+    name: String(row.name || 'Reader'),
+    liftAt: Number(row.lift_at ?? 0),
+  }));
+}
+
+export async function markDownloadLimitLiftNotified(
+  userId: string,
+  notifiedAt: number = Date.now()
+): Promise<void> {
+  await ensureDatabaseSchema();
+  const db = getDbClient();
+  await db.execute({
+    sql: `UPDATE download_limit_notifications
+          SET notified_at = ?, updated_at = ?
+          WHERE user_id = ?`,
+    args: [notifiedAt, notifiedAt, userId],
+  });
 }
 
 export async function createPendingChapaTransaction(input: {
@@ -2473,6 +2592,11 @@ export async function activateUserProSubscription(input: {
       nextExpiry,
       now,
     ],
+  });
+
+  await db.execute({
+    sql: `DELETE FROM download_limit_notifications WHERE user_id = ?`,
+    args: [input.userId],
   });
 
   return getUserEntitlements(input.userId);

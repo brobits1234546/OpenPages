@@ -656,3 +656,147 @@ export async function sendUnfinishedBooksReminderEmail(options: {
     html,
   });
 }
+
+export async function sendDownloadLimitLiftedEmail(options: {
+  to: string;
+  name?: string;
+  availableDownloads: number;
+  weeklyLimit: number;
+  appUrl: string;
+}): Promise<void> {
+  const transporter = getTransporter();
+  const sender = readServerEnv('SMTP_USER');
+  const supportEmail = getSupportEmailAddress();
+
+  const firstName = (options.name || options.to.split('@')[0] || 'Reader')
+    .trim()
+    .split(/\s+/)[0];
+
+  const available = Math.max(1, options.availableDownloads);
+  const weeklyLimit = Math.max(available, options.weeklyLimit);
+  const safeFirstName = escapeHtml(firstName);
+  const safeSupportEmail = escapeHtml(supportEmail);
+  const safeAppUrl = sanitizeHttpUrl(options.appUrl);
+  const safeAppUrlAttr = escapeHtml(safeAppUrl);
+
+  const subject = 'Your OpenPages weekly download limit has lifted';
+  const slotCopy =
+    available === 1
+      ? `1 free weekly EPUB download slot is now open (${available} of ${weeklyLimit} available).`
+      : `${available} of ${weeklyLimit} free weekly EPUB download slots are now available.`;
+
+  const html = `<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>${escapeHtml(subject)}</title>
+  </head>
+  <body style="margin:0;padding:0;background-color:#F4F1EC;color:#141414;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;">
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#F4F1EC;padding:40px 16px;">
+      <tr>
+        <td align="center">
+          <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width:520px;background-color:#FFFFFF;border:1px solid #E2DCD3;border-radius:14px;overflow:hidden;">
+            <tr>
+              <td style="padding:26px 32px 20px;border-bottom:1px solid #EFECE6;">
+                <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
+                  <tr>
+                    <td style="font-size:23px;font-weight:800;letter-spacing:-0.04em;color:#141414;line-height:1;">
+                      OpenPages<span style="color:#00A9B5;">.</span>
+                    </td>
+                    <td align="right" style="font-size:12px;font-weight:600;color:#6E685F;">
+                      Download Limit Lifted
+                    </td>
+                  </tr>
+                </table>
+              </td>
+            </tr>
+
+            <tr>
+              <td style="padding:30px 32px 28px;">
+                <h1 style="margin:0 0 12px;font-family:Georgia,'Times New Roman',serif;font-size:24px;line-height:1.25;font-weight:700;color:#141414;">
+                  Your weekly downloads are ready again
+                </h1>
+                <p style="margin:0 0 22px;font-size:15px;line-height:1.65;color:#3C3934;">
+                  Hi ${safeFirstName},<br /><br />
+                  Your rolling 7-day Free plan download limit has lifted. ${escapeHtml(slotCopy)}
+                </p>
+
+                <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin:0 0 26px;background-color:#FAF8F5;border:1px solid #E2DCD3;border-radius:10px;">
+                  <tr>
+                    <td style="padding:16px 20px;">
+                      <div style="font-size:12px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:#008C96;">
+                        Available Now
+                      </div>
+                      <div style="margin-top:4px;font-size:18px;font-weight:700;color:#141414;">
+                        ${available} of ${weeklyLimit} weekly EPUB downloads
+                      </div>
+                      <div style="margin-top:4px;font-size:13px;color:#555049;">
+                        Save offline editions directly to your library, or upgrade to OpenPages Pro anytime for unlimited downloads.
+                      </div>
+                    </td>
+                  </tr>
+                </table>
+
+                <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin:0 0 18px;">
+                  <tr>
+                    <td align="center">
+                      <a
+                        href="${safeAppUrlAttr}"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        style="display:inline-block;padding:13px 26px;background-color:#141414;color:#F5F2EE;font-size:14px;font-weight:700;text-decoration:none;border-radius:10px;letter-spacing:-0.01em;"
+                      >
+                        Browse OpenPages Library &rarr;
+                      </a>
+                    </td>
+                  </tr>
+                </table>
+
+                <p style="margin:0;font-size:12.5px;line-height:1.55;color:#6E685F;text-align:center;">
+                  Or open this link directly:<br />
+                  <a href="${safeAppUrlAttr}" style="color:#008C96;text-decoration:underline;word-break:break-all;">
+                    ${safeAppUrlAttr}
+                  </a>
+                </p>
+              </td>
+            </tr>
+
+            <tr>
+              <td style="padding:20px 32px 26px;background-color:#FAF8F5;border-top:1px solid #EFECE6;">
+                <p style="margin:0;font-size:12px;color:#8A8379;">
+                  Questions? Contact us at
+                  <a href="mailto:${safeSupportEmail}" style="color:#008C96;font-weight:600;text-decoration:underline;">
+                    ${safeSupportEmail}
+                  </a>
+                </p>
+              </td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+    </table>
+  </body>
+</html>`;
+
+  const text = [
+    'OpenPages — Your weekly downloads are ready again',
+    '',
+    `Hi ${firstName},`,
+    '',
+    `Your rolling 7-day Free plan download limit has lifted. ${slotCopy}`,
+    '',
+    `Browse OpenPages Library: ${safeAppUrl}`,
+    '',
+    `Need help? Contact ${supportEmail}`,
+  ].join('\n');
+
+  await transporter.sendMail({
+    from: `OpenPages <${sender}>`,
+    to: options.to,
+    replyTo: supportEmail,
+    subject,
+    text,
+    html,
+  });
+}

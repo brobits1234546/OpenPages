@@ -107,6 +107,7 @@ import {
 } from './email.ts';
 import {
   buildReadingHistoryUrl,
+  processDueDownloadLimitLiftEmails,
   processDueReadingReminders,
   rememberPublicOrigin,
 } from './reminders.ts';
@@ -1461,8 +1462,12 @@ export function createApiApp(): express.Express {
       return;
     }
 
-    const result = await processDueReadingReminders(resolveRequestOrigin(req));
-    res.json({ ok: true, ...result });
+    const origin = resolveRequestOrigin(req);
+    const [result, limitLiftEmails] = await Promise.all([
+      processDueReadingReminders(origin),
+      processDueDownloadLimitLiftEmails(origin),
+    ]);
+    res.json({ ok: true, ...result, limitLiftEmails });
   });
 
   // Record a reader search query to power personalized recommendations and slider

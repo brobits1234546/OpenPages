@@ -8,7 +8,6 @@ import {
   Calendar,
   Check,
   CheckCircle2,
-  Clock,
   Download,
   FileText,
   FolderDown,
@@ -49,6 +48,7 @@ import {
   normalizeDashboardTheme,
   type DashboardTheme,
 } from '../constants/themes';
+import { DownloadLimitLiftNotice } from './DownloadLimitLiftNotice';
 import { useDownloadLimitLift } from '../hooks/useDownloadLimitLift';
 
 interface SelectEditionDownloadModalProps {
@@ -382,32 +382,15 @@ export function SelectEditionDownloadModal({
               {/* Scrollable Content */}
               <div className="flex-1 overflow-y-auto px-5 sm:px-6 py-5 space-y-5">
                 {isAtFreeLimit && (
-                  <div className="rounded-xl border border-[#D97706]/35 bg-[#FEF3C7]/75 dark:bg-[#2A2012]/90 px-4 py-3.5 space-y-1.5 text-[13px] text-[#78350F] dark:text-[#FDE68A] tabular-nums">
-                    <div className="flex items-center gap-2 font-bold text-[#92400E] dark:text-[#FCD34D]">
-                      <Clock className="w-4 h-4 shrink-0" />
-                      <span>
-                        Weekly Download Limit Reached ({weeklyUsed} / {weeklyLimit})
-                      </span>
-                    </div>
-                    <p className="leading-relaxed">
-                      {liftInfo ? (
-                        liftInfo.isLifted ? (
-                          liftInfo.summaryText
-                        ) : (
-                          <>
-                            Your limit will be lifted off at{' '}
-                            <strong className="font-bold text-[#141414] dark:text-white">
-                              {liftInfo.dateTimeLabel}
-                            </strong>{' '}
-                            ({liftInfo.countdownLabel}) — or upgrade to Pro for unlimited
-                            downloads.
-                          </>
-                        )
-                      ) : (
-                        'You have used all 4 free weekly downloads. Upgrade to Pro for unlimited downloads.'
-                      )}
-                    </p>
-                  </div>
+                  <DownloadLimitLiftNotice
+                    liftInfo={liftInfo}
+                    weeklyUsed={weeklyUsed}
+                    weeklyLimit={weeklyLimit}
+                    onUpgradePro={() => {
+                      onClose();
+                      onRequireProUpgrade?.();
+                    }}
+                  />
                 )}
 
                 {completedRecord && (

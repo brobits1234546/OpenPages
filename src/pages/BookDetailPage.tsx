@@ -5,7 +5,6 @@ import {
   BookOpen,
   Bookmark,
   CheckCircle2,
-  Clock,
   Download,
   ExternalLink,
   Globe,
@@ -46,6 +45,7 @@ import {
   getTranslationLanguageMeta,
 } from '../constants/languages';
 import type { ProUpgradeReason } from '../components/ProUpgradeModal';
+import { DownloadLimitLiftNotice } from '../components/DownloadLimitLiftNotice';
 import { useDownloadLimitLift } from '../hooks/useDownloadLimitLift';
 
 interface BookDetailPageProps {
@@ -642,14 +642,14 @@ export function BookDetailPage({
                   isAuthenticated && isDownloaded
                     ? 'border-[#00A9B5]/60 bg-[#00A9B5]/12 text-[#008C96] dark:text-[#00A9B5] hover:border-[#00A9B5]'
                     : isAtFreeDownloadLimit
-                    ? 'border-[#D97706]/45 bg-[#FEF3C7]/60 dark:bg-[#2A2012] text-[#92400E] dark:text-[#FCD34D] hover:border-[#D97706]'
+                    ? 'border-[#141414]/18 dark:border-white/15 bg-[#ECE7E2]/70 dark:bg-white/[0.06] text-[#141414] dark:text-[#F5F2EE] hover:border-[#008C96] dark:hover:border-[#00A9B5]'
                     : 'border-[#141414]/20 dark:border-white/15 bg-white/75 dark:bg-white/5 text-[#141414] dark:text-[#F3F4F6] hover:border-[#00A9B5] dark:hover:border-[#00A9B5]'
                 }`}
               >
                 {isAuthenticated && isDownloaded ? (
                   <CheckCircle2 className="w-4 h-4 shrink-0" />
                 ) : isAtFreeDownloadLimit ? (
-                  <Lock className="w-4 h-4 shrink-0" />
+                  <Lock className="w-4 h-4 shrink-0 text-[#008C96] dark:text-[#29C8D3]" />
                 ) : (
                   <Download className="w-4 h-4 shrink-0" />
                 )}
@@ -664,35 +664,12 @@ export function BookDetailPage({
             </div>
 
             {isAtFreeDownloadLimit && (
-              <div
-                role="status"
-                className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] font-medium text-[#92400E] dark:text-[#FCD34D] tabular-nums"
-              >
-                <Clock className="w-3.5 h-3.5 shrink-0" />
-                <span>
-                  Weekly download limit reached ({entitlements?.weeklyDownloadsUsed ?? 4} /{' '}
-                  {entitlements?.weeklyDownloadLimit ?? 4}).
-                  {downloadLiftInfo && (
-                    <>
-                      {' '}
-                      {downloadLiftInfo.isLifted ? (
-                        downloadLiftInfo.summaryText
-                      ) : (
-                        <>
-                          Limit will be lifted off at{' '}
-                          <strong className="font-semibold text-[#141414] dark:text-[#F9FAFB]">
-                            {downloadLiftInfo.dateTimeLabel}
-                          </strong>{' '}
-                          <span className="opacity-85">
-                            ({downloadLiftInfo.countdownLabel})
-                          </span>
-                          .
-                        </>
-                      )}
-                    </>
-                  )}
-                </span>
-              </div>
+              <DownloadLimitLiftNotice
+                liftInfo={downloadLiftInfo}
+                weeklyUsed={entitlements?.weeklyDownloadsUsed ?? 4}
+                weeklyLimit={entitlements?.weeklyDownloadLimit ?? 4}
+                onUpgradePro={() => onRequireProUpgrade?.('downloads')}
+              />
             )}
 
             {/* Book Translation Selector (Pro Feature · Backed by Library DB) */}

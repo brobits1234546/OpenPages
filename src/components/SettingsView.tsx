@@ -276,10 +276,15 @@ export function SettingsView({
               }.`
             : `${entitlements?.weeklyDownloadsUsed ?? 0} of ${
                 entitlements?.weeklyDownloadLimit ?? 4
-              } weekly downloads used.${
-                isAtFreeLimit && liftInfo ? ` ${liftInfo.summaryText}.` : ''
-              } Upgrade via Chapa for audiobooks, unlimited downloads & multiple languages.`}
+              } weekly downloads used. Upgrade via Chapa for audiobooks, unlimited downloads & multiple languages.`}
         </p>
+        {!entitlements?.isPro && isAtFreeLimit && liftInfo && (
+          <p className="text-[12px] font-medium text-[#008C96] dark:text-[#29C8D3] mt-1.5 tabular-nums">
+            {liftInfo.isLifted
+              ? liftInfo.summaryText
+              : `Limit lifts ${liftInfo.dateTimeLabel} (${liftInfo.countdownLabel}) · We'll email you when slots reopen.`}
+          </p>
+        )}
       </div>
 
       {onUpgradePro && !entitlements?.isPro && (

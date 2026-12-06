@@ -272,13 +272,13 @@ export function DownloadsView({
                 {entitlements?.weeklyDownloadsUsed ?? 0} / {entitlements?.weeklyDownloadLimit ?? 4}
               </div>
               {isAtFreeLimit && liftInfo ? (
-                <div className="text-[12px] text-[#92400E] dark:text-[#FCD34D] mt-1.5 space-y-0.5 tabular-nums">
-                  <div className="inline-flex items-center gap-1 font-semibold">
-                    <Clock className="w-3 h-3 shrink-0" />
+                <div className="text-[12px] text-[#55514C] dark:text-[#A1A1AA] mt-1.5 space-y-1 tabular-nums">
+                  <div className="inline-flex items-center gap-1.5 font-medium text-[#141414] dark:text-[#F3F4F6]">
+                    <Clock className="w-3 h-3 text-[#008C96] dark:text-[#29C8D3] shrink-0" />
                     <span>
                       {liftInfo.isLifted
-                        ? 'Limit lifted · Refresh'
-                        : `Lifts ${liftInfo.dateTimeLabel} (${liftInfo.countdownLabel})`}
+                        ? 'Ready again · Refresh'
+                        : `Lifts ${liftInfo.dateTimeLabel} · ${liftInfo.countdownLabel}`}
                     </span>
                   </div>
                   {onUpgradePro && (
