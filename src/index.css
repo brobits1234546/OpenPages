@@ -86,9 +86,18 @@
   animation-play-state: paused;
 }
 
+.animate-platform-marquee {
+  animation: horizontal-marquee 72s linear infinite;
+}
+
+.group\/platform:hover .animate-platform-marquee {
+  animation-play-state: paused;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-horizontal-marquee,
-  .animate-reviews-marquee {
+  .animate-reviews-marquee,
+  .animate-platform-marquee {
     animation: none;
   }
 }

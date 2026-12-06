@@ -98,7 +98,7 @@ export function LandingStatsSection() {
   return (
     <section
       aria-label="OpenPages Community Statistics"
-      className="relative w-full px-4 sm:px-10 lg:px-14 pt-6 sm:pt-10 pb-14 lg:pb-24"
+      className="relative w-full px-4 sm:px-10 lg:px-14 pt-6 sm:pt-10 pb-10 lg:pb-14"
     >
       {/* Editorial Heading & Text on Top */}
       <motion.div

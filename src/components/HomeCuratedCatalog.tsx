@@ -15,6 +15,7 @@ import { TiltBookCard } from './TiltBookCard';
 import { ReviewsMarquee } from './ReviewsMarquee';
 import { ReviewFormSection } from './ReviewFormSection';
 import { LandingStatsSection } from './LandingStatsSection';
+import { PlatformMarqueeSection } from './PlatformMarqueeSection';
 import { SearchingDots } from './SearchingDots';
 
 const FILTER_OPTIONS: ('All' | BookCategory)[] = [
@@ -323,6 +324,9 @@ export function HomeCuratedCatalog({
 
       {/* Live Community Ledger under the Review Form */}
       <LandingStatsSection />
+
+      {/* Platform Logos Marquee under OpenPages in Numbers */}
+      <PlatformMarqueeSection />
     </>
   );
 }
