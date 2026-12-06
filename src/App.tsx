@@ -6,6 +6,7 @@ import { TrendingSection } from './components/TrendingSection';
 import { HomeCuratedCatalog } from './components/HomeCuratedCatalog';
 import { Footer } from './components/Footer';
 import { LoginPage } from './pages/LoginPage';
+import { AboutPage } from './pages/AboutPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { BookDetailPage } from './pages/BookDetailPage';
 import { BookReaderPage } from './pages/BookReaderPage';
@@ -489,6 +490,9 @@ export default function App() {
       return;
     }
     setCurrentRoute(route);
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
   };
 
   const scrollToCatalog = () => {
@@ -706,6 +710,11 @@ export default function App() {
                       </motion.div>
                     )}
                   </>
+                ) : currentRoute === 'about' ? (
+                  <AboutPage
+                    onNavigate={handleNavigate}
+                    onExploreCatalog={scrollToCatalog}
+                  />
                 ) : (
                     <motion.div
                       key="page-login"
@@ -743,7 +752,9 @@ export default function App() {
                   )}
               </main>
 
-              {currentRoute !== 'login' && <Footer onNavigate={handleNavigate} />}
+              {currentRoute !== 'login' && (
+                <Footer currentRoute={currentRoute} onNavigate={handleNavigate} />
+              )}
             </>
           )}
         </div>

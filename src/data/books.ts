@@ -463,4 +463,4 @@ export const INITIAL_READING_PROGRESS: ReadingProgressItem[] = [
   { bookId: 'deep-work', currentPage: 158, totalPages: 304 },
 ];
 
-export type PageRoute = 'home' | 'login' | 'dashboard';
+export type PageRoute = 'home' | 'about' | 'login' | 'dashboard';

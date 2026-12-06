@@ -2,10 +2,11 @@ import { ArrowUpRight } from 'lucide-react';
 import type { PageRoute } from '../data/books';
 
 interface FooterProps {
+  currentRoute?: PageRoute;
   onNavigate: (route: PageRoute) => void;
 }
 
-export function Footer({ onNavigate }: FooterProps) {
+export function Footer({ currentRoute, onNavigate }: FooterProps) {
   return (
     <footer className="relative w-full px-4 sm:px-10 lg:px-14 pt-4 sm:pt-6 pb-10 sm:pb-14">
       <div className="border-t border-[#B9B2AA] pt-10 sm:pt-12 grid grid-cols-1 md:grid-cols-12 gap-8 sm:gap-10 items-start justify-between">
@@ -42,11 +43,27 @@ export function Footer({ onNavigate }: FooterProps) {
         </div>
       </div>
 
-      {/* Quiet Bottom Copyright & Socials Bar */}
+      {/* Quiet Bottom Copyright & Links Bar */}
       <div className="mt-12 pt-6 border-t border-[#B9B2AA]/70 flex flex-col md:flex-row md:items-center justify-between gap-4 text-[13px] text-[#5B5752]">
         <span>© {new Date().getFullYear()} OpenPages. Free eBooks &amp; OpenPages Pro.</span>
 
         <div className="flex flex-wrap items-center gap-5 sm:gap-6">
+          <button
+            type="button"
+            onClick={() => onNavigate('about')}
+            className={`font-semibold transition-colors cursor-pointer ${
+              currentRoute === 'about'
+                ? 'text-[#008C96] underline underline-offset-4'
+                : 'text-[#141414] hover:text-[#008C96]'
+            }`}
+          >
+            About OpenPages
+          </button>
+
+          <span className="text-[#B9B2AA]" aria-hidden="true">
+            |
+          </span>
+
           <div className="inline-flex items-center gap-4">
             <a
               href="https://www.instagram.com/openpages_offical?hvrq=MW92N25vODJ0bHgzbg=="
