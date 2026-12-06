@@ -425,12 +425,19 @@ export default function App() {
     void audioPlayer.enqueueBook(book);
   };
 
-  const handleSignIn = (user: SignedInUser, token: string) => {
+  const handleSignIn = (
+    user: SignedInUser,
+    token: string,
+    initialEntitlements?: UserEntitlements | null
+  ) => {
     setMemoryAuthToken(token);
     const nextBookToRead = pendingReadBookId;
     const nextBookToListen = pendingListenBookId;
     const nextBookToDownload = pendingDownloadBookId;
     setSignedInUser(user);
+    if (initialEntitlements) {
+      setEntitlements(initialEntitlements);
+    }
     setPendingReadBookId(null);
     setPendingListenBookId(null);
     setPendingDownloadBookId(null);

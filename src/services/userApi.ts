@@ -216,14 +216,19 @@ export async function loginWithPassword(payload: {
   email: string;
   password: string;
   rememberMe: boolean;
-}): Promise<{ token: string; user: SignedInUser }> {
-  const res = await apiFetch<{ token: string; user: SignedInUser }>(
-    '/api/auth/login',
-    {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }
-  );
+}): Promise<{
+  token: string;
+  user: SignedInUser;
+  entitlements?: UserEntitlements | null;
+}> {
+  const res = await apiFetch<{
+    token: string;
+    user: SignedInUser;
+    entitlements?: UserEntitlements | null;
+  }>('/api/auth/login', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
   if (res.token) {
     setMemoryAuthToken(res.token);
   }

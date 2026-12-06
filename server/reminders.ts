@@ -1,5 +1,6 @@
 import { readServerEnv } from './auth.ts';
 import {
+  BUILTIN_PRO_ACCOUNT_EMAIL,
   findDueUnfinishedBookReminders,
   markReadingReminderSent,
 } from './db.ts';
@@ -109,6 +110,9 @@ export async function processDueReadingReminders(
     const historyUrl = buildReadingHistoryUrl(preferredOrigin);
 
     for (const candidate of dueCandidates) {
+      if (candidate.email.toLowerCase() === BUILTIN_PRO_ACCOUNT_EMAIL) {
+        continue;
+      }
       try {
         await sendUnfinishedBooksReminderEmail({
           to: candidate.email,

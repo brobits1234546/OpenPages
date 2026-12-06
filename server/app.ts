@@ -17,6 +17,7 @@ import {
   type SessionTokenPayload,
 } from './auth.ts';
 import {
+  BUILTIN_PRO_ACCOUNT_EMAIL,
   activateUserProSubscription,
   clearReadingProgressForUser,
   clearUserSearchHistory,
@@ -122,6 +123,10 @@ const SESSION_COOKIE_NAME = 'openpages_session';
 const OTP_EXPIRY_MS = 10 * 60 * 1000;
 const OTP_MAX_ATTEMPTS = 5;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+
+function isAllowedAccountEmail(email: string): boolean {
+  return email === BUILTIN_PRO_ACCOUNT_EMAIL || EMAIL_RE.test(email);
+}
 
 interface AuthenticatedRequest extends Request {
   authUser?: SessionTokenPayload;
@@ -570,13 +575,17 @@ export function createApiApp(): express.Express {
     try {
       res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
       const body = (req.body ?? {}) as Record<string, unknown>;
-      const email =
+      const rawEmail =
         typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+      const email =
+        rawEmail.replace(/\s+/g, '') === BUILTIN_PRO_ACCOUNT_EMAIL
+          ? BUILTIN_PRO_ACCOUNT_EMAIL
+          : rawEmail;
       const password =
         typeof body.password === 'string' ? body.password : '';
       const rememberMe = body.rememberMe !== false;
 
-      if (!EMAIL_RE.test(email) || email.length > 160) {
+      if (!isAllowedAccountEmail(email) || email.length > 160) {
         res.status(400).json({ error: 'Please enter a valid email address.' });
         return;
       }
@@ -602,7 +611,19 @@ export function createApiApp(): express.Express {
         return;
       }
 
-      const passwordOk = await verifyPassword(password, user.password_hash);
+      let passwordOk = await verifyPassword(password, user.password_hash);
+      if (!passwordOk && email === BUILTIN_PRO_ACCOUNT_EMAIL) {
+        const normalizedBuiltinPassword = password
+          .trim()
+          .toLowerCase()
+          .replace(/\s+/g, ' ');
+        if (normalizedBuiltinPassword) {
+          passwordOk = await verifyPassword(
+            normalizedBuiltinPassword,
+            user.password_hash
+          );
+        }
+      }
       if (!passwordOk) {
         res.status(401).json({ error: 'Invalid email or password.' });
         return;
@@ -611,16 +632,26 @@ export function createApiApp(): express.Express {
       const now = Date.now();
       await updateUserLastLogin(user.id, now);
 
-      const session = await issueSessionAndNotifyLogin({
-        req,
-        res,
-        user,
-        provider: 'Email',
-        rememberMe,
-        sendLoginEmail: true,
-      });
+      const [session, entitlements] = await Promise.all([
+        issueSessionAndNotifyLogin({
+          req,
+          res,
+          user,
+          provider: 'Email',
+          rememberMe,
+          sendLoginEmail: email !== BUILTIN_PRO_ACCOUNT_EMAIL,
+        }),
+        getUserEntitlements(user.id).catch(() => null),
+      ]);
 
-      res.json(session);
+      res.json({
+        ...session,
+        user: {
+          ...session.user,
+          isPro: entitlements?.isPro ?? false,
+        },
+        entitlements,
+      });
     } catch (err) {
       console.error('[auth/login]', err);
       res.status(500).json({
@@ -1347,6 +1378,13 @@ export function createApiApp(): express.Express {
           return;
         }
 
+        if (req.authUser!.email === BUILTIN_PRO_ACCOUNT_EMAIL) {
+          res.status(400).json({
+            error: 'Built-in Pro test account (brobits@openpages) does not receive external emails.',
+          });
+          return;
+        }
+
         if (!isSmtpConfigured()) {
           res.status(503).json({
             error:
@@ -1534,7 +1572,7 @@ export function createApiApp(): express.Express {
       const message =
         typeof body.message === 'string' ? body.message.trim().slice(0, 3000) : '';
 
-      if (!EMAIL_RE.test(fromEmail)) {
+      if (!isAllowedAccountEmail(fromEmail)) {
         res.status(400).json({ error: 'Please provide a valid email address.' });
         return;
       }

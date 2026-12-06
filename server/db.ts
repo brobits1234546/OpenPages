@@ -5,6 +5,13 @@ import { createClient, type Client } from '@libsql/client';
 
 const PROJECT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
+export const BUILTIN_PRO_ACCOUNT_EMAIL = 'brobits@openpages';
+const BUILTIN_PRO_ACCOUNT_ID = 'usr_openpages_brobits_pro';
+const BUILTIN_PRO_ACCOUNT_NAME = 'Brobits';
+const BUILTIN_PRO_PASSWORD_HASH =
+  'scrypt$7583e3f139143fe030e0855154be0974$5413bc7278d27c0d6c1cecc8c8f4a87d1023a4bc3988ee48d9612b6e9322d21fdf14cc8a3ca5078ab767b29e31822ff5923fb2df485d3354e71e559469afd200';
+const BUILTIN_PRO_DURATION_MS = 10 * 365 * 24 * 60 * 60 * 1000;
+
 let dbClient: Client | null = null;
 let schemaReadyPromise: Promise<void> | null = null;
 
@@ -271,6 +278,85 @@ export async function ensureDatabaseSchema(): Promise<void> {
     await ensureColumn('user_subscriptions', 'billing_cycle', `TEXT NOT NULL DEFAULT 'monthly'`);
     await ensureColumn('chapa_transactions', 'billing_cycle', `TEXT NOT NULL DEFAULT 'monthly'`);
     await ensureColumn('chapa_transactions', 'duration_days', `INTEGER NOT NULL DEFAULT 30`);
+
+    // Ensure built-in Pro demo account exists and retains active Pro status
+    const seedNow = Date.now();
+    const existingSeedRes = await db.execute({
+      sql: `SELECT id FROM users WHERE email = ? LIMIT 1`,
+      args: [BUILTIN_PRO_ACCOUNT_EMAIL],
+    });
+    const seedUserId = existingSeedRes.rows[0]?.id
+      ? String(existingSeedRes.rows[0].id)
+      : BUILTIN_PRO_ACCOUNT_ID;
+
+    if (!existingSeedRes.rows[0]) {
+      await db.execute({
+        sql: `INSERT INTO users (id, email, name, password_hash, provider, email_verified, created_at, last_login_at)
+              VALUES (?, ?, ?, ?, 'Email', 1, ?, ?)`,
+        args: [
+          seedUserId,
+          BUILTIN_PRO_ACCOUNT_EMAIL,
+          BUILTIN_PRO_ACCOUNT_NAME,
+          BUILTIN_PRO_PASSWORD_HASH,
+          seedNow,
+          seedNow,
+        ],
+      });
+    } else {
+      await db.execute({
+        sql: `UPDATE users
+              SET password_hash = ?, email_verified = 1
+              WHERE id = ?`,
+        args: [BUILTIN_PRO_PASSWORD_HASH, seedUserId],
+      });
+    }
+
+    await db.execute({
+      sql: `INSERT OR IGNORE INTO user_preferences (user_id, dash_theme, reader_font, font_scale, audio_speed, daily_page_goal, updated_at)
+            VALUES (?, 'light', 'literata', 'Editorial', '1.0x', 25, ?)`,
+      args: [seedUserId, seedNow],
+    });
+
+    await db.execute({
+      sql: `INSERT OR IGNORE INTO reading_reminder_state (user_id, enabled, interval_days, last_sent_at, last_book_ids_json, updated_at)
+            VALUES (?, 0, 2, 0, '[]', ?)`,
+      args: [seedUserId, seedNow],
+    });
+
+    const existingSeedProfile = await db.execute({
+      sql: `SELECT user_id FROM user_profiles WHERE user_id = ? LIMIT 1`,
+      args: [seedUserId],
+    });
+    if (!existingSeedProfile.rows[0]) {
+      const candidateUsernames = ['brobits', 'brobits_pro', `brobits_${seedUserId.slice(-6)}`];
+      for (const candidateUsername of candidateUsernames) {
+        try {
+          await db.execute({
+            sql: `INSERT INTO user_profiles (user_id, username, bio, avatar_url, is_public, downloads_count, updated_at)
+                  VALUES (?, ?, '', '', 0, 0, ?)`,
+            args: [seedUserId, candidateUsername, seedNow],
+          });
+          break;
+        } catch {
+          // Try next fallback username on collision
+        }
+      }
+    }
+
+    await db.execute({
+      sql: `INSERT INTO user_subscriptions (
+              user_id, plan_tier, status, billing_cycle, chapa_reference, merchant_reference,
+              amount_paid, currency, started_at, expires_at, updated_at
+            )
+            VALUES (?, 'pro', 'active', 'yearly', 'builtin-pro', 'builtin-pro', 0, 'USD', ?, ?, ?)
+            ON CONFLICT(user_id) DO UPDATE SET
+              plan_tier = 'pro',
+              status = 'active',
+              billing_cycle = 'yearly',
+              expires_at = MAX(user_subscriptions.expires_at, excluded.expires_at),
+              updated_at = excluded.updated_at`,
+      args: [seedUserId, seedNow, seedNow + BUILTIN_PRO_DURATION_MS, seedNow],
+    });
   })().catch((err) => {
     schemaReadyPromise = null;
     throw err;

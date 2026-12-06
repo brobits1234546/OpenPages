@@ -29,10 +29,15 @@ import {
   resetPasswordWithOtp,
   setMemoryAuthToken,
   verifyEmailOtp,
+  type UserEntitlements,
 } from '../services/userApi';
 
 interface LoginPageProps {
-  onSignIn: (user: SignedInUser, token: string) => void;
+  onSignIn: (
+    user: SignedInUser,
+    token: string,
+    entitlements?: UserEntitlements | null
+  ) => void;
   onNavigate: (route: PageRoute) => void;
   authNotice?: string;
   initialError?: string | null;
@@ -348,7 +353,7 @@ export function LoginPage({
           password,
           rememberMe,
         });
-        onSignIn(res.user, res.token);
+        onSignIn(res.user, res.token, res.entitlements);
       } catch (err) {
         setErrorMessage(
           err instanceof Error
@@ -784,6 +789,9 @@ export function LoginPage({
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="reader@openpages.org"
                     autoComplete="email"
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    spellCheck={false}
                     className="w-full h-[48px] bg-white px-4 text-[16px] sm:text-[14.5px] text-[#141414] placeholder:text-[#8E8983] border border-[#141414]/20 focus:border-[#141414] focus:outline-none transition-colors"
                   />
                 </div>
@@ -821,6 +829,9 @@ export function LoginPage({
                         autoComplete={
                           mode === 'login' ? 'current-password' : 'new-password'
                         }
+                        autoCapitalize="none"
+                        autoCorrect="off"
+                        spellCheck={false}
                         className="w-full h-[48px] bg-transparent px-4 pr-12 text-[16px] sm:text-[14.5px] text-[#141414] placeholder:text-[#8E8983] focus:outline-none"
                       />
                       <button
